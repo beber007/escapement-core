@@ -41,6 +41,8 @@ struct Options {
 	uint64_t trace = 0, trace_from = 0;   // the cycles whose transfers are printed
 	std::vector<std::string> symbols;     // words of SRAM printed at the end
 	bool contention = true;               // the I and D ports share the SRAM banks
+	const char *profile_until = nullptr;  // --profile: the symbol that closes a window
+	unsigned profile_window = 11;         // the window printed, counted from 1
 };
 
 struct Request {
@@ -330,7 +332,9 @@ void usage() {
 		"  SuspendPico2, stops once it counts N instances (default 100) and prints it. --apb-waits: the wait states of an APB\n"
 		"  read and write (default 2 3). --trace: the transfers of those cycles. --symbol:\n"
 		"  the word at NAME, a symbol in SRAM, printed at the end. --no-contention: the core's\n"
-		"  instruction and data ports never wait for each other on an SRAM bank.\n");
+		"  instruction and data ports never wait for each other on an SRAM bank.\n"
+		"  --profile SYMBOL N: the PC in decode at each cycle of the Nth window from an\n"
+		"  alarm of TIMER0 to the decode of SYMBOL, printed as \"profile CYCLE PC\".\n");
 	exit(2);
 }
 
@@ -342,6 +346,10 @@ int main(int argc, char **argv) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
 			o.instances = strtoul(argv[++i], nullptr, 0);
+		else if (a == "--profile" && i + 2 < argc) {
+			o.profile_until = argv[++i];
+			o.profile_window = strtoul(argv[++i], nullptr, 0);
+		}
 		else if (a == "--no-contention")
 			o.contention = false;
 		else if (a == "--symbol" && i + 1 < argc)
@@ -448,6 +456,18 @@ int main(int argc, char **argv) {
 	};
 
 	bool rr_data_last[10] = {};   // per bank: did the data port win last time?
+	uint32_t profile_end = 0;
+	if (o.profile_until) {
+		auto it = elf.symbols.find(o.profile_until);
+		if (it == elf.symbols.end()) {
+			fprintf(stderr, "tb: no symbol %s\n", o.profile_until);
+			return 2;
+		}
+		profile_end = it->second;
+	}
+	unsigned windows = 0;
+	bool in_window = false, alarm_prev = false;
+	uint64_t window_start = 0;
 	auto tracing = [&](uint64_t c) { return o.trace && c >= o.trace_from && c < o.trace_from + o.trace; };
 
 	uint64_t cycle;
@@ -488,6 +508,22 @@ int main(int argc, char **argv) {
 		}
 		data_phase(pd, true, accept_d, next_d, stall_d);
 		data_phase(pi, false, accept_i, next_i, stall_i);
+		if (o.profile_until) {
+			bool alarm = soc.timer_irqs() & 1;
+			if (alarm && !alarm_prev && !in_window) {
+				in_window = true;
+				window_start = cycle;
+				++windows;
+			}
+			alarm_prev = alarm;
+			if (in_window) {
+				uint32_t pc = top.p_cpu_2e_core_2e_decode__u_2e_pc.curr.get<uint32_t>();
+				if (windows == o.profile_window)
+					printf("profile %llu 0x%08x\n", (unsigned long long)(cycle - window_start), pc);
+				if (pc == profile_end)
+					in_window = false;
+			}
+		}
 		top.p_irq.set<uint64_t>(soc.timer_irqs());
 		top.p_soft__irq.set<bool>(soc.softirq & 1);
 
