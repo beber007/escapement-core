@@ -167,7 +167,8 @@ list's ideas 9, 10, 11, 12, 13, 14, 15 and 35 into one mechanism rather than sev
   only when no mandatory one is ready, and the (m,k) pattern counter per slot (idea 34).
 
 **In Escapement.** This did not fit "the kernel stays as it is" of the README, which
-the user lifted on 2026-12-12 on reading this: it needs a fourth kernel file beside `EscapementHard.c`,
+the user lifted on 2026-12-12 on reading this, for any change to the core or the
+kernel: it needs a fourth kernel file beside `EscapementHard.c`,
 `EscapementHardPA.c` and `EscapementSoft.c`, with the same API. What it keeps: admission
 (`ValidTiming`, the utilisation test), `OSCreateTask` (now filling a slot), the event
 descriptors, the FIFO queues and slot buffers, the overrun hook, live tasks. What it

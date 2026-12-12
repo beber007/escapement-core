@@ -18,9 +18,9 @@ for the kernel would give, each one measured:
 `docs/ideas.md` gathers the others, and `docs/beyond.md` six that go further, as far as
 a core whose interrupt controller schedules the tasks itself.
 
-The kernel may change where a change to the core asks for it (decided on 2026-12-12):
-the core comes in below its RISC-V port where it can, and a kernel of its own, beside
-Escapement's three, where it must.
+Neither the core nor the kernel is held back (decided by the user on 2026-12-12): the
+aim is the most efficient result, and either may change as far as it takes, the kernel
+rewritten for this core if that is what it takes.
 
 ## Status
 
