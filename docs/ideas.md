@@ -90,6 +90,14 @@ The kernel's round is the largest stretch, 56 % of the path.
     first instructions arrive with no wait.
 23. **A branch predictor tuned on the kernel's paths**, or larger.
 
+On 2026-12-12 the bench weighed 17 to 19 on `LatencyPico2` of v0.2.0-rc1 (e94b33b),
+the core unchanged, means of 20 instances: 480.9 cycles as built; 476.4 with the
+extensions of 19; 475.9 with `.data`, `.bss` and the stack guard in SRAM4-7, the code in
+SRAM0-3 (17); 478.2 with the vector table, `Escapement_RISCV_a.o`,
+`Escapement_Interrupts.o` and `Escapement_Timer.o` in SRAM8 (18); 471.1 with 19 and 17
+together; 473.9 with 17 and 18; 472.1 with all three. Some 10 cycles, 2 %, on the chip
+as it is; the Pico 2 has not run these images.
+
 ## Lock-free mechanisms
 
 24. **A reservation the kernel can rely on**: what an LR/SC pair guarantees across an
