@@ -30,7 +30,10 @@ The Cortex-M33 of the same chip takes 371 for the same path (Escapement's
 2. **Tail-chaining**, with 1. A pending interrupt taken on `mret` skips the restore and
    the store that follows. The profile has this very case: the timer's interrupt
    restores its registers, then the soft interrupt's handler saves them again.
-   Some 40 to 50 cycles.
+   Some 40 to 50 cycles, a guess. Between external interrupts the port already does
+   it: `ExternalDone` takes the next one from `meinext` without leaving, and the
+   kernel's soft timer interrupt, an external one, rides on that. The machine software
+   interrupt of the context switch is the one taken after an `mret`.
 3. **Late arrival**, with 1: an interrupt of higher priority arriving while the frame is
    stored takes the frame over.
 4. **Stacking in parallel with the fetch** of the vector and of the handler's first

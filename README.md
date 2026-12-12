@@ -15,7 +15,12 @@ for the kernel would give, each one measured:
   queues can rely on;
 - a trace of the scheduler's events, read without stopping the core.
 
-The kernel stays as it is: the core comes in below its RISC-V port.
+`docs/ideas.md` gathers the others, and `docs/beyond.md` six that go further, as far as
+a core whose interrupt controller schedules the tasks itself.
+
+The kernel may change where a change to the core asks for it (decided on 2026-12-12):
+the core comes in below its RISC-V port where it can, and a kernel of its own, beside
+Escapement's three, where it must.
 
 ## Status
 
