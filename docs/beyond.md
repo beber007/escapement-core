@@ -430,7 +430,7 @@ peripheral reads may need a fast port.
 | Hazard3 as on the RP2350 | 478 | measured on the bench (475 on the image I ran) |
 | Cortex-M33 of the same chip | 371 | measured on the Pico 2 |
 | + idea 1, the kernel unchanged | about 360 | guess, from the profile's stretches |
-| "Sloth floor": the task as the alarm's handler, stock core | 60 to 70 | guess, measurable today |
+| "Sloth floor": the task as the alarm's handler, stock core | 37.7 | measured on the bench, 2026-12-12 (`sim/rp2350/sloth`); guessed 60 to 70 |
 | + idea 2 | 5 to 8, constant | guess, structural |
 | + idea 3 | 0, no jitter, in the common case | by construction, to be shown |
 
