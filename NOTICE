@@ -1,0 +1,12 @@
+escapement-core
+Copyright 2026 Bertrand Hurst
+
+A RISC-V core derived from Hazard3, shaped for the Escapement real-time kernel
+(https://github.com/beber007/escapement).
+
+This repository includes Hazard3, under hazard3/:
+
+  * Hazard3, Copyright (C) 2021-2023 Luke Wren, Apache License 2.0
+    (hazard3/LICENSE). From https://github.com/Wren6991/Hazard3, tag v1.0-rc1,
+    commit 86fc4e3f2dbe457ba289921b9985c76bf16d9b8f, the version of the
+    RP2350's Hazard3 cores. Each file changed since says so in its header.
