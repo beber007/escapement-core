@@ -3,6 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-12): upstream commit af08c0b (2024-03-17), which RP2350 carries as a metal ECO
+// (RP2350 datasheet, 3.8.1.1); otherwise Hazard3 v1.0-rc1.
+
 // RISC-V Debug Module for Hazard3. Supports up to 32 cores (1 hart per core).
 
 `default_nettype none
@@ -456,7 +459,7 @@ always @ (posedge clk or negedge rst_n) begin
 					sberror <= SBERROR_BADADDR;
 				end
 			end
-		end else if (sb_want_start_read || sb_want_start_write && ~|sberror && !sbbusyerror) begin
+		end else if ((sb_want_start_read || sb_want_start_write) && ~|sberror && !sbbusyerror) begin
 			if (sb_badsize) begin
 				sberror <= SBERROR_BADSIZE;
 			end else if (sb_badalign) begin
