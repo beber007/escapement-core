@@ -1,0 +1,26 @@
+:sectnums:
+:toc:
+:toclevels: 3
+:doctype: book
+
+:times: ×
+
+include::rev.adoc[]
+= Hazard3
+
+include::sections/introduction.adoc[]
+
+include::sections/configuration_and_integration.adoc[]
+
+include::sections/csr.adoc[]
+
+include::sections/custom_extensions.adoc[]
+
+[[debug-chapter]]
+include::sections/debug.adoc[]
+
+[appendix]
+include::sections/instruction_timings.adoc[]
+
+[appendix]
+include::sections/instruction_pseudocode.adoc[]
