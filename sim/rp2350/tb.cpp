@@ -39,6 +39,8 @@ struct Options {
 	unsigned instances = 100;
 	int apb_read_waits = 2, apb_write_waits = 3;
 	uint64_t trace = 0, trace_from = 0;   // the cycles whose transfers are printed
+	std::vector<std::string> symbols;     // words of SRAM printed at the end
+	bool contention = true;               // the I and D ports share the SRAM banks
 };
 
 struct Request {
@@ -303,6 +305,16 @@ struct Elf {
 	}
 };
 
+// The SRAM bank of an address, 0 to 9, or -1 outside SRAM.
+int sram_bank(uint32_t a) {
+	if (a < SRAM_BASE || a - SRAM_BASE >= SRAM_SIZE)
+		return -1;
+	uint32_t off = a - SRAM_BASE;
+	if (off >= 0x80000)
+		return 8 + (off - 0x80000) / 0x1000;
+	return (off >> 18) * 4 + (off >> 2 & 3);
+}
+
 uint32_t sram_word(Soc &soc, uint32_t addr) {
 	uint32_t v;
 	memcpy(&v, &soc.sram[addr - SRAM_BASE], 4);
@@ -312,11 +324,13 @@ uint32_t sram_word(Soc &soc, uint32_t addr) {
 void usage() {
 	fprintf(stderr,
 		"usage: tb ELF [--instances N] [--cycles N] [--apb-waits READ WRITE]\n"
-		"          [--trace-from CYCLE] [--trace CYCLES]\n"
+		"          [--trace-from CYCLE] [--trace CYCLES] [--symbol NAME]... [--no-contention]\n"
 		"  Runs an Escapement image built for the Hazard3 cores of the RP2350 (ARCH=riscv),\n"
 		"  started at its entry in SRAM. With an image that has Results, as LatencyPico2 and\n"
 		"  SuspendPico2, stops once it counts N instances (default 100) and prints it. --apb-waits: the wait states of an APB\n"
-		"  read and write (default 2 3). --trace: the transfers of those cycles.\n");
+		"  read and write (default 2 3). --trace: the transfers of those cycles. --symbol:\n"
+		"  the word at NAME, a symbol in SRAM, printed at the end. --no-contention: the core's\n"
+		"  instruction and data ports never wait for each other on an SRAM bank.\n");
 	exit(2);
 }
 
@@ -328,6 +342,10 @@ int main(int argc, char **argv) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
 			o.instances = strtoul(argv[++i], nullptr, 0);
+		else if (a == "--no-contention")
+			o.contention = false;
+		else if (a == "--symbol" && i + 1 < argc)
+			o.symbols.push_back(argv[++i]);
 		else if (a == "--trace-from" && i + 1 < argc)
 			o.trace_from = strtoull(argv[++i], nullptr, 0);
 		else if (a == "--trace" && i + 1 < argc)
@@ -401,10 +419,10 @@ int main(int argc, char **argv) {
 	};
 	// After the rising edge: the transfer accepted there enters its data phase, and the
 	// one in its data phase ends now or waits.
-	auto data_phase = [&](Port &p, bool data, bool accepted, const Request &next) {
+	auto data_phase = [&](Port &p, bool data, bool accepted, const Request &next, int stall) {
 		if (accepted) {
 			p.dph = next;
-			p.waits = next.valid ? soc.waits(next, o) : 0;
+			p.waits = next.valid ? soc.waits(next, o) + stall : 0;
 		}
 		bool ready = true;
 		if (p.dph.valid && p.waits > 0) {
@@ -429,6 +447,7 @@ int main(int argc, char **argv) {
 			top.p_i__hready.set<bool>(ready);
 	};
 
+	bool rr_data_last[10] = {};   // per bank: did the data port win last time?
 	auto tracing = [&](uint64_t c) { return o.trace && c >= o.trace_from && c < o.trace_from + o.trace; };
 
 	uint64_t cycle;
@@ -452,8 +471,23 @@ int main(int argc, char **argv) {
 		top.step();   // as upstream's bench: github.com/YosysHQ/yosys/issues/2780
 
 		soc.clock();
-		data_phase(pd, true, accept_d, next_d);
-		data_phase(pi, false, accept_i, next_i);
+		// Unless --no-contention, the two ports of the core reaching one SRAM bank at the same
+		// edge: one waits a cycle, in turn (datasheet, 2.1.1, round robin between managers
+		// of one priority; 2.2.3, SRAM0-3 and SRAM4-7 striped on bits 3:2, SRAM8 and 9
+		// whole).
+		int stall_i = 0, stall_d = 0;
+		if (o.contention && accept_i && accept_d && next_i.valid && next_d.valid) {
+			int bi = sram_bank(next_i.addr), bd = sram_bank(next_d.addr);
+			if (bi >= 0 && bi == bd) {
+				if (rr_data_last[bi])
+					stall_d = 1;
+				else
+					stall_i = 1;
+				rr_data_last[bi] = !rr_data_last[bi];
+			}
+		}
+		data_phase(pd, true, accept_d, next_d, stall_d);
+		data_phase(pi, false, accept_i, next_i, stall_i);
 		top.p_irq.set<uint64_t>(soc.timer_irqs());
 		top.p_soft__irq.set<bool>(soc.softirq & 1);
 
@@ -463,6 +497,13 @@ int main(int argc, char **argv) {
 
 	printf("%llu cycles of clk_sys, %llu us of TIMER0\n", (unsigned long long)cycle,
 		(unsigned long long)soc.us);
+	for (auto &name : o.symbols) {
+		auto it = elf.symbols.find(name);
+		if (it == elf.symbols.end() || it->second < SRAM_BASE || it->second - SRAM_BASE > SRAM_SIZE - 4)
+			printf("%s: not a symbol in SRAM\n", name.c_str());
+		else
+			printf("%s: %u\n", name.c_str(), sram_word(soc, it->second));
+	}
 	if (latency) {
 		uint32_t count = sram_word(soc, results), sum = sram_word(soc, results + 4);
 		uint32_t min = sram_word(soc, results + 8), max = sram_word(soc, results + 12);
