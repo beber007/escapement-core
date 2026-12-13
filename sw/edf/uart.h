@@ -8,7 +8,7 @@
 
 #include "Escapement.h"
 
-#define UART_BASE   0x40000000u
+#define UART_BASE   0x40070000u
 #define UART_DATA   (*(volatile UINT32 *)(UART_BASE + 0x0))
 #define UART_STATUS (*(volatile UINT32 *)(UART_BASE + 0x4))
 #define UART_DIV    (*(volatile UINT32 *)(UART_BASE + 0x8))

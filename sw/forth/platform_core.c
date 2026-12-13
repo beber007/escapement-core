@@ -117,16 +117,24 @@ void ForthBarrier(void)
   __asm volatile ("fence" ::: "memory");
 }
 
-/* ForthMemory: The SRAM and the UART's registers. */
+/* ForthMemory: The SRAM, and in words the SoC's registers that Escapement Forth's I2C
+** examples reach at the RP2350's addresses (fpga/soc.v): the chip's, from SYSINFO to
+** PADS_BANK0, the UART, and the two I2C controllers. */
+static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t length)
+{
+  return address >= base && address - base < length && size <= length - (address - base);
+}
+
 int ForthMemory(uintptr_t address, size_t size, int write)
 {
   extern char _stack_top[];
   (void)write;
-  if (address >= 0x20000000u && address + size <= (uintptr_t)_stack_top &&
-      address + size >= address)
+  if (Within(address,size,0x20000000u,(uintptr_t)_stack_top - 0x20000000u))
      return 1;
-  return address >= UART_BASE && address + size <= UART_BASE + 12 && address % 4 == 0 &&
-         size == 4;
+  if (address % 4 != 0 || size != 4)
+     return 0;
+  return Within(address,size,0x40000000u,0x40000u) || Within(address,size,UART_BASE,12) ||
+         Within(address,size,0x40090000u,0x100) || Within(address,size,0x40098000u,0x100);
 }
 
 /* ForthBreak: A Ctrl-C received since the last asked, taken. On the console, the bytes

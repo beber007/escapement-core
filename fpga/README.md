@@ -12,13 +12,23 @@ through place and route only.
   reads its own copy of the memory, so the two never wait for each other, as
   `tb-edfw --no-contention`. The RP2350 has wait states and port contention; the board
   does not.
-- `soc_uart.v`: a UART at 0x40000000 on the data port, 115,200 baud by default, for
+- `soc_uart.v`: a UART at 0x40070000 on the data port, 115,200 baud by default, for
   a console; software polls it. It keeps 256 bytes received, as the board's serial
   link has no flow control. Its registers are in its header and in `sw/edf/uart.h`.
+- `soc_i2c.v`: two I2C controllers, I2C0 at 0x40090000 and I2C1 at 0x40098000, with
+  the registers of the RP2350's, so that Escapement Forth's I2C examples run here as
+  they are. A master of 7-bit addresses; software polls it. Its SCL counts are in
+  cycles of the RP2350's 150 MHz, whatever the SoC's clock, so the counts of a Pico 2
+  give the same 100 kHz.
+- `soc_chip.v`: the other registers of the RP2350 the examples reach: its chip id,
+  RESETS, which holds the I2C controllers in reset as the RP2350 does, and IO_BANK0 and
+  PADS_BANK0, which do nothing here.
 - `top.v`: the board's 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and an
   LED that blinks once the PLL locks.
 - `soc_sim.cpp`: the same SoC simulated by CXXRTL, the debug module idle, the UART's
-  lines those of a terminal.
+  lines those of a terminal, and on each I2C bus the devices of Escapement Forth's
+  bench, a SHT4x at $44, an ADXL345 at $53 and a display at $3C, answering at the level
+  of the lines.
 - `ulx3s/`: the board's pins (`ulx3s.lpf`, from emard/ulx3s's `ulx3s_v20.lpf`), its
   OpenOCD configuration through the FT231X of its USB port (`ulx3s.cfg`), and its
   FPGA, an LFE5U-85F (`board.mk`). Another board would be another such directory.
@@ -65,6 +75,16 @@ fpga/build-sim/soc_sim sw/edf/build-fpga/UartEcho.elf --console
 `sw/forth` builds Escapement Forth for the SoC, and `tools/check_forth.py` checks it
 there. The simulation runs some 32,000 cycles a second, about 400 times slower than the
 board: a millisecond takes a third of a second.
+
+## The I2C buses
+
+On the ULX3S, I2C0 is on gp[0] (SDA) and gn[0] (SCL) of the header J1, I2C1 on gp[1]
+and gn[1], with 3.3 V and GND beside them, for a Grove I2C hub. The FPGA pulls the lines
+up weakly; the hub's own pull-ups are what make 100 kHz work.
+
+`sw/edf/I2cCheck.elf` scans both buses and reads the SHT4x and the ADXL345 from C, and
+`tools/check_forth.py --i2c` types `i2c.fs` and `sht4x.fs`, unchanged, at the Forth's
+console. Both pass in the simulation.
 
 ## What should match
 

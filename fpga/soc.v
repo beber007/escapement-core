@@ -1,8 +1,10 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
 // The SoC for a board: the core as sim/rp2350's tb configures it, its two ports on
-// soc_sram at 0x20000000, a UART for a console at 0x40000000 on the data port, and
-// Hazard3's debug module. OpenOCD loads an image and reads its results through the
+// soc_sram at 0x20000000, Hazard3's debug module, and on the data port, at the
+// RP2350's addresses so that Escapement Forth's I2C examples run unchanged, two I2C
+// controllers (soc_i2c) and the registers of the chip they need (soc_chip), with a
+// UART for a console, at the RP2350's UART0 but not its PL011 (soc_uart). OpenOCD loads an image and reads its results through the
 // debug module (BOARD/BOARD.cfg). The interrupt inputs of the RP2350 are tied off:
 // only Xh3edf's lines, inside the core, are used.
 //
@@ -17,7 +19,12 @@ module soc #(
 	input  wire clk,
 	input  wire rst_n,
 	output wire uart_tx,
-	input  wire uart_rx
+	input  wire uart_rx,
+	// I2C0 and I2C1, open drain: _low pulls the line low, _in reads it
+	output wire [1:0] i2c_scl_low,
+	output wire [1:0] i2c_sda_low,
+	input  wire [1:0] i2c_scl_in,
+	input  wire [1:0] i2c_sda_in
 );
 
 `include "config_rp2350.vh"
@@ -219,27 +226,51 @@ hazard3_cpu_2port #(
 	.timer_irq                  (1'b0)
 );
 
-// The data port's slaves, by the address's top nibble: 0x2 the SRAM, 0x4 the UART.
-// Both answer without waiting, so the data phase's slave is the one of the address
-// phase before; an address of neither reads 0.
-wire       d_sel_sram = d_haddr[31:28] == 4'h2;
-wire       d_sel_uart = d_haddr[31:28] == 4'h4;
-reg  [1:0] d_dphase;   // the slave of the data phase: bit 0 the SRAM, bit 1 the UART
+// The data port's slaves:
+//   0x2xxxxxxx           the SRAM
+//   0x40000000-0x4003ffff the chip's registers (soc_chip)
+//   0x40070000           the UART
+//   0x40090000, 0x40098000 I2C0 and I2C1
+// All answer without waiting, so the data phase's slave is the one of the address
+// phase before. The peripherals read 0 outside their own data phase, so their reads
+// are ORed; an address of none reads 0.
+wire d_sel_sram = d_haddr[31:28] == 4'h2;
+wire d_sel_chip = d_haddr[31:18] == 14'h1000;
+wire d_sel_uart = d_haddr[31:12] == 20'h40070;
+wire d_sel_i2c0 = d_haddr[31:12] == 20'h40090;
+wire d_sel_i2c1 = d_haddr[31:12] == 20'h40098;
+reg  d_dphase_sram;
 always @ (posedge clk or negedge rst_n_cpu)
 	if (!rst_n_cpu)
-		d_dphase <= 2'b00;
+		d_dphase_sram <= 1'b0;
 	else if (d_hready)
-		d_dphase <= d_htrans[1] ? {d_sel_uart, d_sel_sram} : 2'b00;
+		d_dphase_sram <= d_htrans[1] && d_sel_sram;
 
-wire [31:0] sram_hrdata;
-wire [31:0] uart_hrdata;
-wire        sram_hready;
-wire        sram_hresp;
-wire        uart_hready;
-wire        uart_hresp;
-assign d_hready = sram_hready && uart_hready;
-assign d_hresp = d_dphase[0] ? sram_hresp : d_dphase[1] ? uart_hresp : 1'b0;
-assign d_hrdata = d_dphase[0] ? sram_hrdata : d_dphase[1] ? uart_hrdata : 32'h0;
+wire [31:0] sram_hrdata, chip_hrdata, uart_hrdata, i2c0_hrdata, i2c1_hrdata;
+wire        sram_hready, chip_hready, uart_hready, i2c0_hready, i2c1_hready;
+wire        sram_hresp, chip_hresp, uart_hresp, i2c0_hresp, i2c1_hresp;
+assign d_hready = sram_hready && chip_hready && uart_hready && i2c0_hready && i2c1_hready;
+assign d_hresp = d_dphase_sram ? sram_hresp : chip_hresp || uart_hresp || i2c0_hresp ||
+                 i2c1_hresp;
+assign d_hrdata = d_dphase_sram ? sram_hrdata : chip_hrdata | uart_hrdata | i2c0_hrdata |
+                  i2c1_hrdata;
+
+wire [1:0] i2c_held;
+
+soc_chip chip (
+	.clk         (clk),
+	.rst_n       (rst_n_cpu),
+	.hsel        (d_sel_chip),
+	.haddr       (d_haddr),
+	.hwrite      (d_hwrite),
+	.htrans      (d_htrans),
+	.hready      (d_hready),
+	.hwdata      (d_hwdata),
+	.hready_resp (chip_hready),
+	.hresp       (chip_hresp),
+	.hrdata      (chip_hrdata),
+	.i2c_held    (i2c_held)
+);
 
 soc_uart uart (
 	.clk         (clk),
@@ -255,6 +286,44 @@ soc_uart uart (
 	.hrdata      (uart_hrdata),
 	.tx          (uart_tx),
 	.rx          (uart_rx)
+);
+
+soc_i2c i2c0 (
+	.clk         (clk),
+	.rst_n       (rst_n_cpu),
+	.held        (i2c_held[0]),
+	.hsel        (d_sel_i2c0),
+	.haddr       (d_haddr),
+	.hwrite      (d_hwrite),
+	.htrans      (d_htrans),
+	.hready      (d_hready),
+	.hwdata      (d_hwdata),
+	.hready_resp (i2c0_hready),
+	.hresp       (i2c0_hresp),
+	.hrdata      (i2c0_hrdata),
+	.scl_low     (i2c_scl_low[0]),
+	.sda_low     (i2c_sda_low[0]),
+	.scl_in      (i2c_scl_in[0]),
+	.sda_in      (i2c_sda_in[0])
+);
+
+soc_i2c i2c1 (
+	.clk         (clk),
+	.rst_n       (rst_n_cpu),
+	.held        (i2c_held[1]),
+	.hsel        (d_sel_i2c1),
+	.haddr       (d_haddr),
+	.hwrite      (d_hwrite),
+	.htrans      (d_htrans),
+	.hready      (d_hready),
+	.hwdata      (d_hwdata),
+	.hready_resp (i2c1_hready),
+	.hresp       (i2c1_hresp),
+	.hrdata      (i2c1_hrdata),
+	.scl_low     (i2c_scl_low[1]),
+	.sda_low     (i2c_sda_low[1]),
+	.scl_in      (i2c_scl_in[1]),
+	.sda_in      (i2c_sda_in[1])
 );
 
 soc_sram sram (

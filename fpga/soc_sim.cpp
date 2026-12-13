@@ -10,6 +10,12 @@
 // and what --input gives, or with --console what is typed, is sent to it, at the bit
 // time its DIV register sets. With --console the terminal is raw: each key is sent as it
 // is typed, Ctrl-C included, and Ctrl-] ends the simulation.
+//
+// On each of the two I2C buses (soc_i2c.v) are the three devices of Escapement Forth's
+// bench, as its web page models them (web/chip_web.c): a SHT4x at $44, an ADXL345 at $53
+// and a display at $3C. They answer at the level of the lines, as a slave does: what
+// the controller puts on the bus is what they see. --i2c-log prints each byte on the bus
+// to stderr.
 
 #include <cstdint>
 #include <cstdio>
@@ -126,6 +132,201 @@ struct Elf {
 	}
 };
 
+// ----------------------------------------------------------------------------
+// The I2C devices: whether one answers its address, for a read or a write; whether it
+// takes a byte written; the byte it gives to a read; the stop. us is the time.
+
+struct Device {
+	uint8_t address;
+	explicit Device(uint8_t a) : address(a) {}
+	virtual ~Device() {}
+	virtual bool begin(bool read, double us) = 0;
+	virtual bool put(uint8_t byte, double us) = 0;
+	virtual uint8_t get(double us) = 0;
+	virtual void end(double) {}
+};
+
+uint8_t crc8(const uint8_t *b, int n) {
+	uint8_t crc = 0xff;
+	for (int i = 0; i < n; i++) {
+		crc ^= b[i];
+		for (int k = 0; k < 8; k++)
+			crc = crc & 0x80 ? (uint8_t)(crc << 1 ^ 0x31) : (uint8_t)(crc << 1);
+	}
+	return crc;
+}
+
+// A SHT4x: $FD starts a measure of high precision, 8.3 ms, during which a read is not
+// acknowledged; then six bytes, the temperature and the humidity, each with its CRC.
+// 21.50 C and 45.00 %, the humidity a little higher at each measure.
+struct Sht4x : Device {
+	double ready = -1;
+	uint8_t out[6] = {0};
+	int at = 6, measures = 0;
+	Sht4x() : Device(0x44) {}
+	bool begin(bool read, double us) override {
+		if (!read)
+			return true;
+		if (ready < 0 || us < ready)
+			return false;
+		at = 0;
+		return true;
+	}
+	bool put(uint8_t byte, double us) override {
+		if (byte == 0xfd) {
+			uint16_t t = (uint16_t)((21.50 + 45) * 65535 / 175 + 0.5);
+			uint16_t h = (uint16_t)((45.00 + 0.01 * measures + 6) * 65535 / 125 + 0.5);
+			out[0] = t >> 8; out[1] = t & 0xff; out[2] = crc8(out, 2);
+			out[3] = h >> 8; out[4] = h & 0xff; out[5] = crc8(out + 3, 2);
+			ready = us + 8300;
+			measures++;
+		}
+		return true;
+	}
+	uint8_t get(double) override {
+		uint8_t b = at < 6 ? out[at] : 0xff;
+		at++;
+		if (at == 6)
+			ready = -1;   // read once
+		return b;
+	}
+};
+
+// An ADXL345: a write sets its register pointer, then writes registers; a read reads
+// from the pointer on. Its id at $00, and still, flat: 0, 0, 1 g at full resolution.
+struct Adxl345 : Device {
+	uint8_t reg[64] = {0};
+	uint8_t pointer = 0;
+	bool pointed = false;
+	Adxl345() : Device(0x53) {
+		reg[0x00] = 0xe5;
+		reg[0x2c] = 0x0a;
+		reg[0x36] = 0x00; reg[0x37] = 0x01;   // Z: 256, 1 g at 3.9 mg a count
+	}
+	bool begin(bool read, double) override {
+		if (!read)
+			pointed = false;
+		return true;
+	}
+	bool put(uint8_t byte, double) override {
+		if (!pointed) {
+			pointer = byte & 0x3f;
+			pointed = true;
+		} else {
+			if (pointer < 0x32 || pointer > 0x37)
+				reg[pointer] = byte;
+			pointer = (pointer + 1) & 0x3f;
+		}
+		return true;
+	}
+	uint8_t get(double) override {
+		uint8_t b = reg[pointer];
+		pointer = (pointer + 1) & 0x3f;
+		return b;
+	}
+};
+
+// A display: takes every byte, and counts them.
+struct Display : Device {
+	uint64_t bytes = 0;
+	Display() : Device(0x3c) {}
+	bool begin(bool, double) override { return true; }
+	bool put(uint8_t, double) override { bytes++; return true; }
+	uint8_t get(double) override { return 0; }
+};
+
+// A bus, its lines the wired AND of the controller's and the devices'; the devices
+// see a start, a stop, and each bit at SCL's rising edge, and change SDA at its falling
+// edge, as a slave does.
+struct Bus {
+	int port;
+	std::vector<Device *> devices;
+	Device *target = nullptr;
+	enum { IDLE, ADDR, WRITE, READ } state = IDLE;
+	int n = 0;            // bits of the byte seen
+	uint8_t shift = 0;
+	bool acked = false, master_ack = false, reading = false;
+	bool sda_low = false; // what the device drives
+	bool last_scl = true, last_sda = true;
+	bool log = false;
+
+	explicit Bus(int p) : port(p) {
+		devices = {new Sht4x(), new Adxl345(), new Display()};
+	}
+
+	void drive_bit(uint8_t byte, int bit) { sda_low = !(byte >> bit & 1); }
+
+	// One cycle: the controller's lines in, SDA's level out.
+	void step(bool scl, bool sda, double us) {
+		if (scl && last_scl && last_sda && !sda) {          // a start, or a restart
+			state = ADDR;
+			n = 0;
+			shift = 0;
+			sda_low = false;
+		} else if (scl && last_scl && !last_sda && sda) {   // a stop
+			if (target)
+				target->end(us);
+			if (log && state != IDLE)
+				fprintf(stderr, "i2c%d stop\n", port);
+			target = nullptr;
+			state = IDLE;
+			sda_low = false;
+		} else if (scl && !last_scl) {                      // rising: a bit
+			if ((state == ADDR || state == WRITE) && n < 8)
+				shift = (uint8_t)(shift << 1 | sda);
+			if (state == READ && n == 8)
+				master_ack = !sda;
+			if (state != IDLE)
+				n++;
+		} else if (!scl && last_scl && state != IDLE) {     // falling: the next bit
+			if (n == 8) {
+				if (state == ADDR) {
+					reading = shift & 1;
+					target = nullptr;
+					for (auto d : devices)
+						if (d->address == shift >> 1)
+							target = d;
+					acked = target && target->begin(reading, us);
+					if (log)
+						fprintf(stderr, "i2c%d start %02x %s %s\n", port, shift >> 1,
+						        reading ? "read" : "write", acked ? "ack" : "nack");
+					sda_low = acked;
+				} else if (state == WRITE) {
+					acked = target->put(shift, us);
+					if (log)
+						fprintf(stderr, "i2c%d   %02x %s\n", port, shift, acked ? "ack" : "nack");
+					sda_low = acked;
+				} else {
+					sda_low = false;
+				}
+			} else if (n == 9) {
+				n = 0;
+				shift = 0;
+				sda_low = false;
+				if (state == ADDR) {
+					state = !acked ? IDLE : reading ? READ : WRITE;
+					if (!acked)
+						target = nullptr;
+				} else if (state == WRITE && !acked) {
+					state = IDLE;
+				} else if (state == READ && !master_ack) {
+					state = IDLE;
+				}
+				if (state == READ) {
+					shift = target->get(us);
+					if (log)
+						fprintf(stderr, "i2c%d   %02x read\n", port, shift);
+					drive_bit(shift, 7);
+				}
+			} else if (state == READ && n > 0) {
+				drive_bit(shift, 7 - n);
+			}
+		}
+		last_scl = scl;
+		last_sda = sda;
+	}
+};
+
 // The far end of the UART's lines: a byte at a time, each bit for the cycles the DIV
 // register gives, read from the design each time a byte starts.
 struct Serial {
@@ -140,6 +341,10 @@ struct Serial {
 	uint32_t rleft = 0;
 	uint8_t rbyte = 0;
 	bool last_tx = true;
+	// --paced: after a CR, nothing more is sent until the SoC ends a line, as a tool that
+	// sends a file to a console waits for its answer; else the console's echo and "ok",
+	// longer than what it is sent, fill its buffers over a long file.
+	bool paced = false, wait_line = false;
 
 	uint32_t bit_cycles() {
 		return div ? (div->curr[0] & 0xffff) + 1 : 109;
@@ -148,8 +353,10 @@ struct Serial {
 	// The level to drive on the SoC's rx for this cycle.
 	bool rx() {
 		if (bit < 0) {
-			if (to_soc.empty())
+			if (to_soc.empty() || wait_line)
 				return true;
+			if (paced && to_soc.front() == '\r')
+				wait_line = true;
 			frame = 0x200 | to_soc.front() << 1;   // start 0, the byte, stop 1
 			to_soc.pop_front();
 			bit = 0;
@@ -180,6 +387,8 @@ struct Serial {
 				rbyte = rbyte >> 1 | level << 7;
 			if (rbit == 9) {
 				out = level ? rbyte : -1;
+				if (out == '\n')
+					wait_line = false;
 				rbit = -1;
 			} else if (rbit >= 0) {
 				rbit++;
@@ -205,12 +414,13 @@ bool in_sram(uint32_t a, uint64_t n) {
 void usage() {
 	fprintf(stderr,
 		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
-		"               [--input FILE] [--console]\n"
+		"               [--input FILE [--paced]] [--console] [--i2c-log]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With an image that has Results, stops once it counts N instances (default 100)\n"
 		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
 		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\".\n"
 		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
+		"  --paced: after each CR, waits for the SoC to end a line before sending more.\n"
 		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n");
 	exit(2);
 }
@@ -225,6 +435,8 @@ int main(int argc, char **argv) {
 	std::vector<std::pair<std::string, uint32_t>> dumps;
 	const char *input = nullptr;
 	bool console = false;
+	bool i2c_log = false;
+	bool paced = false;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -241,6 +453,10 @@ int main(int argc, char **argv) {
 			input = argv[++i];
 		else if (a == "--console")
 			console = true;
+		else if (a == "--i2c-log")
+			i2c_log = true;
+		else if (a == "--paced")
+			paced = true;
 		else if (a[0] != '-' && !path)
 			path = argv[i];
 		else
@@ -261,6 +477,7 @@ int main(int argc, char **argv) {
 	if (!elf.load(path, mem))
 		return 2;
 	Serial serial;
+	serial.paced = paced;
 	auto div = items.table.find("uart div");
 	if (div != items.table.end())
 		serial.div = &div->second.at(0);
@@ -308,10 +525,28 @@ int main(int argc, char **argv) {
 	top.p_rst__n.set<bool>(true);
 	top.step();
 
+	Bus buses[2] = {Bus(0), Bus(1)};
+	buses[0].log = buses[1].log = i2c_log;
 	uint64_t cycle = 0;
 	bool quit = false;
 	for (; cycle < max_cycles && !quit; ++cycle) {
 		top.p_uart__rx.set<bool>(serial.rx());
+		{
+			uint32_t scl_low = top.p_i2c__scl__low.get<uint32_t>();
+			uint32_t sda_low = top.p_i2c__sda__low.get<uint32_t>();
+			uint32_t scl_in = 0, sda_in = 0;
+			double us = cycle / 12.5;
+			for (int b = 0; b < 2; b++) {
+				bool scl = !(scl_low >> b & 1);
+				bool sda = !(sda_low >> b & 1) && !buses[b].sda_low;
+				buses[b].step(scl, sda, us);
+				sda = !(sda_low >> b & 1) && !buses[b].sda_low;
+				scl_in |= (uint32_t)scl << b;
+				sda_in |= (uint32_t)sda << b;
+			}
+			top.p_i2c__scl__in.set<uint32_t>(scl_in);
+			top.p_i2c__sda__in.set<uint32_t>(sda_in);
+		}
 		top.p_clk.set<bool>(true);
 		top.step();
 		top.p_clk.set<bool>(false);

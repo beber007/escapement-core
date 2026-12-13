@@ -4,7 +4,8 @@
 // to 12.5 MHz, below the core's highest frequency on an ECP5
 // (docs/edf.md, "Cost"). The figures measured are in cycles, which the frequency does
 // not change. The LED blinks at about 1.5 Hz once the PLL locks, to show the bitstream
-// runs; LED_ON is the level that lights it.
+// runs; LED_ON is the level that lights it. The I2C buses are open drain, the pins
+// pulled up inside the FPGA; a Grove hub's own pull-ups do better at 100 kHz.
 
 `default_nettype none
 
@@ -14,7 +15,11 @@ module top #(
 	input  wire clk25,
 	output wire led,
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
-	input  wire ftdi_txd     // from its TX: the console's input
+	input  wire ftdi_txd,    // from its TX: the console's input
+	inout  wire i2c0_sda,
+	inout  wire i2c0_scl,
+	inout  wire i2c1_sda,
+	inout  wire i2c1_scl
 );
 
 wire clk;
@@ -35,14 +40,25 @@ always @ (posedge clk)
 		por <= por + 5'd1;
 wire rst_n = por[4];
 
+wire [1:0] scl_low, sda_low;
+
 soc #(
 	.DTM ("ECP5")
 ) soc (
 	.clk     (clk),
 	.rst_n   (rst_n),
-	.uart_tx (ftdi_rxd),
-	.uart_rx (ftdi_txd)
+	.uart_tx     (ftdi_rxd),
+	.uart_rx     (ftdi_txd),
+	.i2c_scl_low (scl_low),
+	.i2c_sda_low (sda_low),
+	.i2c_scl_in  ({i2c1_scl, i2c0_scl}),
+	.i2c_sda_in  ({i2c1_sda, i2c0_sda})
 );
+
+assign i2c0_scl = scl_low[0] ? 1'b0 : 1'bz;
+assign i2c0_sda = sda_low[0] ? 1'b0 : 1'bz;
+assign i2c1_scl = scl_low[1] ? 1'b0 : 1'bz;
+assign i2c1_sda = sda_low[1] ? 1'b0 : 1'bz;
 
 reg [22:0] blink = 23'd0;
 always @ (posedge clk)
