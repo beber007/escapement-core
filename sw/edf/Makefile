@@ -62,7 +62,7 @@ $(BUILD)/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
 
-# The same images for the board's SoC, whose SRAM is 64 KiB (fpga/colorlight-i9): the
+# The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
 # stack starts at its top.
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA=-Wl,--defsym=__sram_size=0x10000 all

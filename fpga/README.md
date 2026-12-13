@@ -1,8 +1,8 @@
-# The core on a Colorlight i9
+# The core on an FPGA
 
-A small SoC for the Colorlight i9 v7.2 (Lattice LFE5U-45F), to run the images of
-`sw/edf` on real hardware and count their cycles there. Not yet tried on a board: so
-far it is checked in simulation and through place and route only.
+A small SoC to run the images of `sw/edf` on an ECP5 board and count their cycles
+there, a ULX3S 85F. Not yet tried on a board: so far it is checked in simulation and
+through place and route only.
 
 ## What is in it
 
@@ -12,24 +12,24 @@ far it is checked in simulation and through place and route only.
   reads its own copy of the memory, so the two never wait for each other, as
   `tb-edfw --no-contention`. The RP2350 has wait states and port contention; the board
   does not.
-- `top.v`: the 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and the LED,
-  which blinks once the PLL locks.
-- `colorlight-i9.lpf`: the clock and LED pins, from litex-boards. Check them against
-  the version printed on your board.
-- `colorlight-i9.cfg`: OpenOCD, through the CMSIS-DAP of the extension board.
+- `top.v`: the board's 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and an
+  LED that blinks once the PLL locks.
 - `soc_sim.cpp`: the same SoC simulated by CXXRTL, the debug module idle.
+- `ulx3s/`: the board's pins (`ulx3s.lpf`, from emard/ulx3s's `ulx3s_v20.lpf`), its
+  OpenOCD configuration through the FT231X of its USB port (`ulx3s.cfg`), and its
+  FPGA, an LFE5U-85F (`board.mk`). Another board would be another such directory.
 
 The register file has no reset here (`ESCAPEMENT_FPGA`), so it fits in block RAM.
 
 ## Build and run
 
 The tools come from the OSS CAD Suite; the Makefile looks for it in
-`~/opt/oss-cad-suite-20261212`, or in `OSS_CAD`.
+`~/opt/oss-cad-suite-20261212`, or in `OSS_CAD`. `BOARD` defaults to `ulx3s`.
 
 ```sh
 make -C sw/edf fpga                      # the images, with the stack at the top of 64 KiB
-make -C fpga/colorlight-i9               # build/top.bit
-make -C fpga/colorlight-i9 prog          # load it into the FPGA (lost at power off)
+make -C fpga                             # fpga/build-ulx3s/top.bit
+make -C fpga prog                        # load it into the FPGA (lost at power off)
 tools/fpga_run.py sw/edf/build-fpga/LatencyEDFW.elf
 ```
 
@@ -40,8 +40,8 @@ docstring gives the command for `CheckEDFW`.
 To run the same image on the simulated SoC:
 
 ```sh
-make -C fpga/colorlight-i9 sim
-fpga/colorlight-i9/build/soc_sim sw/edf/build-fpga/LatencyEDFW.elf
+make -C fpga sim
+fpga/build-sim/soc_sim sw/edf/build-fpga/LatencyEDFW.elf
 ```
 
 ## What should match

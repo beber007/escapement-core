@@ -1,0 +1,10 @@
+# ULX3S v3.x, LFE5U-85F-6BG381C. Pins from the board's reference constraints,
+# github.com/emard/ulx3s, doc/constraints/ulx3s_v20.lpf, as Hazard3's example uses them.
+
+LOCATE COMP "clk25" SITE "G2";
+IOBUF PORT "clk25" PULLMODE=NONE IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk25" 25 MHZ;
+
+# led[0], lit when high.
+LOCATE COMP "led" SITE "B2";
+IOBUF PORT "led" PULLMODE=NONE IO_TYPE=LVCMOS33 DRIVE=4;

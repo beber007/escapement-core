@@ -243,8 +243,8 @@ What the checks missed at first, and how they were fixed:
 
 ## Cost
 
-Placed and routed on 2026-12-13 for an ECP5 LFE5U-85F, speed grade 6 (the grade of the
-LFE5U-45F on a Colorlight i9), with nextpnr-ecp5 0.11.1 from YosysHQ's OSS CAD Suite of
+Placed and routed on 2026-12-13 for an ECP5 LFE5U-85F, speed grade 6 (the FPGA of the
+ULX3S 85F, "On a board"), with nextpnr-ecp5 0.11.1 from YosysHQ's OSS CAD Suite of
 2026-12-12 (`tools/fmax.sh`). The core is configured as on the RP2350, except that the
 register file has no reset, so it can sit in RAM. A wrapper, `sim/fmax/fmax_top.v`,
 feeds the core's ports from a shift register and folds its outputs into one pin, so
@@ -271,8 +271,9 @@ nothing is optimised away and every path runs from register to register.
 - About 19 MHz is slow even for the plain core: this configuration was written for the
   RP2350's silicon, not for an FPGA. A configuration suited to an FPGA has not been
   tried.
-- The largest variant uses 22,075 of the 43,848 logic cells of an LFE5U-45F, the FPGA
-  of a Colorlight i9: about half.
+- The largest variant uses 22,075 of the LFE5U-85F's 83,640 logic cells, about a
+  quarter. The board's SoC around it fits an LFE5U-25F only with 48 KiB of SRAM and 90 %
+  of its logic, which would leave no room to extend the core.
 
 ## Measured
 
@@ -314,12 +315,13 @@ new logic, checked only in simulation.
 
 ## On a board
 
-`fpga/colorlight-i9/` puts the core of `tb-edfw` on a Colorlight i9 (LFE5U-45F) at
-12.5 MHz, with 64 KiB of SRAM that neither port waits for, and Hazard3's debug module
-on the FPGA's JTAG port. Its README says how to build it and run an image.
+`fpga/` puts the core of `tb-edfw` on a ULX3S 85F (LFE5U-85F) at 12.5 MHz, with 64 KiB
+of SRAM that neither port waits for, and Hazard3's debug module on the FPGA's JTAG
+port. Its README says how to build it and run an image.
 
 Without wait states or contention, its figures are not the table's: the same sources,
 built for its memory, give 40.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
 8.0 for `LatencyTickWL`. The SoC, simulated whole, and `tb-edfw --no-contention` agree
 on these to the cycle, and `CheckEDFW` passes on it. Placed and routed, the SoC reaches
-18.3 MHz and uses 66 of the 108 block RAMs, 64 of them for its SRAM.
+18.2 MHz and uses a quarter of the logic cells and 66 of the 208 block RAMs, 64 of them
+for its SRAM.

@@ -1,15 +1,18 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
-// The SoC on a Colorlight i9 v7.2 (LFE5U-45F): its 25 MHz oscillator through a PLL to
-// 12.5 MHz, below the core's highest frequency on this FPGA (docs/edf.md, "Cost"). The
-// figures measured are in cycles, which the frequency does not change. The LED blinks
-// at about 1.5 Hz once the PLL locks, to show the bitstream runs.
+// The SoC on a board with a 25 MHz oscillator, as the ULX3S: the clock through a PLL
+// to 12.5 MHz, below the core's highest frequency on an ECP5
+// (docs/edf.md, "Cost"). The figures measured are in cycles, which the frequency does
+// not change. The LED blinks at about 1.5 Hz once the PLL locks, to show the bitstream
+// runs; LED_ON is the level that lights it.
 
 `default_nettype none
 
-module top (
+module top #(
+	parameter LED_ON = 1
+) (
 	input  wire clk25,
-	output wire led_n
+	output wire led
 );
 
 wire clk;
@@ -40,6 +43,6 @@ soc #(
 reg [22:0] blink = 23'd0;
 always @ (posedge clk)
 	blink <= blink + 23'd1;
-assign led_n = !(blink[22] && rst_n);
+assign led = (blink[22] && rst_n) == (LED_ON != 0);
 
 endmodule

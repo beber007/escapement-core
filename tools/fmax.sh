@@ -19,21 +19,16 @@ WORK=${TMPDIR:-/tmp}/fmax.$$
 [ $# -gt 0 ] || set -- 1
 
 mkdir -p "$WORK"
-# yosys looks for an include beside the file first: tb.v is copied beside the
-# configuration it is to include.
-sed -E 's/^(localparam RESET_REGFILE +=) 1;/\1 0;/' "$SIM/config_rp2350.vh" \
-	> "$WORK/config_rp2350.vh"
-cp "$SIM/tb.v" "$WORK/tb.v"
-sources=$(cd "$SIM" && HDL=$ROOT/hazard3/hdl "$ROOT/tools/listfiles" tb.f |
-	grep -v '/tb\.v$' | tr "\n" " ")
+sources=$(cd "$SIM" && HDL=$ROOT/hazard3/hdl "$ROOT/tools/listfiles" tb.f | tr "\n" " ")
 for variant in base edf edfw; do
+	# ESCAPEMENT_FPGA: the register file without a reset, so it can sit in RAM.
 	case $variant in
-	base) defs="" ;;
-	edf)  defs="-DESCAPEMENT_EDF" ;;
-	edfw) defs="-DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS" ;;
+	base) defs="-DESCAPEMENT_FPGA" ;;
+	edf)  defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF" ;;
+	edfw) defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS" ;;
 	esac
-	"$BIN/yosys" -q -l "$WORK/$variant-yosys.log" -p "read_verilog $defs -I $WORK \
-		-I $ROOT/hazard3/hdl $WORK/tb.v $sources $ROOT/sim/fmax/fmax_top.v; \
+	"$BIN/yosys" -q -l "$WORK/$variant-yosys.log" -p "read_verilog $defs -I $SIM \
+		-I $ROOT/hazard3/hdl $sources $ROOT/sim/fmax/fmax_top.v; \
 		synth_ecp5 -top fmax_top -json $WORK/$variant.json" > /dev/null
 	for seed in "$@"; do
 		"$BIN/nextpnr-ecp5" --85k --package CABGA381 --speed 6 \

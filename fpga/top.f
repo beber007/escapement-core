@@ -1,4 +1,4 @@
-# The SoC on the Colorlight i9.
+# The SoC on a board with an ECP5.
 file top.v
 file pll_25_12m5.v
 list soc.f

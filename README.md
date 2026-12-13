@@ -45,8 +45,8 @@ the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf low
 the core's maximum frequency by 8 to 11 % on the mean of three placements
 (`docs/edf.md`, "Cost").
 
-Nothing has run on hardware yet. `fpga/colorlight-i9/` is a SoC for a Colorlight i9
-board, ready for when one arrives; simulated, it gives the same cycle counts as
+Nothing has run on hardware yet. `fpga/` is a SoC for a ULX3S 85F board, ready for
+when one arrives; simulated, it gives the same cycle counts as
 `tb-edfw --no-contention`.
 
 `tools/check_edf.py` checks the schedule against EDF over two hyperperiods of six

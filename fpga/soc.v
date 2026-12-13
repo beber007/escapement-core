@@ -2,7 +2,7 @@
 //
 // The SoC for a board: the core as sim/rp2350's tb configures it, its two ports on
 // soc_sram at 0x20000000, and Hazard3's debug module. OpenOCD loads an image and reads
-// its results through the debug module (colorlight-i9.cfg); the images of sw/edf touch
+// its results through the debug module (BOARD/BOARD.cfg); the images of sw/edf touch
 // no peripheral, so there is none. The interrupt inputs of the RP2350 are tied off:
 // only Xh3edf's lines, inside the core, are used.
 //

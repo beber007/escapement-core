@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
-"""Run an image of sw/edf on the SoC of the Colorlight i9, and print its results as
+"""Run an image of sw/edf on the SoC of fpga/, on a board, and print its results as
 sim/rp2350's tb prints them, so that tools/check_edf.py reads them.
 
     tools/fpga_run.py sw/edf/build-fpga/LatencyEDFW.elf
@@ -8,10 +8,10 @@ sim/rp2350's tb prints them, so that tools/check_edf.py reads them.
         --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \\
         --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
 
-The bitstream must be loaded first (make -C fpga/colorlight-i9 prog). Through OpenOCD
-(fpga/colorlight-i9/colorlight-i9.cfg), the core is reset and halted, the image
-written, the core resumed at 0x20000000 for --seconds, halted again, and the words
-asked for read. Results, when the image has it, is always printed. The SoC runs at
+The bitstream must be loaded first (make -C fpga prog). Through OpenOCD and the board's
+configuration (fpga/BOARD/BOARD.cfg, --board, ulx3s by default), the core is reset and
+halted, the image written, the core resumed at 0x20000000 for --seconds, halted again,
+and the words asked for read. Results, when the image has it, is always printed. The SoC runs at
 12.5 MHz: 13 million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
 """
 
@@ -22,7 +22,6 @@ import subprocess
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-CFG = os.path.join(ROOT, "fpga", "colorlight-i9", "colorlight-i9.cfg")
 OSS_CAD = os.environ.get("OSS_CAD", os.path.expanduser("~/opt/oss-cad-suite-20261212"))
 OPENOCD = os.environ.get("OPENOCD", os.path.join(OSS_CAD, "bin", "openocd"))
 NM = os.environ.get("NM", "riscv64-elf-nm")
@@ -42,11 +41,15 @@ def symbols(elf):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("elf")
+    ap.add_argument("--board", default="ulx3s")
     ap.add_argument("--seconds", type=float, default=2.0)
     ap.add_argument("--symbol", action="append", default=[])
     ap.add_argument("--dump", nargs=2, action="append", default=[], metavar=("NAME", "WORDS"))
     args = ap.parse_args()
 
+    cfg = os.path.join(ROOT, "fpga", args.board, args.board + ".cfg")
+    if not os.path.isfile(cfg):
+        sys.exit(f"fpga_run.py: no {cfg}")
     table = symbols(args.elf)
     reads = []   # (label, address, words)
     for name in args.symbol:
@@ -68,7 +71,7 @@ def main():
     for label, address, words in reads:
         commands.append(f'echo "R {label} [read_memory 0x{address:08x} 32 {words}]"')
     commands.append("shutdown")
-    run = subprocess.run([OPENOCD, "-f", CFG] + sum((["-c", c] for c in commands), []),
+    run = subprocess.run([OPENOCD, "-f", cfg] + sum((["-c", c] for c in commands), []),
                          capture_output=True, text=True)
     lines = [l for l in (run.stdout + run.stderr).splitlines() if l.startswith("R ")]
     if len(lines) != len(reads):
