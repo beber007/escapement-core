@@ -24,6 +24,23 @@ rewritten for this core if that is what it takes.
 
 ## Status
 
+Step 1, on the bench: the core schedules the tasks (`docs/edf.md`). An earliest-deadline-
+first scheduler in the core, Xh3edf, releases the tasks, orders them by deadline and
+preempts, and runs each as the handler of an interrupt; windows of registers spare the
+handler its saves; a release anticipated starts the task on its tick. From the arrival
+to the task, on the bench, 2026-12-13:
+
+| | Cycles |
+|---|---:|
+| Escapement v0.2.0-rc1, hard kernel, EDF, the core as on the RP2350 | 480.9 |
+| Cortex-M33 of the same chip, measured on the Pico 2 | 371 |
+| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 41.5 |
+| Xh3edf and windows of registers | 24.5 |
+| the same, the release a tick early: every instance | 10.0 |
+
+`tools/check_edf.py` checks the schedule against EDF over two hyperperiods of seven
+tasks, and `tools/edf_mutants.sh` that it catches faults put into the unit.
+
 Step 0: Hazard3 as on the RP2350, simulated, and calibrated on Escapement's
 measurements of its Hazard3 cores.
 
