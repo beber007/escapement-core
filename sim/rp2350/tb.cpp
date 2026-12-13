@@ -40,6 +40,7 @@ struct Options {
 	int apb_read_waits = 2, apb_write_waits = 3;
 	uint64_t trace = 0, trace_from = 0;   // the cycles whose transfers are printed
 	std::vector<std::string> symbols;     // words of SRAM printed at the end
+	std::vector<std::pair<std::string, uint32_t>> dumps;   // --dump: arrays printed at the end
 	bool contention = true;               // the I and D ports share the SRAM banks
 	const char *profile_until = nullptr;  // --profile: the symbol that closes a window
 	unsigned profile_window = 11;         // the window printed, counted from 1
@@ -326,12 +327,14 @@ uint32_t sram_word(Soc &soc, uint32_t addr) {
 void usage() {
 	fprintf(stderr,
 		"usage: tb ELF [--instances N] [--cycles N] [--apb-waits READ WRITE]\n"
-		"          [--trace-from CYCLE] [--trace CYCLES] [--symbol NAME]... [--no-contention]\n"
+		"          [--trace-from CYCLE] [--trace CYCLES] [--symbol NAME]... [--dump NAME WORDS]...\n"
+		"          [--no-contention]\n"
 		"  Runs an Escapement image built for the Hazard3 cores of the RP2350 (ARCH=riscv),\n"
 		"  started at its entry in SRAM. With an image that has Results, as LatencyPico2 and\n"
 		"  SuspendPico2, stops once it counts N instances (default 100) and prints it. --apb-waits: the wait states of an APB\n"
 		"  read and write (default 2 3). --trace: the transfers of those cycles. --symbol:\n"
-		"  the word at NAME, a symbol in SRAM, printed at the end. --no-contention: the core's\n"
+		"  the word at NAME, a symbol in SRAM, printed at the end. --dump NAME WORDS: as many\n"
+		"  words from NAME, printed as \"dump NAME INDEX VALUE\". --no-contention: the core's\n"
 		"  instruction and data ports never wait for each other on an SRAM bank.\n"
 		"  --profile SYMBOL N: the PC in decode at each cycle of the Nth window from an\n"
 		"  alarm of TIMER0 to the decode of SYMBOL, printed as \"profile CYCLE PC\".\n");
@@ -354,6 +357,10 @@ int main(int argc, char **argv) {
 			o.contention = false;
 		else if (a == "--symbol" && i + 1 < argc)
 			o.symbols.push_back(argv[++i]);
+		else if (a == "--dump" && i + 2 < argc) {
+			std::string name = argv[++i];
+			o.dumps.emplace_back(name, strtoul(argv[++i], nullptr, 0));
+		}
 		else if (a == "--trace-from" && i + 1 < argc)
 			o.trace_from = strtoull(argv[++i], nullptr, 0);
 		else if (a == "--trace" && i + 1 < argc)
@@ -539,6 +546,16 @@ int main(int argc, char **argv) {
 			printf("%s: not a symbol in SRAM\n", name.c_str());
 		else
 			printf("%s: %u\n", name.c_str(), sram_word(soc, it->second));
+	}
+	for (auto &d : o.dumps) {
+		auto it = elf.symbols.find(d.first);
+		if (it == elf.symbols.end() || it->second < SRAM_BASE
+				|| (uint64_t)it->second - SRAM_BASE + 4ull * d.second > SRAM_SIZE) {
+			printf("%s: not an array of %u words in SRAM\n", d.first.c_str(), d.second);
+			continue;
+		}
+		for (uint32_t k = 0; k < d.second; k++)
+			printf("dump %s %u 0x%08x\n", d.first.c_str(), k, sram_word(soc, it->second + 4 * k));
 	}
 	if (latency) {
 		uint32_t count = sram_word(soc, results), sum = sram_word(soc, results + 4);

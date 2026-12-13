@@ -1,0 +1,66 @@
+#!/bin/sh
+# Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
+#
+# Faults put into Xh3edf and the windows of registers one at a time, each of which
+# tools/check_edf.py must catch on CheckEDF (docs/edf.md, "Verified"):
+#
+#   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
+#
+# Each mutant is a sed expression on one file of a copy of hazard3/hdl, built as
+# sim/rp2350's tb-edf or tb-edfw is, then run. A mutant whose sed changes nothing is an
+# error, so that a mutant never passes for want of applying.
+#
+# One fault is left out as equivalent: serving a result through the bypass to an
+# instruction of another window (the window tests in hazard3_core.v's bypass). After a
+# trap entry or an mret, a bubble passes M before the first instruction of the new
+# window reaches X, which clears mw_rd, and M then holds only that window's; the run of
+# CheckEDFW with the test removed for rs1 gave the trace of the core as it is, cycle for
+# cycle (2026-12-13). The tests stay, as a guard that costs two comparators.
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SIM=$ROOT/sim/rp2350
+SW=$ROOT/sw/edf
+CXXRTL=$(yosys-config --datdir)/include/backends/cxxrtl/runtime
+WORK=${TMPDIR:-/tmp}/edf-mutants.$$
+CYCLES=${CYCLES:-13000000}
+
+# name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
+MUTANTS='
+latest#hazard3_edf.v#s/before\(absdl\[i\], best_dl_c\)/before(best_dl_c, absdl[i])/#edf#CheckEDF
+tie#hazard3_edf.v#s/\(depth == 0 \|\| before\(best_dl, absdl\[top\]\)\)/(depth == 0 || !before(absdl[top], best_dl))/#edf#CheckTies
+deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
+reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
+nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
+'
+
+[ $# -gt 0 ] && WANT=" $* " || WANT=""
+mkdir -p "$WORK"
+make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf >/dev/null 2>&1 || {
+	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
+echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
+	[ -z "$name" ] && continue
+	case "$WANT" in ""|*" $name "*) ;; *) continue ;; esac
+	dir=$WORK/$name
+	rm -rf "$dir" && mkdir -p "$dir" && cp -R "$ROOT/hazard3/hdl" "$dir/hdl"
+	sed -E "$expr" "$ROOT/hazard3/hdl/$file" > "$dir/hdl/$file"
+	if cmp -s "$ROOT/hazard3/hdl/$file" "$dir/hdl/$file"; then
+		echo "$name: the sed changed nothing in $file" >&2; exit 2
+	fi
+	defs="-DESCAPEMENT_EDF"; elf=$SW/build/$image.elf
+	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_WINDOWS"
+	sources=$(cd "$SIM" && HDL=$dir/hdl "$ROOT/tools/listfiles" tb.f | tr "\n" " ")
+	yosys -q -l "$dir/yosys.log" -p "read_verilog $defs -I $SIM -I $dir/hdl $sources; \
+		hierarchy -top tb; write_cxxrtl $dir/dut.cpp" >/dev/null 2>&1 &&
+	c++ -O3 -std=c++17 -w -I "$CXXRTL" -I "$dir" "$SIM/tb.cpp" -o "$dir/tb" || {
+		echo "$name: does not build:" >&2; tail -5 "$dir/yosys.log" >&2; exit 2; }
+	"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \
+		--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
+		--symbol RegisterFault > "$dir/run.txt" 2>&1
+	if python3 -I "$ROOT/tools/check_edf.py" < "$dir/run.txt" > "$dir/check.txt" 2>&1; then
+		echo "$name: MISSED"
+	else
+		echo "$name: caught, $(grep -m1 -E 'error|no event|check_edf' "$dir/check.txt")"
+	fi
+done
+[ -n "${KEEP:-}" ] && echo "kept: $WORK" || rm -rf "$WORK"
