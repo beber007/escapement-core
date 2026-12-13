@@ -173,6 +173,29 @@ deadlines in CheckEDF's set, whence CheckTies. A sixth fault, the bypass serving
 result across windows, is equivalent: its run gave the trace of the core as it is,
 cycle for cycle (`tools/edf_mutants.sh`, its header).
 
+## Cost
+
+Synthesised by yosys 0.71 for the ECP5 (`synth_ecp5`, the FPGA of the ULX3S), the whole
+core as on the RP2350, the register file without its reset (`RESET_REGFILE = 0`), so
+that it may lie in RAM, 2026-12-13:
+
+| Core | LUT4 | Flip-flops | RAM |
+|---|---:|---:|---|
+| Hazard3 as on the RP2350 | 11,441 | 1,649 | 32 LUT RAMs |
+| with Xh3edf, 8 slots | 17,525 | 3,063 | 32 LUT RAMs |
+| with Xh3edf and 16 windows of registers | 17,287 | 3,088 | 2 DP16KD |
+
+The unit costs some 6,100 LUTs and 1,400 flip-flops, half the core again: its 8 slots
+of four 32-bit registers, their 8 comparators with the time, and the selection, a chain
+of 8 comparisons of 32 bits. The windows cost two of the ECP5's 208 block RAMs and no
+logic. The ULX3S 85F has 83,640 LUTs: the core with both takes a fifth. With the
+register file reset, as the RP2350 configures it, the 16 windows are 16,384 flip-flops
+and 53,381 LUTs, which is why `tb-edfw` drops the reset.
+
+Not measured: the frequency. nextpnr was not installed, and the selection's chain of
+comparisons, the longest new path, is the first to watch; a tree, or a selection over
+two cycles, would shorten it.
+
 ## Measured
 
 On the bench (`sim/rp2350`), 150 cycles a tick, 2026-12-13, means of 20 instances after

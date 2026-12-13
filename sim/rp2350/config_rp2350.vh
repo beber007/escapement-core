@@ -69,7 +69,13 @@ localparam MUL_FAST            = 1;
 localparam MUL_FASTER          = 1;
 localparam MULH_FAST           = 1;
 localparam FAST_BRANCHCMP      = 1;
+`ifdef ESCAPEMENT_WINDOWS
+// Sixteen windows of registers are 512 words: without a reset they fit the block RAMs
+// of an FPGA, which a reset of each word would forbid (docs/edf.md, "Cost").
+localparam RESET_REGFILE       = 0;
+`else
 localparam RESET_REGFILE       = 1;
+`endif
 localparam BRANCH_PREDICTOR    = 1;
 localparam MTVEC_WMASK         = 32'hfffffffd;
 localparam W_ADDR              = 32;
