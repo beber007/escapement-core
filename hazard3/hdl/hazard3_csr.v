@@ -3,6 +3,10 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-13): Xh3edf's CSRs and its requests joined to the external interrupts
+// (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
+// registers move (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+
 `default_nettype none
 
 // Control and Status Registers (CSRs)
@@ -73,6 +77,11 @@ module hazard3_csr #(
 	output wire                trap_is_debug_entry,
 	output wire                trap_enter_vld,
 	input  wire                trap_enter_rdy,
+	// A trap entered, or returned from (mret), in M-mode: the windows of registers
+	// move on these (REGFILE_WINDOWS).
+	output wire                trap_push,
+	output wire                trap_pop,
+	output wire                windows_en,
 	// True when we are about to trap, but are waiting for an excepting or
 	// potentially-excepting instruction to clear M first. The instruction in X
 	// is suppressed, X PC does not increment but still tracks exception
@@ -172,6 +181,8 @@ wire debug_suppresses_trap_update = DEBUG_SUPPORT && (debug_mode || enter_debug_
 wire trapreg_update = trap_enter_vld && trap_enter_rdy && !debug_suppresses_trap_update;
 wire trapreg_update_enter = trapreg_update && except != EXCEPT_MRET;
 wire trapreg_update_exit = trapreg_update && except == EXCEPT_MRET;
+assign trap_push = trapreg_update_enter;
+assign trap_pop = trapreg_update_exit;
 
 reg mstatus_mpie;
 reg mstatus_mie;
@@ -334,6 +345,34 @@ end
 wire [XLEN-1:0] irq_ctrl_rdata;
 wire            external_irq_pending;
 
+// Xh3edf: the scheduler's requests join the external interrupts (hazard3_edf.v).
+wire [XLEN-1:0]     edf_rdata;
+wire [NUM_IRQS-1:0] irq_all;
+
+generate
+if (|EXTENSION_XH3EDF) begin: have_edf
+	wire [15:0] edf_req;
+	hazard3_edf #(
+		.EDF_SLOTS  (EDF_SLOTS),
+		.EDF_LEVELS (16),
+		.W_DATA     (XLEN)
+	) edf (
+		.clk        (clk),
+		.rst_n      (rst_n),
+		.addr       (addr),
+		.wen_m_mode (wen_m_mode),
+		.ren_m_mode (ren_m_mode),
+		.wdata      (wdata_update),
+		.rdata      (edf_rdata),
+		.irq_req    (edf_req)
+	);
+	assign irq_all = irq | ({{NUM_IRQS{1'b0}}, edf_req} << EDF_IRQ_BASE);
+end else begin: no_edf
+	assign edf_rdata = {XLEN{1'b0}};
+	assign irq_all = irq;
+end
+endgenerate
+
 generate
 if (|EXTENSION_XH3IRQ) begin: have_irq_ctrl
 
@@ -360,7 +399,7 @@ if (|EXTENSION_XH3IRQ) begin: have_irq_ctrl
 		.mie_mtie             (mie[7]),
 		.mie_msie             (mie[3]),
 
-		.irq                  (irq),
+		.irq                  (irq_all),
 		.external_irq_pending (external_irq_pending)
 	);
 
@@ -382,6 +421,23 @@ end else begin: no_irq_ctrl
 
 end
 endgenerate
+
+// ----------------------------------------------------------------------------
+// Windows of registers (REGFILE_WINDOWS, escapement-core): off at reset, so that
+// software written for one file of registers runs unchanged. Software that turns
+// them on does so with no trap active, and keeps them on.
+
+reg mwindows_en;
+
+always @ (posedge clk or negedge rst_n) begin
+	if (!rst_n) begin
+		mwindows_en <= 1'b0;
+	end else if (wen_m_mode && addr == MWINDOWS) begin
+		mwindows_en <= wdata_update[0] && REGFILE_WINDOWS > 1;
+	end
+end
+
+assign windows_en = mwindows_en;
 
 // ----------------------------------------------------------------------------
 // Custom sleep/power control CSRs
@@ -1100,6 +1156,86 @@ always @ (*) begin
 	MEICONTEXT: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
 		rdata = irq_ctrl_rdata;
+	end
+
+	MWINDOWS: if (REGFILE_WINDOWS > 1) begin
+		decode_match = match_mrw;
+		rdata = {31'h0, mwindows_en};
+	end
+
+	EDFCTRL: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFTIME: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFSEL: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFARR: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFPER: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFDL: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFABS: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFCFG: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFOVR: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFNEXT: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFLEAD: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFPHASE: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFSTART: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFREL: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFDONE: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
 	end
 
 	MSLEEP: if (EXTENSION_XH3POWER) begin

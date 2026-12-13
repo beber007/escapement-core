@@ -3,6 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-13): EXTENSION_XH3EDF, EDF_SLOTS, EDF_IRQ_BASE and REGFILE_WINDOWS
+// (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+
 // Hazard3 CPU configuration parameters
 
 // To configure Hazard3 you can either edit this file, or set parameters on
@@ -164,6 +167,24 @@ parameter IRQ_PRIORITY_BITS   = 0,
 // to reduce latency by one cycle. Can be applied on an IRQ-by-IRQ basis.
 // Ignored if EXTENSION_XH3IRQ is disabled.
 parameter IRQ_INPUT_BYPASS    = {NUM_IRQS{1'b0}},
+
+// EXTENSION_XH3EDF: escapement-core's scheduler of tasks (hazard3_edf.v). It
+// drives the 16 external interrupts from EDF_IRQ_BASE, one a level of preemption,
+// which the configuration must leave free. Requires EXTENSION_XH3IRQ.
+parameter EXTENSION_XH3EDF    = 0,
+
+// EDF_SLOTS: number of tasks the scheduler holds, 1 to 16.
+parameter EDF_SLOTS           = 8,
+
+// EDF_IRQ_BASE: the first of the scheduler's 16 interrupts.
+parameter EDF_IRQ_BASE        = 0,
+
+// REGFILE_WINDOWS: escapement-core's windows of registers (docs/edf.md). 1 for
+// none; else 2 to 16, a power of two. Once software sets MWINDOWS, each trap
+// entry moves to the next window and each mret back, so that a handler finds registers of its own and saves
+// none; sp, gp and tp are shared by all windows. Traps must not nest deeper than
+// REGFILE_WINDOWS - 1.
+parameter REGFILE_WINDOWS     = 1,
 
 // ----------------------------------------------------------------------------
 // ID registers

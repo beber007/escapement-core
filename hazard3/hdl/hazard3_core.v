@@ -3,6 +3,8 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-13): the windows of registers, REGFILE_WINDOWS (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+
 `default_nettype none
 
 module hazard3_core #(
@@ -324,6 +326,48 @@ wire                 m_mmode_trap_entry;
 reg  [W_REGADDR-1:0] xm_rs1;
 reg  [W_REGADDR-1:0] xm_rs2;
 reg  [W_REGADDR-1:0] xm_rd;
+
+// ----------------------------------------------------------------------------
+// Windows of registers (REGFILE_WINDOWS, escapement-core)
+//
+// wp is the window of the instructions in D and X: a trap entry flushes them and
+// moves it on, an mret flushes them and moves it back. The instructions in M and
+// in the stage after it keep the window they ran in (xm_wp, mw_wp), so that their
+// write lands there, and the bypass serves their result only to an instruction of
+// the same window. sp, gp and tp lie in window 0 for all.
+localparam W_WP = REGFILE_WINDOWS > 1 ? $clog2(REGFILE_WINDOWS) : 1;
+wire            m_trap_push;
+wire            m_trap_pop;
+wire            m_windows_en;
+reg  [W_WP-1:0] wp;
+reg  [W_WP-1:0] xm_wp;
+reg  [W_WP-1:0] mw_wp;
+
+function windowed;
+	input [W_REGADDR-1:0] r;
+begin
+	windowed = REGFILE_WINDOWS > 1 && r != 5'd0 && r != 5'd2 && r != 5'd3 && r != 5'd4;
+end
+endfunction
+
+function [W_REGADDR+W_WP-1:0] phys;
+	input [W_WP-1:0]      w;
+	input [W_REGADDR-1:0] r;
+begin
+	phys = {windowed(r) ? w : {W_WP{1'b0}}, r};
+end
+endfunction
+
+always @ (posedge clk or negedge rst_n) begin
+	if (!rst_n) begin
+		wp <= {W_WP{1'b0}};
+	end else if (REGFILE_WINDOWS > 1) begin
+		if (m_trap_push && m_windows_en)
+			wp <= wp + 1'b1;
+		else if (m_trap_pop && m_windows_en)
+			wp <= wp - 1'b1;
+	end
+end
 reg  [W_DATA-1:0]    xm_result;
 reg  [1:0]           xm_addr_align;
 reg  [W_MEMOP-1:0]   xm_memop;
@@ -459,18 +503,20 @@ end
 always @ (*) begin
 	if (~|d_rs1_predecoded) begin
 		x_rs1_bypass = {W_DATA{1'b0}};
-	end else if (xm_rd == d_rs1_predecoded) begin
+	end else if (xm_rd == d_rs1_predecoded && (xm_wp == wp || !windowed(d_rs1_predecoded))) begin
 		x_rs1_bypass = xm_result;
-	end else if (mw_rd == d_rs1_predecoded && !REDUCED_BYPASS) begin
+	end else if (mw_rd == d_rs1_predecoded && (mw_wp == wp || !windowed(d_rs1_predecoded))
+			&& !REDUCED_BYPASS) begin
 		x_rs1_bypass = mw_result;
 	end else begin
 		x_rs1_bypass = x_rdata1;
 	end
 	if (~|d_rs2_predecoded) begin
 		x_rs2_bypass = {W_DATA{1'b0}};
-	end else if (xm_rd == d_rs2_predecoded) begin
+	end else if (xm_rd == d_rs2_predecoded && (xm_wp == wp || !windowed(d_rs2_predecoded))) begin
 		x_rs2_bypass = xm_result;
-	end else if (mw_rd == d_rs2_predecoded && !REDUCED_BYPASS) begin
+	end else if (mw_rd == d_rs2_predecoded && (mw_wp == wp || !windowed(d_rs2_predecoded))
+			&& !REDUCED_BYPASS) begin
 		x_rs2_bypass = mw_result;
 	end else begin
 		x_rs2_bypass = x_rdata2;
@@ -1006,6 +1052,9 @@ hazard3_csr #(
 	.trap_enter_soon            (m_trap_enter_soon),
 	.trap_enter_vld             (m_trap_enter_vld),
 	.trap_enter_rdy             (m_trap_enter_rdy),
+	.trap_push                  (m_trap_push),
+	.trap_pop                   (m_trap_pop),
+	.windows_en                 (m_windows_en),
 	.loadstore_dphase_pending   (m_dphase_in_flight),
 	.delay_irq_entry            (m_delay_irq_entry || d_uninterruptible),
 	.mepc_in                    (m_exception_return_addr),
@@ -1055,6 +1104,7 @@ always @ (posedge clk or negedge rst_n) begin
 		xm_rs1 <= {W_REGADDR{1'b0}};
 		xm_rs2 <= {W_REGADDR{1'b0}};
 		xm_rd <= {W_REGADDR{1'b0}};
+		xm_wp <= {W_WP{1'b0}};
 		xm_no_pc_increment <= 1'b0;
 	end else begin
 		unblock_out <= 1'b0;
@@ -1062,6 +1112,7 @@ always @ (posedge clk or negedge rst_n) begin
 			xm_rs1 <= d_rs1;
 			xm_rs2 <= d_rs2;
 			xm_rd <= d_rd;
+			xm_wp <= wp;
 			// PC increment is suppressed non-final micro-ops, only needed for Zcmp:
 			xm_no_pc_increment <= d_no_pc_increment && |EXTENSION_ZCMP;
 			// If some X-sourced exception has squashed the address phase, need to squash the data phase too.
@@ -1338,6 +1389,7 @@ end
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		mw_rd <= {W_REGADDR{1'b0}};
+		mw_wp <= {W_WP{1'b0}};
 	end else begin
 `ifdef HAZARD3_X_CHECKS
 		if (!m_stall && ^bus_wdata_d === 1'bX) begin
@@ -1345,26 +1397,43 @@ always @ (posedge clk or negedge rst_n) begin
 			$finish;
 		end
 `endif
-		if (m_reg_wen_if_nonzero)
+		if (m_reg_wen_if_nonzero) begin
 			mw_rd <= xm_rd;
+			mw_wp <= xm_wp;
+		end
 	end
 end
 
+// The register file's addresses: the window above the register's number when
+// REGFILE_WINDOWS > 1.
+wire [W_REGADDR-1:0] regfile_rs1 = x_stall && !d_starved ? d_rs1 : f_rs1_coarse;
+wire [W_REGADDR-1:0] regfile_rs2 = x_stall && !d_starved ? d_rs2 : f_rs2_coarse;
+wire [W_REGADDR+W_WP-1:0] regfile_raddr1_w = phys(wp, regfile_rs1);
+wire [W_REGADDR+W_WP-1:0] regfile_raddr2_w = phys(wp, regfile_rs2);
+wire [W_REGADDR+W_WP-1:0] regfile_waddr_w = phys(xm_wp, xm_rd);
+wire [(REGFILE_WINDOWS > 1 ? W_REGADDR + W_WP : W_REGADDR)-1:0] regfile_raddr1 =
+	REGFILE_WINDOWS > 1 ? regfile_raddr1_w : regfile_rs1;
+wire [(REGFILE_WINDOWS > 1 ? W_REGADDR + W_WP : W_REGADDR)-1:0] regfile_raddr2 =
+	REGFILE_WINDOWS > 1 ? regfile_raddr2_w : regfile_rs2;
+wire [(REGFILE_WINDOWS > 1 ? W_REGADDR + W_WP : W_REGADDR)-1:0] regfile_waddr =
+	REGFILE_WINDOWS > 1 ? regfile_waddr_w : xm_rd;
+
 hazard3_regfile_1w2r #(
 	.RESET_REGS (RESET_REGFILE),
-	.N_REGS     (32),
-	.W_DATA     (W_DATA)
+	.N_REGS     (32 * (REGFILE_WINDOWS > 1 ? REGFILE_WINDOWS : 1)),
+	.W_DATA     (W_DATA),
+	.W_ADDR     (REGFILE_WINDOWS > 1 ? W_REGADDR + W_WP : W_REGADDR)
 ) regs (
 	.clk    (clk),
 	.rst_n  (rst_n),
 	// On downstream stall, we feed D's addresses back into regfile
 	// so that output does not change.
-	.raddr1 (x_stall && !d_starved ? d_rs1 : f_rs1_coarse),
+	.raddr1 (regfile_raddr1),
 	.rdata1 (x_rdata1),
-	.raddr2 (x_stall && !d_starved ? d_rs2 : f_rs2_coarse),
+	.raddr2 (regfile_raddr2),
 	.rdata2 (x_rdata2),
 
-	.waddr  (xm_rd),
+	.waddr  (regfile_waddr),
 	.wdata  (m_result),
 	.wen    (m_reg_wen)
 );

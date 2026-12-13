@@ -3,6 +3,8 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-13): the CSRs of Xh3edf and MWINDOWS (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+
 // List of addresses for CSRs implemented by Hazard3, including custom CSRs.
 
 // ----------------------------------------------------------------------------
@@ -169,6 +171,26 @@ localparam MEINEXT        = 12'hbe4; // Next external interrupt
 localparam MEICONTEXT     = 12'hbe5; // External interrupt context register
 
 localparam MSLEEP         = 12'hbf0; // M-mode sleep control register
+
+// Xh3edf, escapement-core's scheduler of tasks (hazard3_edf.v):
+localparam EDFCTRL        = 12'hbc0; // Enable, cycles a tick less one in 31:16
+localparam EDFTIME        = 12'hbc1; // Time base, in ticks
+localparam EDFSEL         = 12'hbc2; // Slot the next four registers address
+localparam EDFARR         = 12'hbc3; // Its next arrival
+localparam EDFPER         = 12'hbc4; // Its period
+localparam EDFDL          = 12'hbc5; // Its relative deadline
+localparam EDFABS         = 12'hbc6; // Its absolute deadline, read only
+localparam EDFCFG         = 12'hbc7; // Its flags: periodic; ready and active, read only
+localparam EDFOVR         = 12'hbc8; // Overruns, a bit a slot, write 1 to clear
+localparam EDFNEXT        = 12'hbc9; // Read: claim the slot that preempts, bit 31 if none
+localparam EDFDONE        = 12'hbca; // Write: end the task on top; read: the depth
+localparam EDFREL         = 12'hbcb; // Write: release the slot written, unless active
+localparam EDFLEAD        = 12'hbcd; // Ticks by which periodic releases come early
+localparam EDFPHASE       = 12'hbce; // Cycles since the last tick, read only
+localparam EDFSTART       = 12'hbcf; // The arrival of the task on top, read only
+
+// escapement-core's windows of registers (REGFILE_WINDOWS):
+localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; off at reset
 
 // ----------------------------------------------------------------------------
 // U-mode CSRs

@@ -3,6 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-13): the parameters EXTENSION_XH3EDF, EDF_SLOTS, EDF_IRQ_BASE and
+// REGFILE_WINDOWS passed on (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+
 // Pass-through of parameters defined in hazard3_config.vh, so that these can
 // be set at instantiation rather than editing the config file, and will flow
 // correctly down through the hierarchy.
@@ -43,6 +46,10 @@
 .NUM_IRQS            (NUM_IRQS),
 .IRQ_PRIORITY_BITS   (IRQ_PRIORITY_BITS),
 .IRQ_INPUT_BYPASS    (IRQ_INPUT_BYPASS),
+.EXTENSION_XH3EDF    (EXTENSION_XH3EDF),
+.EDF_SLOTS           (EDF_SLOTS),
+.EDF_IRQ_BASE        (EDF_IRQ_BASE),
+.REGFILE_WINDOWS     (REGFILE_WINDOWS),
 .MVENDORID_VAL       (MVENDORID_VAL),
 .MIMPID_VAL          (MIMPID_VAL),
 `ifndef HAZARD3_CONFIG_INST_NO_MHARTID

@@ -39,7 +39,24 @@ localparam PMP_HARDWIRED_ADDR  = {32'h35ffffff, 32'h13ffffff, 32'h01ffffff, {8{3
 localparam PMP_HARDWIRED_CFG   = {8'h1f, 8'h1f, 8'h1f, {8{8'h00}}};
 localparam DEBUG_SUPPORT       = 1;
 localparam BREAKPOINT_TRIGGERS = 4;
+`ifdef ESCAPEMENT_EDF
+// escapement-core's scheduler (hazard3_edf.v, docs/edf.md), in tb-edf only: 16 more
+// interrupts, 64 to 79, for its levels of preemption.
+localparam NUM_IRQS            = 80;
+localparam EXTENSION_XH3EDF    = 1;
+localparam EDF_IRQ_BASE        = 64;
+`else
 localparam NUM_IRQS            = 52;
+localparam EXTENSION_XH3EDF    = 0;
+localparam EDF_IRQ_BASE        = 0;
+`endif
+localparam EDF_SLOTS           = 8;
+`ifdef ESCAPEMENT_WINDOWS
+// escapement-core's windows of registers, in tb-edfw only (docs/edf.md).
+localparam REGFILE_WINDOWS     = 16;
+`else
+localparam REGFILE_WINDOWS     = 1;
+`endif
 localparam IRQ_PRIORITY_BITS   = 4;
 localparam IRQ_INPUT_BYPASS    = {NUM_IRQS{1'b1}};
 localparam MVENDORID_VAL       = 32'h00000493;

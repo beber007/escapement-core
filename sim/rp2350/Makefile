@@ -14,7 +14,7 @@ endif
 HEADERS := $(wildcard $(HDL)/*.vh) $(HERE)/config_rp2350.vh
 CXXRTL  := $(shell yosys-config --datdir)/include/backends/cxxrtl/runtime
 
-all: $(HERE)/tb
+all: $(HERE)/tb $(HERE)/tb-edf $(HERE)/tb-edfw
 
 $(HERE)/build/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
 	mkdir -p $(HERE)/build
@@ -23,9 +23,28 @@ $(HERE)/build/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfile
 $(HERE)/tb: $(HERE)/build/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build $(HERE)/tb.cpp -o $@
 
+# The same core with escapement-core's scheduler, Xh3edf (docs/edf.md).
+$(HERE)/build-edf/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
+	mkdir -p $(HERE)/build-edf
+	yosys -q -l $(HERE)/build-edf/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
+
+$(HERE)/tb-edf: $(HERE)/build-edf/dut.cpp $(HERE)/tb.cpp
+	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edf $(HERE)/tb.cpp -o $@
+
+# And with its windows of registers too.
+$(HERE)/build-edfw/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
+	mkdir -p $(HERE)/build-edfw
+	yosys -q -l $(HERE)/build-edfw/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
+
+$(HERE)/tb-edfw: $(HERE)/build-edfw/dut.cpp $(HERE)/tb.cpp
+	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edfw $(HERE)/tb.cpp -o $@
+
 tb: $(HERE)/tb
+tb-edf: $(HERE)/tb-edf
+tb-edfw: $(HERE)/tb-edfw
 
 clean:
-	rm -rf $(HERE)/build $(HERE)/tb
+	rm -rf $(HERE)/build $(HERE)/tb $(HERE)/build-edf $(HERE)/tb-edf $(HERE)/build-edfw \
+		$(HERE)/tb-edfw
 
-.PHONY: all tb clean
+.PHONY: all tb tb-edf tb-edfw clean

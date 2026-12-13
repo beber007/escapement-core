@@ -37,6 +37,8 @@ module tb (
 
 `include "config_rp2350.vh"
 
+wire [NUM_IRQS-1:0] irq_core = irq;   // the RP2350's 52, the scheduler's above them
+
 wire pwrup_req;
 reg  pwrup_ack;
 wire clk_en;
@@ -112,7 +114,7 @@ hazard3_cpu_2port #(
 	.dbg_sbus_wdata             (32'h0),
 	.dbg_sbus_rdata             (),
 
-	.irq                        (irq),
+	.irq                        (irq_core),
 	.soft_irq                   (soft_irq),
 	.timer_irq                  (timer_irq)
 );
