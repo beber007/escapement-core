@@ -42,7 +42,7 @@ The first two Xh3edf rows count from the idle loop's last timestamp, as Escapeme
 `LatencyPico2` does; the last counts from the arrival tick, on which basis the two
 above are 40.5 and 24.6. All three shift by up to about 2.5 cycles depending on where
 the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf lowers
-the core's maximum frequency by 11 to 12 % on the mean of three placements
+the core's maximum frequency by 20 % on the mean of three placements
 (`docs/edf.md`, "Cost").
 
 Nothing has run on hardware yet. `fpga/` is a SoC for a ULX3S 85F board, ready for
@@ -50,7 +50,8 @@ when one arrives; simulated, it gives the same cycle counts as
 `tb-edfw --no-contention`.
 
 `tools/check_edf.py` checks the schedule against EDF over two hyperperiods of six
-periodic tasks and one event-driven task, and `tools/edf_mutants.sh` checks that it
+periodic tasks and one event-driven task, then two event-driven tasks that share
+Escapement's total bandwidth server, and `tools/edf_mutants.sh` checks that it
 catches faults injected into the unit and the register windows.
 
 Step 0: Hazard3 as on the RP2350, simulated, and calibrated on Escapement's

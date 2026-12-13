@@ -3,8 +3,9 @@
 ** A set of tasks for Xh3edf whose schedule tools/check_edf.py checks against EDF: six
 ** periodic tasks of constrained deadlines, density 0.99, and an event-driven one that
 ** the shortest of them releases at each of its instances (OSReleaseTask). Each task
-** logs its start and its end, with mcycle and the scheduler's time, into Trace; the
-** event-driven one's release is logged too. CheckTasks gives the checker the timing.
+** logs its start, with the deadline the unit gave it, and its end, with mcycle and the
+** scheduler's time, into Trace; the releases are logged too. CheckTasks gives the
+** checker the timing, and Releases which task releases which.
 **
 **   sim/rp2350/tb-edf build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 24 \
 **     --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
@@ -17,15 +18,28 @@
 #define START 0u
 #define END   1u
 #define PEND  2u
-#define EVENT_SLOT 6
+#define DL    3u
 
 /* Period, relative deadline and execution in ticks, of each slot; a period of 0 marks
-** the event-driven task. */
-#ifndef CHECK_TIES
+** an event-driven task, its relative deadline then its workload. Releases gives, for
+** each slot, the event-driven slot that each of its instances releases as it ends, or
+** -1. The slots in use come first. */
+#if defined CHECK_TBS
+/* CheckTBS: two event-driven tasks share the server. Each is released more often than
+** its workload, so that a release finds the last deadline ahead and waits for it, or
+** finds the task waiting or active and is lost, and the server's deadline runs ahead
+** of the time, which the other's release then counts from. */
+const UINT32 CheckTasks[8][3] = {
+  {100, 100, 10}, {250, 250, 20}, {1000, 600, 150}, {0, 150, 10},
+  {0, 400, 100}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
+};
+const INT32 Releases[8] = {3, 4, -1, -1, -1, -1, -1, -1};
+#elif !defined CHECK_TIES
 const UINT32 CheckTasks[8][3] = {
   {1000, 300, 60}, {1500, 1500, 250}, {700, 500, 60}, {2000, 1200, 200},
   {400, 150, 30}, {3000, 3000, 400}, {0, 200, 20}, {0, 0, 0}
 };
+const INT32 Releases[8] = {-1, -1, -1, -1, 6, -1, -1, -1};
 #else
 /* CheckTies: task 1's second instance arrives with task 0's deadline while task 0 runs,
 ** and does not preempt it, the deadlines equal; with EDF_TIES_PREEMPT it does, as in
@@ -34,6 +48,7 @@ const UINT32 CheckTasks[8][3] = {
   {1000, 1000, 700}, {500, 500, 100}, {0, 0, 0}, {0, 0, 0},
   {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
 };
+const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 #endif
 
 /* What the checker must know of the kernel: EDF_LEAD, and bit 8 for EDF_TIES_PREEMPT. */
@@ -172,29 +187,34 @@ __asm__(
 "3:  j    3b\n"
 );
 
-/* Log: An event, interrupts off; a PEND releases its slot in the same breath, so that
-** the time logged is the one its deadline counts from. */
+static void Record(UINT32 cycle, UINT32 type, UINT32 slot, UINT32 flag, UINT32 time)
+{
+  UINT32 n = TraceCount;
+  if (n < TRACE_EVENTS) {
+     Trace[2 * n] = cycle;
+     Trace[2 * n + 1] = type << 30 | slot << 26 | flag << 25 | (time & 0x1ffffff);
+     TraceCount = n + 1;
+  }
+}
+
+/* Log: An event, interrupts off. A START is followed by a DL, the deadline the unit gave
+** the instance. A PEND releases its slot: csrrw gives the time of the release exactly,
+** and the flag tells that the slot was active, which loses the release. */
 static void Log(UINT32 type, UINT32 slot)
 {
-  UINT32 n, cycle, time;
+  UINT32 cycle, time, flag = 0;
   __asm volatile ("csrci mstatus, 8");
   __asm volatile ("csrr %0, mcycle" : "=r"(cycle));
   time = EDF_READ(EDFTIME);
   if (type == PEND) {
-     /* The time the release counted its deadline from, exactly: a tick may fall
-     ** between the read above and the release. A release of a slot still active is
-     ** lost, and its deadline that of the instance before: the time read stays. */
      EDF_WRITE(EDFSEL, slot);
-     if (!(EDF_READ(EDFCFG) & 4)) {
-        OSReleaseTask(slot);
-        time = EDF_READ(EDFABS) - CheckTasks[slot][1];
-     }
+     flag = EDF_READ(EDFCFG) >> 2 & 1;
+     __asm volatile ("csrrw %0, 0xbcb, %1" : "=r"(time) : "r"(slot));
   }
-  n = TraceCount;
-  if (n < TRACE_EVENTS) {
-     Trace[2 * n] = cycle;
-     Trace[2 * n + 1] = type << 30 | slot << 26 | (time & 0x3ffffff);
-     TraceCount = n + 1;
+  Record(cycle, type, slot, flag, time);
+  if (type == START) {
+     EDF_WRITE(EDFSEL, slot);
+     Record(cycle, DL, slot, 0, EDF_READ(EDFABS));
   }
   __asm volatile ("csrsi mstatus, 8");
 }
@@ -211,9 +231,8 @@ static void Task(void *argument)
   UINT32 slot = (UINT32)argument;
   Log(START, slot);
   Spin(CheckTasks[slot][2]);
-  if (slot == 4) {
-     Log(PEND, EVENT_SLOT);
-  }
+  if (Releases[slot] >= 0)
+     Log(PEND, Releases[slot]);
   Overruns = OSGetOverruns();
   Log(END, slot);
   OSEndTask();
@@ -222,10 +241,11 @@ static void Task(void *argument)
 int main(void)
 {
   UINT32 slot;
-  for (slot = 0; slot < 6 && CheckTasks[slot][0] != 0; slot++)
-     OSCreateTask(Task, 0, CheckTasks[slot][0], CheckTasks[slot][1], (void *)slot);
-  if (CheckTasks[EVENT_SLOT][1] != 0)
-     OSCreateEventTask(Task, CheckTasks[EVENT_SLOT][1], (void *)EVENT_SLOT);
+  for (slot = 0; slot < 8 && CheckTasks[slot][1] != 0; slot++)
+     if (CheckTasks[slot][0] != 0)
+        OSCreateTask(Task, 0, CheckTasks[slot][0], CheckTasks[slot][1], (void *)slot);
+     else
+        OSCreateEventTask(Task, CheckTasks[slot][1], (void *)slot);
   _OSIdleHook = IdleCheck;
   return OSStartMultitasking(NULL, NULL);
 }

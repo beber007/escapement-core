@@ -180,14 +180,14 @@ localparam EDFARR         = 12'hbc3; // Its next arrival
 localparam EDFPER         = 12'hbc4; // Its period
 localparam EDFDL          = 12'hbc5; // Its relative deadline
 localparam EDFABS         = 12'hbc6; // Its absolute deadline, read only
-localparam EDFCFG         = 12'hbc7; // Its flags: periodic; ready and active, read only
+localparam EDFCFG         = 12'hbc7; // Its flags: periodic; ready, active, waiting, read only
 localparam EDFOVR         = 12'hbc8; // Overruns, a bit a slot, write 1 to clear
 localparam EDFNEXT        = 12'hbc9; // Read: claim the slot that preempts, bit 31 if none
 localparam EDFDONE        = 12'hbca; // Write: end the task on top; read: the depth
-localparam EDFREL         = 12'hbcb; // Write: release the slot written, unless active
+localparam EDFREL         = 12'hbcb; // Write: release the event-driven slot written; read: the time
 localparam EDFLEAD        = 12'hbcd; // Ticks by which periodic releases come early
 localparam EDFPHASE       = 12'hbce; // Cycles since the last tick, read only
-localparam EDFSTART       = 12'hbcf; // The arrival of the task on top, read only
+localparam EDFSTART       = 12'hbcf; // The arrival or release of the task on top, read only
 
 // escapement-core's windows of registers (REGFILE_WINDOWS):
 localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; off at reset

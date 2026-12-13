@@ -2,8 +2,8 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 #
 # Faults put into Xh3edf and the windows of registers one at a time, each of which
-# tools/check_edf.py must catch on CheckEDF, or tools/check_overrun.py on CheckOverrun
-# (docs/edf.md, "Verification"):
+# tools/check_edf.py must catch on CheckEDF and its variants, or tools/check_overrun.py
+# on CheckOverrun (docs/edf.md, "Verification"):
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -37,12 +37,15 @@ nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
 nocount#hazard3_edf.v#s/overrun\[s\] <= 1.b1;/overrun[s] <= overrun[s];/#edf#CheckOverrun
 noskip#hazard3_edf.v#s/arrival\[s\] \+ period\[s\];   \/\/ the release skipped/arrival[s];/#edf#CheckOverrun
 nomtip#hazard3_csr.v#s/irq_timer \|\| edf_overrun;/irq_timer;/#edf#CheckOverrun
+notbs#hazard3_edf.v#s/tbs_now = before\(tbs, now\) \? now : tbs;/tbs_now = now;/#edf#CheckTBS
+nowait#hazard3_edf.v#s/dl_passed\[g\] = past\[g\] \|\| !before\(now, absdl\[g\]\);/dl_passed[g] = 1;/#edf#CheckTBS
+evstart#hazard3_edf.v#s/periodic\[top\] \? absdl\[top\] - reldl\[top\] : arrival\[top\];/absdl[top] - reldl[top];/#edfw#CheckTBSWL
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
 mkdir -p "$WORK"
 make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf \
-	build/CheckTiesPreempt.elf build/CheckOverrun.elf >/dev/null 2>&1 || {
+	build/CheckTiesPreempt.elf build/CheckOverrun.elf build/CheckTBS.elf build/CheckTBSWL.elf >/dev/null 2>&1 || {
 	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
 echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	[ -z "$name" ] && continue

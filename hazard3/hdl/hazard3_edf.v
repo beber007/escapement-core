@@ -10,6 +10,12 @@
 // deadline. A bit of EDFOVR set raises the core's timer interrupt (mip.MTIP), whose
 // handler calls the kernel's overrun hook.
 //
+// An event-driven slot is released by EDFREL and served, as in Escapement, by a total
+// bandwidth server: its deadline is the later of the time and the last deadline the
+// server gave, plus its relative deadline (Escapement's workload). A release that
+// comes before the slot's previous deadline waits for it, and one that finds the slot
+// active or already waiting is lost.
+//
 // The tasks run in the handlers of Xh3irq's external interrupts: the unit drives one
 // line per level of preemption, line d at priority d, raised when a ready slot's
 // deadline is strictly earlier than that of the task at depth d, the top of the stack
@@ -105,6 +111,9 @@ reg [EDF_SLOTS-1:0] periodic;
 reg [EDF_SLOTS-1:0] ready;
 reg [EDF_SLOTS-1:0] active;      // released and not yet ended: ready or on the stack
 reg [EDF_SLOTS-1:0] overrun;     // an arrival found the slot active (EDFOVR)
+reg [EDF_SLOTS-1:0] pending;     // an event-driven release waiting for the last deadline
+reg [EDF_SLOTS-1:0] past;        // the slot's deadline has passed, kept so as not to wrap
+reg [31:0]          tbs;         // the server's last deadline, never behind the time
 reg                 sel_ok;      // EDFSEL was written a slot number below EDF_SLOTS
 
 // The stack of running tasks: depth, and the slot at each level.
@@ -145,10 +154,9 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-// A release by EDFREL of a slot that is active is lost, as Escapement's
-// OSScheduleSuspendedTask leaves a task that is not suspended. EDFSEL addresses the
-// slot of EDFARR, EDFPER, EDFDL, EDFABS and EDFCFG; tasks that preempt each other must
-// not share it, and the kernel writes it only before the start or with interrupts off.
+// EDFSEL addresses the slot of EDFARR, EDFPER, EDFDL, EDFABS and EDFCFG; tasks that
+// preempt each other must not share it, and the kernel writes it only before the start
+// or with interrupts off.
 
 // A claim takes the registered best, if it is still ready and still preempts.
 // A strictly earlier deadline preempts; with EDFCTRL[1] an equal one too, as
@@ -174,6 +182,37 @@ wire              wrel_ok = wdata < EDF_SLOTS;
 // The slot an EDFDONE ends this cycle: an arrival in the same cycle releases it.
 wire [EDF_SLOTS-1:0] ending = done ? {{EDF_SLOTS-1{1'b0}}, 1'b1} << top : {EDF_SLOTS{1'b0}};
 
+// Event-driven releases. A release by EDFREL of a slot active or waiting is lost, as
+// Escapement's OSScheduleSuspendedTask leaves a task that is not suspended; one before
+// the slot's last deadline waits for it, as in EscapementHard.c's
+// EmptyRescheduleSynchronousTaskList. One release a cycle takes the server: that of
+// EDFREL, else the waiting slot of lowest index whose deadline has come.
+wire [EDF_SLOTS-1:0] dl_passed;
+generate
+for (g = 0; g < EDF_SLOTS; g = g + 1) begin: dl
+	assign dl_passed[g] = past[g] || !before(now, absdl[g]);
+end
+endgenerate
+
+wire rel_write = wen_m_mode && addr == EDFREL && wrel_ok && !active[wrel] && !pending[wrel];
+wire rel_now   = rel_write && dl_passed[wrel];
+wire rel_defer = rel_write && !dl_passed[wrel];
+
+wire [EDF_SLOTS-1:0] waited = pending & dl_passed;
+reg  [W_SLOT-1:0]    waited_slot;
+integer j;
+always @ (*) begin
+	waited_slot = {W_SLOT{1'b0}};
+	for (j = EDF_SLOTS - 1; j >= 0; j = j - 1)
+		if (waited[j])
+			waited_slot = j;
+end
+
+wire              rel = rel_now || |waited;
+wire [W_SLOT-1:0] rel_slot = rel_now ? wrel : waited_slot;
+wire [31:0]       tbs_now = before(tbs, now) ? now : tbs;
+wire [31:0]       rel_dl = tbs_now + reldl[rel_slot];
+
 assign irq_overrun = |overrun;
 
 always @ (posedge clk or negedge rst_n) begin: slots
@@ -185,6 +224,9 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		ready <= {EDF_SLOTS{1'b0}};
 		active <= {EDF_SLOTS{1'b0}};
 		overrun <= {EDF_SLOTS{1'b0}};
+		pending <= {EDF_SLOTS{1'b0}};
+		past <= {EDF_SLOTS{1'b0}};
+		tbs <= 32'h0;
 		depth <= {W_DEPTH{1'b0}};
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin
 			arrival[s] <= 32'h0;
@@ -207,6 +249,7 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		for (s = 0; s < EDF_SLOTS; s = s + 1)
 			if (wen_m_mode && addr == EDFOVR && wdata[s])
 				overrun[s] <= 1'b0;
+		past <= dl_passed;
 		// Releases, every slot in parallel. With EDFLEAD at k, a slot is released k
 		// ticks early, its deadline still counted from the arrival, which EDFSTART
 		// gives the handler to wait for. An arrival that finds the slot active, the
@@ -221,11 +264,26 @@ always @ (posedge clk or negedge rst_n) begin: slots
 				ready[s] <= 1'b1;
 				active[s] <= 1'b1;
 				absdl[s] <= arrival[s] + reldl[s];
+				past[s] <= 1'b0;
 			end else if (periodic[s] && act && !before(now, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];   // the release skipped
 				overrun[s] <= 1'b1;
 			end
 		end
+		if (rel) begin
+			ready[rel_slot] <= 1'b1;
+			active[rel_slot] <= 1'b1;
+			pending[rel_slot] <= 1'b0;
+			past[rel_slot] <= 1'b0;
+			arrival[rel_slot] <= now;
+			absdl[rel_slot] <= rel_dl;
+		end
+		if (rel_defer)
+			pending[wrel] <= 1'b1;
+		if (wen_m_mode && addr == EDFTIME)
+			tbs <= wdata;
+		else
+			tbs <= rel ? rel_dl : tbs_now;
 		if (wen_m_mode) case (addr)
 			EDFSEL: begin
 				sel <= wdata[W_SLOT-1:0];
@@ -235,14 +293,6 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			EDFPER:   if (wsel_ok) period[wsel] <= wdata;
 			EDFDL:    if (wsel_ok) reldl[wsel] <= wdata;
 			EDFCFG:   if (wsel_ok) periodic[wsel] <= wdata[0];
-			// The release of an event-driven task, its deadline counted from now; one of
-			// its own register, so that a task need not write EDFSEL, which a task
-			// preempting it may change.
-			EDFREL: if (wrel_ok && !active[wrel]) begin
-				ready[wrel] <= 1'b1;
-				active[wrel] <= 1'b1;
-				absdl[wrel] <= now + reldl[wrel];
-			end
 			default: begin end
 		endcase
 	end
@@ -261,13 +311,17 @@ always @ (*) begin
 		EDFPER:  rdata = wsel_ok ? period[wsel] : 32'h0;
 		EDFDL:   rdata = wsel_ok ? reldl[wsel] : 32'h0;
 		EDFABS:  rdata = wsel_ok ? absdl[wsel] : 32'h0;
-		EDFCFG:  rdata = wsel_ok ? {29'h0, active[wsel], ready[wsel], periodic[wsel]} : 32'h0;
+		EDFCFG:  rdata = wsel_ok ? {28'h0, pending[wsel], active[wsel], ready[wsel], periodic[wsel]} : 32'h0;
 		EDFOVR:  rdata = {{W_DATA-EDF_SLOTS{1'b0}}, overrun};
 		EDFLEAD: rdata = {16'h0, lead};
 		// Cycles since the last tick, to time an instant within a tick.
 		EDFPHASE: rdata = prescale;
-		// The arrival of the task on top: its absolute deadline less its relative one.
-		EDFSTART: rdata = depth == 0 ? 32'h0 : absdl[top] - reldl[top];
+		// When the task on top came: a periodic task's arrival, its absolute deadline less
+		// its relative one, or an event-driven task's release.
+		EDFSTART: rdata = depth == 0 ? 32'h0 :
+			periodic[top] ? absdl[top] - reldl[top] : arrival[top];
+		// The time, as EDFTIME: csrrw gives the time a release by EDFREL counted from.
+		EDFREL:  rdata = now;
 		// The slot claimed, or bit 31 set when no slot preempts.
 		EDFNEXT: rdata = preempts ? {{W_DATA-W_SLOT{1'b0}}, best} : 32'h80000000;
 		// The depth, and the slot on top in 11:8, for the kernel to tell which task runs.

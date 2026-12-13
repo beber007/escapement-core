@@ -14,6 +14,10 @@ by tick against EDF and checks:
   earliest of all such instances released by its claim, CLAIM cycles before its log at
   the latest, and strictly earlier than that of the task it preempts (or equal to it
   with EDF_TIES_PREEMPT);
+- each start is of an instance whose deadline, as the unit gave it, is the one EDF and
+  the total bandwidth server give it: an event-driven release counts its deadline
+  from the later of its time and the server's last deadline, waits for the slot's
+  last deadline if that is still ahead, and is lost if the slot is active or waiting;
 - each end is of the task on top, and within its deadline;
 - an instance that should run, its deadline the earliest of those released, and
   strictly earlier than the running task's (or equal with EDF_TIES_PREEMPT), or
@@ -38,7 +42,8 @@ LATENCY_CYCLES = 120 # cycles from when an instance should run to its logged sta
 TICK = 150           # cycles a tick, EDF_TICK_CYCLES in sw/edf/edf.h
 RELEASE = 2          # cycles from a tick's edge to a release the unit can select
 CLAIM = 25           # cycles a start is logged after its claim, at the least
-START, END, PEND = 0, 1, 2
+START, END, PEND, DL = 0, 1, 2, 3
+MASK = 0x1ffffff     # the bits of a time in the trace
 FIRST_ARRIVAL = 20   # EDF_START_LEAD in sw/edf/edf.h
 
 
@@ -79,13 +84,19 @@ def main():
     events = []
     for n in range(count):
         word = trace[2 * n + 1]
-        events.append((word & 0x3ffffff, word >> 30, word >> 26 & 0xf, trace[2 * n]))
+        kind, slot, flag, value = word >> 30, word >> 26 & 0xf, word >> 25 & 1, word & MASK
+        if kind == DL:
+            # The deadline of the instance the event before started, at its time.
+            if events and events[-1][1] == START:
+                events.append((events[-1][0], DL, slot, events[-1][3], value))
+            continue
+        events.append((value, kind, slot, trace[2 * n], flag))
     if not events:
         sys.exit("check_edf.py: no event in the trace")
     errors = []
     # The cycle of the tick 0's edge, at the latest the events allow; the edge of tick t
     # is then base + TICK * t at the latest, which makes a delay the shortest it can be.
-    base = min(cycle - TICK * t for t, _, _, cycle in events)
+    base = min(cycle - TICK * t for t, _, _, cycle, _ in events)
 
     def error(text):
         if len(errors) < 30:
@@ -100,6 +111,25 @@ def main():
             while a <= last_tick:
                 instances[s].append([a, a + dl, None, None, a - lead])
                 a += period
+    # The total bandwidth server: its last deadline, each event-driven slot's last
+    # deadline, and the tick a waiting release comes at.
+    tbs = [0]
+    last_dl = {s: 0 for s in range(len(tasks))}
+    waiting = {s: None for s in range(len(tasks))}
+    counts = {"at once": 0, "waited": 0, "lost active": 0, "lost waiting": 0}
+
+    def release(s, t):
+        d = max(tbs[0], t) + tasks[s][1]
+        tbs[0] = last_dl[s] = d
+        instances[s].append([t, d, None, None, t])
+
+    def release_waiting(t):
+        # At the tick's edge, in the order of the slots, as the unit takes one a cycle.
+        for s in range(len(tasks)):
+            if waiting[s] is not None and waiting[s] <= t:
+                waiting[s] = None
+                release(s, t)
+
     stack = []             # instances running, the top last
     longest = [0]          # the longest delay from due to start, in cycles
     should_since = {}      # id(instance) -> (tick, slot, instance, cycle) it became due
@@ -143,6 +173,7 @@ def main():
                 del should_since[key]
 
     def check_due(t):
+        release_waiting(t)
         mark_due(t, base + TICK * t)
         for key, (since, s, inst, _) in list(should_since.items()):
             if inst[2] is not None:
@@ -153,17 +184,36 @@ def main():
                 del should_since[key]
 
     prev_t = events[0][0]
-    for t, kind, slot, cycle in events:
+    for t, kind, slot, cycle, flag in events:
         for tick in range(prev_t, t):
             check_due(tick)
         prev_t = max(prev_t, t)
+        release_waiting(t)
+        if kind == DL:
+            if stack and stack[-1][0] == slot and stack[-1][1][1] & MASK != flag:
+                error(f"tick {t}: slot {slot} starts with deadline {flag}, not "
+                      f"{stack[-1][1][1]}")
+            continue
         # Arrivals of this tick already released, and due if they come first.
         if cycle >= base + TICK * t + RELEASE:
             mark_due(t, base + TICK * t)
         if kind == PEND:
-            # A release of an event-driven task, lost while an instance of it is active.
-            if all(i[3] is not None for i in instances[slot]):
-                instances[slot].append([t, t + tasks[slot][1], None, None, t])
+            # A release of an event-driven task; the flag tells that the unit found the
+            # slot active, which the log of an end may come just before.
+            open_ = [i for i in instances[slot] if i[3] is None]
+            if flag:
+                counts["lost active"] += 1
+            elif open_:
+                error(f"tick {t}: slot {slot} released inactive, its instance released "
+                      f"at {open_[0][0]} not ended")
+            elif waiting[slot] is not None:
+                counts["lost waiting"] += 1
+            elif before(t, last_dl[slot]):
+                waiting[slot] = last_dl[slot]
+                counts["waited"] += 1
+            else:
+                release(slot, t)
+                counts["at once"] += 1
             continue
         if kind == START:
             if True:
@@ -215,6 +265,9 @@ def main():
     starts = sum(1 for e in events if e[1] == START)
     print(f"{len(events)} events over ticks {events[0][0]} to {last_tick}, {starts} starts, "
           f"{len(tasks)} tasks; the longest start after due, {longest[0]} cycles")
+    if any(counts.values()):
+        print("event-driven releases: " + ", ".join(f"{n} {k}" for k, n in counts.items())
+              + f"; the server's last deadline {tbs[0]}")
     if errors:
         for e in errors:
             print("error:", e)

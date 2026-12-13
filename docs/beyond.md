@@ -179,7 +179,7 @@ instruction), `RescheduleSynchronousTaskList` and its LL/SC loops, `Escapement_T
 alarm 0 and alarm 1, and all of `_OSContextSwapHandler`. `OSScheduleSuspendedTask`
 becomes one CSR write, "pend slot k"; the hardware computes the total-bandwidth deadline
 (`max(d, now) + WorkLoad`, an adder and a comparator) and preempts the caller at once if
-it must, which is the reason the soft timer interrupt exists today.
+it must, which is the reason the soft timer interrupt exists today. (Done: `docs/edf.md`, "Event-driven tasks".)
 
 **Effect on the path.** From the comparator's match to the task's first instruction in
 decode: the match (1 cycle), the selection (1 or 2), the trap's jump and fetch (about 3).

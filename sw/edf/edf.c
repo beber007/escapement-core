@@ -48,11 +48,11 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
   return TRUE;
 }
 
-INT32 OSCreateEventTask(void task(void *), INT32 deadline, void *argument)
+INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument)
 {
   UINT32 status;
   INT32 slot;
-  if (deadline <= 0)
+  if (workLoad <= 0)
      return -1;
   __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
   if (Slots >= EDF_SLOTS) {
@@ -63,7 +63,7 @@ INT32 OSCreateEventTask(void task(void *), INT32 deadline, void *argument)
   _EDFTasks[Slots].Argument = argument;
   EDF_WRITE(EDFSEL, Slots);
   EDF_WRITE(EDFPER, 0);
-  EDF_WRITE(EDFDL, deadline);
+  EDF_WRITE(EDFDL, workLoad);
   slot = Slots++;
   __asm volatile ("csrw mstatus, %0" :: "r"(status));
   return slot;

@@ -15,7 +15,7 @@ DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
-     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf \
+     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf
 
 $(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
@@ -62,6 +62,16 @@ $(BUILD)/CheckTies.elf: CheckEDF.c $(DEPS)
 $(BUILD)/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
+
+# Two event-driven tasks that share the total bandwidth server (CheckEDF.c, CHECK_TBS);
+# with windows and early releases too, which an event-driven task must not wait for.
+$(BUILD)/CheckTBS.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_TBS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckTBSWL.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_TBS -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # Overruns, as Escapement handles them (CheckOverrun.c): the hook going on, without and
 # with windows, and stopping the system.

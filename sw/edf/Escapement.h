@@ -35,13 +35,16 @@ typedef UINT8    BOOL;
 BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
                   INT32 deadline, void *argument);
 
-/* OSCreateEventTask: A task that runs when OSReleaseTask releases it, its deadline
-** counted from then; it is Escapement's event-driven task without its event descriptor.
-** Returns its slot, or -1 when the core has none left. */
-INT32 OSCreateEventTask(void task(void *), INT32 deadline, void *argument);
+/* OSCreateEventTask: A task that runs when OSReleaseTask releases it; it is Escapement's
+** event-driven task without its event descriptor. As in Escapement, a total bandwidth
+** server gives its deadlines: the later of the release and the last deadline the
+** server gave, plus workLoad, the task's execution time over the share of the processor
+** left to event-driven tasks. Returns its slot, or -1 when the core has none left. */
+INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument);
 
-/* OSReleaseTask: Releases the event-driven task of the slot, unless an instance of it is
-** still active, which the release then leaves as it is. */
+/* OSReleaseTask: Releases the event-driven task of the slot. A release before the
+** deadline of its last instance waits for that deadline; one that finds an instance
+** still active, or a release waiting, is lost. */
 static inline void OSReleaseTask(INT32 slot)
 {
   __asm volatile ("csrw 0xbcb, %0" :: "r"(slot));
