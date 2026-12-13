@@ -12,7 +12,9 @@ module top #(
 	parameter LED_ON = 1
 ) (
 	input  wire clk25,
-	output wire led
+	output wire led,
+	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
+	input  wire ftdi_txd     // from its TX: the console's input
 );
 
 wire clk;
@@ -36,8 +38,10 @@ wire rst_n = por[4];
 soc #(
 	.DTM ("ECP5")
 ) soc (
-	.clk   (clk),
-	.rst_n (rst_n)
+	.clk     (clk),
+	.rst_n   (rst_n),
+	.uart_tx (ftdi_rxd),
+	.uart_rx (ftdi_txd)
 );
 
 reg [22:0] blink = 23'd0;

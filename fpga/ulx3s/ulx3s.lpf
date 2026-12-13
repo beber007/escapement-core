@@ -8,3 +8,9 @@ FREQUENCY PORT "clk25" 25 MHZ;
 # led[0], lit when high.
 LOCATE COMP "led" SITE "B2";
 IOBUF PORT "led" PULLMODE=NONE IO_TYPE=LVCMOS33 DRIVE=4;
+
+# The FT231X's serial port, the console: ftdi_rxd is the FPGA's output, to the chip's RX.
+LOCATE COMP "ftdi_rxd" SITE "L4";
+IOBUF PORT "ftdi_rxd" PULLMODE=UP IO_TYPE=LVCMOS33 DRIVE=4;
+LOCATE COMP "ftdi_txd" SITE "M1";
+IOBUF PORT "ftdi_txd" PULLMODE=UP IO_TYPE=LVCMOS33;

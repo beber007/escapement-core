@@ -5,12 +5,21 @@
 // the core started at 0x20000000, and the results printed as sim/rp2350's tb prints
 // them, so that tools/check_edf.py reads them. The debug module is in, idle. Every cycle
 // counted here should be the board's, and sim/rp2350's tb-edfw --no-contention's.
+//
+// The UART's lines (soc_uart.v) are those of a terminal: what the SoC sends is printed,
+// and what --input gives, or with --console what is typed, is sent to it, at the bit
+// time its DIV register sets. With --console the terminal is raw: each key is sent as it
+// is typed, Ctrl-C included, and Ctrl-] ends the simulation.
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <fcntl.h>
 #include <fstream>
+#include <termios.h>
+#include <unistd.h>
 #include <map>
 #include <string>
 #include <vector>
@@ -117,6 +126,78 @@ struct Elf {
 	}
 };
 
+// The far end of the UART's lines: a byte at a time, each bit for the cycles the DIV
+// register gives, read from the design each time a byte starts.
+struct Serial {
+	cxxrtl::debug_item *div = nullptr;
+	std::deque<uint8_t> to_soc;
+	// Sending: the frame of the byte under way, its bit, and the cycles left in it.
+	uint16_t frame = 0;
+	int bit = -1;
+	uint32_t left = 0;
+	// Receiving: the bit to sample and the cycles until it.
+	int rbit = -1;
+	uint32_t rleft = 0;
+	uint8_t rbyte = 0;
+	bool last_tx = true;
+
+	uint32_t bit_cycles() {
+		return div ? (div->curr[0] & 0xffff) + 1 : 109;
+	}
+
+	// The level to drive on the SoC's rx for this cycle.
+	bool rx() {
+		if (bit < 0) {
+			if (to_soc.empty())
+				return true;
+			frame = 0x200 | to_soc.front() << 1;   // start 0, the byte, stop 1
+			to_soc.pop_front();
+			bit = 0;
+			left = bit_cycles();
+		}
+		bool level = bit < 10 ? frame >> bit & 1 : true;   // bit 10: a bit of idle line
+		if (--left == 0) {
+			left = bit_cycles();
+			if (++bit == 11)
+				bit = -1;
+		}
+		return level;
+	}
+
+	// The SoC's tx this cycle; a byte when one is complete, else -1.
+	int tx(bool level) {
+		int out = -1;
+		if (rbit < 0) {
+			if (last_tx && !level) {
+				rbit = 0;
+				rleft = bit_cycles() / 2;
+			}
+		} else if (rleft-- == 0) {
+			rleft = bit_cycles() - 1;
+			if (rbit == 0 && level)
+				rbit = -1;
+			else if (rbit >= 1 && rbit <= 8)
+				rbyte = rbyte >> 1 | level << 7;
+			if (rbit == 9) {
+				out = level ? rbyte : -1;
+				rbit = -1;
+			} else if (rbit >= 0) {
+				rbit++;
+			}
+		}
+		last_tx = level;
+		return out;
+	}
+};
+
+struct termios saved_terminal;
+bool raw_terminal = false;
+
+void restore_terminal() {
+	if (raw_terminal)
+		tcsetattr(0, TCSANOW, &saved_terminal);
+}
+
 bool in_sram(uint32_t a, uint64_t n) {
 	return a >= SRAM_BASE && (uint64_t)a - SRAM_BASE + n <= SRAM_SIZE;
 }
@@ -124,10 +205,13 @@ bool in_sram(uint32_t a, uint64_t n) {
 void usage() {
 	fprintf(stderr,
 		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
+		"               [--input FILE] [--console]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With an image that has Results, stops once it counts N instances (default 100)\n"
 		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
-		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\".\n");
+		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\".\n"
+		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
+		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n");
 	exit(2);
 }
 
@@ -139,6 +223,8 @@ int main(int argc, char **argv) {
 	unsigned instances = 100;
 	std::vector<std::string> symbols;
 	std::vector<std::pair<std::string, uint32_t>> dumps;
+	const char *input = nullptr;
+	bool console = false;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -151,6 +237,10 @@ int main(int argc, char **argv) {
 			std::string name = argv[++i];
 			dumps.emplace_back(name, strtoul(argv[++i], nullptr, 0));
 		}
+		else if (a == "--input" && i + 1 < argc)
+			input = argv[++i];
+		else if (a == "--console")
+			console = true;
 		else if (a[0] != '-' && !path)
 			path = argv[i];
 		else
@@ -170,6 +260,32 @@ int main(int argc, char **argv) {
 	Elf elf;
 	if (!elf.load(path, mem))
 		return 2;
+	Serial serial;
+	auto div = items.table.find("uart div");
+	if (div != items.table.end())
+		serial.div = &div->second.at(0);
+	if (input) {
+		std::ifstream f(input, std::ios::binary);
+		if (!f) {
+			fprintf(stderr, "soc_sim: %s: cannot read it\n", input);
+			return 2;
+		}
+		serial.to_soc.assign(std::istreambuf_iterator<char>(f), {});
+	}
+	if (console) {
+		if (isatty(0) && tcgetattr(0, &saved_terminal) == 0) {
+			struct termios raw = saved_terminal;
+			raw.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
+			raw.c_iflag &= ~(IXON | ICRNL);
+			raw.c_cc[VMIN] = 0;
+			raw.c_cc[VTIME] = 0;
+			tcsetattr(0, TCSANOW, &raw);
+			raw_terminal = true;
+			atexit(restore_terminal);
+		}
+		fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
 	bool latency = elf.symbols.count("Results");
 	uint32_t results = latency ? elf.symbols["Results"] : 0;
 	if (latency && !in_sram(results, 20)) {
@@ -193,15 +309,33 @@ int main(int argc, char **argv) {
 	top.step();
 
 	uint64_t cycle = 0;
-	for (; cycle < max_cycles; ++cycle) {
+	bool quit = false;
+	for (; cycle < max_cycles && !quit; ++cycle) {
+		top.p_uart__rx.set<bool>(serial.rx());
 		top.p_clk.set<bool>(true);
 		top.step();
 		top.p_clk.set<bool>(false);
 		top.step();
+		int byte = serial.tx(top.p_uart__tx.get<bool>());
+		if (byte >= 0)
+			putchar(byte);
+		if (console && (cycle & 0x3ff) == 0) {
+			uint8_t keys[64];
+			ssize_t n = read(0, keys, sizeof keys);
+			for (ssize_t k = 0; k < n; k++) {
+				if (keys[k] == 0x1d)               // Ctrl-]
+					quit = true;
+				else
+					serial.to_soc.push_back(keys[k]);
+			}
+		}
 		if (latency && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) >= instances)
 			break;
 	}
 
+	restore_terminal();
+	if (console)
+		printf("\n");
 	printf("%llu cycles\n", (unsigned long long)cycle);
 	for (auto &name : symbols) {
 		auto it = elf.symbols.find(name);

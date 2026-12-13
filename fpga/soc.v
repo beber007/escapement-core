@@ -1,9 +1,9 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
 // The SoC for a board: the core as sim/rp2350's tb configures it, its two ports on
-// soc_sram at 0x20000000, and Hazard3's debug module. OpenOCD loads an image and reads
-// its results through the debug module (BOARD/BOARD.cfg); the images of sw/edf touch
-// no peripheral, so there is none. The interrupt inputs of the RP2350 are tied off:
+// soc_sram at 0x20000000, a UART for a console at 0x40000000 on the data port, and
+// Hazard3's debug module. OpenOCD loads an image and reads its results through the
+// debug module (BOARD/BOARD.cfg). The interrupt inputs of the RP2350 are tied off:
 // only Xh3edf's lines, inside the core, are used.
 //
 // DTM "ECP5" reaches the debug module through the ECP5's own JTAG port (Hazard3's
@@ -15,7 +15,9 @@ module soc #(
 	parameter DTM = "ECP5"
 ) (
 	input  wire clk,
-	input  wire rst_n
+	input  wire rst_n,
+	output wire uart_tx,
+	input  wire uart_rx
 );
 
 `include "config_rp2350.vh"
@@ -217,6 +219,44 @@ hazard3_cpu_2port #(
 	.timer_irq                  (1'b0)
 );
 
+// The data port's slaves, by the address's top nibble: 0x2 the SRAM, 0x4 the UART.
+// Both answer without waiting, so the data phase's slave is the one of the address
+// phase before; an address of neither reads 0.
+wire       d_sel_sram = d_haddr[31:28] == 4'h2;
+wire       d_sel_uart = d_haddr[31:28] == 4'h4;
+reg  [1:0] d_dphase;   // the slave of the data phase: bit 0 the SRAM, bit 1 the UART
+always @ (posedge clk or negedge rst_n_cpu)
+	if (!rst_n_cpu)
+		d_dphase <= 2'b00;
+	else if (d_hready)
+		d_dphase <= d_htrans[1] ? {d_sel_uart, d_sel_sram} : 2'b00;
+
+wire [31:0] sram_hrdata;
+wire [31:0] uart_hrdata;
+wire        sram_hready;
+wire        sram_hresp;
+wire        uart_hready;
+wire        uart_hresp;
+assign d_hready = sram_hready && uart_hready;
+assign d_hresp = d_dphase[0] ? sram_hresp : d_dphase[1] ? uart_hresp : 1'b0;
+assign d_hrdata = d_dphase[0] ? sram_hrdata : d_dphase[1] ? uart_hrdata : 32'h0;
+
+soc_uart uart (
+	.clk         (clk),
+	.rst_n       (rst_n_cpu),
+	.hsel        (d_sel_uart),
+	.haddr       (d_haddr),
+	.hwrite      (d_hwrite),
+	.htrans      (d_htrans),
+	.hready      (d_hready),
+	.hwdata      (d_hwdata),
+	.hready_resp (uart_hready),
+	.hresp       (uart_hresp),
+	.hrdata      (uart_hrdata),
+	.tx          (uart_tx),
+	.rx          (uart_rx)
+);
+
 soc_sram sram (
 	.clk      (clk),
 	.rst_n    (rst_n_cpu),
@@ -227,12 +267,12 @@ soc_sram sram (
 	.i_hrdata (i_hrdata),
 	.d_haddr  (d_haddr),
 	.d_hwrite (d_hwrite),
-	.d_htrans (d_htrans),
+	.d_htrans (d_sel_sram ? d_htrans : 2'b00),
 	.d_hsize  (d_hsize),
-	.d_hready (d_hready),
-	.d_hresp  (d_hresp),
+	.d_hready (sram_hready),
+	.d_hresp  (sram_hresp),
 	.d_hwdata (d_hwdata),
-	.d_hrdata (d_hrdata)
+	.d_hrdata (sram_hrdata)
 );
 
 endmodule

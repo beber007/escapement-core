@@ -90,7 +90,12 @@ $(BUILD)/CheckOverrunStop.elf: CheckOverrun.c $(DEPS)
 # The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
 # stack starts at its top.
 fpga:
-	$(MAKE) BUILD=build-fpga EXTRA=-Wl,--defsym=__sram_size=0x10000 all
+	$(MAKE) BUILD=build-fpga EXTRA=-Wl,--defsym=__sram_size=0x10000 all build-fpga/UartEcho.elf
+
+# The console, on the SoC's UART: for the SoC only.
+$(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 clean:
 	rm -rf build build-fpga
