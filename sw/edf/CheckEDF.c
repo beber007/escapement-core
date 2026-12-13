@@ -24,6 +24,7 @@
 ** an event-driven task, its relative deadline then its workload. Releases gives, for
 ** each slot, the event-driven slot that each of its instances releases as it ends, or
 ** -1. The slots in use come first. */
+#define RELEASE_TWICE (-1)
 #if defined CHECK_TBS
 /* CheckTBS: two event-driven tasks share the server. Each is released more often than
 ** its workload, so that a release finds the last deadline ahead and waits for it, or
@@ -41,6 +42,12 @@ const UINT32 CheckTasks[8][3] = {
   {400, 150, 30}, {3000, 3000, 400}, {0, 200, 20}, {0, 0, 0}
 };
 const INT32 Releases[8] = {-1, -1, -1, -1, 6, -1, -1, -1};
+/* Slot 4 releases slot 6 twice as it ends: the second release finds 6 active, is kept,
+** and is all that releases 6's next instance, the server's last deadline 200 ticks on
+** and slot 4's next release 400. CheckTBS cannot tell a kept release: its server runs
+** ahead, and the next release always comes before the last deadline, to wait for it. */
+#undef RELEASE_TWICE
+#define RELEASE_TWICE 4
 #else
 /* CheckTies: task 1's second instance arrives with task 0's deadline while task 0 runs,
 ** and does not preempt it, the deadlines equal; with EDF_TIES_PREEMPT it does, as in
@@ -246,6 +253,8 @@ static void Task(void *argument)
   Log(START, slot);
   Spin(CheckTasks[slot][2]);
   if (Releases[slot] >= 0)
+     Log(PEND, Releases[slot]);
+  if ((INT32)slot == RELEASE_TWICE)
      Log(PEND, Releases[slot]);
   Overruns = OSGetOverruns();
   Log(END, slot);

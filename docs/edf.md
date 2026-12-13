@@ -206,7 +206,9 @@ EDF, to the cycle, and checks that:
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule) from the image. `CheckTies` runs two tasks whose deadlines become equal while
 one of them runs: it must not be preempted, and with `EDF_TIES_PREEMPT`
-(`CheckTiesPreempt`) it must be. `CheckTBS` runs two event-driven tasks released
+(`CheckTiesPreempt`) it must be. In `CheckEDF` a task releases an event-driven task
+twice as it ends: the second release finds it active and is kept, and is all that
+releases its next instance. `CheckTBS` runs two event-driven tasks released
 more often than their workloads allow, so that the server's last deadline runs ahead
 of the time and releases wait, are kept or are lost; `CheckTBSWL` runs it with windows and
 releases a tick early, which an event-driven task must not wait for.
@@ -226,31 +228,31 @@ changed, the loop records which one in `RegisterFault` and stops. The loop canno
 `tools/edf_mutants.sh` injects one fault at a time into the unit and the windows, and
 fails unless the check catches every one.
 
-Results on 2026-12-13, on the code as committed:
+Results on 2026-12-14, on the code as committed:
 
 | Image | Bench | Starts | Longest start after due | Register checks |
 |---|---|---:|---:|---:|
-| `CheckEDF` | `tb-edf` | 776 | 53 cycles | 38,675 |
-| `CheckEDFW`, windows | `tb-edfw` | 776 | 54 cycles | 38,779 |
-| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 776 | 57 cycles | 38,131 |
-| `CheckTies` | `tb-edf` | 260 | 46 cycles | 11,882 |
-| `CheckTiesPreempt` | `tb-edf` | 261 | 48 cycles | 11,779 |
-| `CheckTBS` | `tb-edf` | 1,093 | 55 cycles | 54,226 |
-| `CheckTBSWL`, windows, released a tick early | `tb-edfw` | 1,093 | 58 cycles | 53,517 |
+| `CheckEDF` | `tb-edf` | 993 | 53 cycles | 31,739 |
+| `CheckEDFW`, windows | `tb-edfw` | 993 | 54 cycles | 31,838 |
+| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 993 | 58 cycles | 31,356 |
+| `CheckTies` | `tb-edf` | 260 | 53 cycles | 11,715 |
+| `CheckTiesPreempt` | `tb-edf` | 261 | 53 cycles | 11,714 |
+| `CheckTBS` | `tb-edf` | 1,093 | 53 cycles | 53,527 |
+| `CheckTBSWL`, windows, released a tick early | `tb-edfw` | 1,093 | 57 cycles | 52,709 |
 
-All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods; in
-them every event-driven release goes at once. The `CheckTBS` runs fill the trace, 4,096
-events over 58,000 ticks; of their 819 event-driven releases, 2 went at once, 213
-waited for the previous deadline, 170 found the task active and 434 found a release
-already waiting.
+All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods; of
+their event-driven releases 217 went at once and 217 were kept, each of which, at the
+end of the instance, waited for the last deadline. The `CheckTBS` runs fill the trace,
+4,096 events over 58,000 ticks: 2 releases went at once, 214 waited for the previous
+deadline, 213 were kept and 602 were lost behind one kept.
 `CheckOverrun` passed on `tb-edf` and, with windows (`CheckOverrunW`), on `tb-edfw`;
 `CheckOverrunStop` stopped at the first overrun, as it must.
 
-All twelve were caught (2026-12-13):
+All thirteen were caught (2026-12-13):
 
 | Mutant | Fault | Image | Caught by |
 |---|---|---|---|
-| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 190 cycles after it became due |
+| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 185 cycles after it became due |
 | `tie` | an equal deadline preempts, ties strict | `CheckTies` | a preemption between equal deadlines |
 | `strict` | an equal deadline never preempts, ties preempting | `CheckTiesPreempt` | an instance due and not started 3 ticks later |
 | `deadline` | the absolute deadline counted from the period | `CheckEDF` | a deadline other than the checker's, at the first start |
@@ -261,9 +263,10 @@ All twelve were caught (2026-12-13):
 | `nomtip` | `EDFOVR` does not raise the timer interrupt | `CheckOverrun` | no call of the hook |
 | `notbs` | an event-driven deadline counted from the time alone | `CheckTBS` | a deadline of 463, not 580 |
 | `nowait` | a release before the slot's last deadline goes at once | `CheckTBS` | a start with no instance released |
+| `nokeep` | a release that finds the task active is lost, not kept | `CheckEDF` | an instance due and not started 3 ticks later |
 | `evstart` | `EDFSTART` gives an event-driven task the start of its deadline | `CheckTBSWL` | an instance due and not started 3 ticks later |
 
-`latest`'s margin depends on where the code falls: its worst start came 190 cycles
+`latest`'s margin depends on where the code falls: its worst start came 185 cycles
 after due, for a limit of 120, but 122 with the code of the commit before. The checks
 themselves never come above 58 cycles.
 
