@@ -265,7 +265,7 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		// instance before not yet ended, overruns: it sets the overrun bit and is
 		// skipped, as in Escapement (EscapementHard.h, "OVERRUNS"). An early release
 		// that finds the slot active waits for the arrival, and overruns only then.
-		for (s = 0; s < EDF_SLOTS; s = s + 1) begin: rel_slot
+		for (s = 0; s < EDF_SLOTS; s = s + 1) begin: arrive
 			reg act;
 			act = active[s] && !ending[s];
 			if (periodic[s] && !act && !before(now + {16'h0, lead}, arrival[s])) begin
@@ -293,10 +293,13 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			signal[wrel] <= 1'b1;
 		if (rel_kept)
 			signal[top] <= 1'b0;
-		if (wen_m_mode && addr == EDFTIME)
+		// A release keeps its deadline in the server even when EDFTIME is written.
+		if (rel)
+			tbs <= rel_dl;
+		else if (wen_m_mode && addr == EDFTIME)
 			tbs <= wdata;
 		else
-			tbs <= rel ? rel_dl : tbs_now;
+			tbs <= tbs_now;
 		if (wen_m_mode) case (addr)
 			EDFSEL: begin
 				sel <= wdata[W_SLOT-1:0];
