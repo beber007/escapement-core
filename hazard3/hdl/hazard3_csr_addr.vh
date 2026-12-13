@@ -173,9 +173,9 @@ localparam MEICONTEXT     = 12'hbe5; // External interrupt context register
 localparam MSLEEP         = 12'hbf0; // M-mode sleep control register
 
 // Xh3edf, escapement-core's scheduler of tasks (hazard3_edf.v):
-localparam EDFCTRL        = 12'hbc0; // Enable, cycles a tick less one in 31:16
+localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), cycles a tick less one in 31:16
 localparam EDFTIME        = 12'hbc1; // Time base, in ticks
-localparam EDFSEL         = 12'hbc2; // Slot the next four registers address
+localparam EDFSEL         = 12'hbc2; // Slot the next five registers address
 localparam EDFARR         = 12'hbc3; // Its next arrival
 localparam EDFPER         = 12'hbc4; // Its period
 localparam EDFDL          = 12'hbc5; // Its relative deadline

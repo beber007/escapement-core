@@ -2,7 +2,7 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 #
 # Faults put into Xh3edf and the windows of registers one at a time, each of which
-# tools/check_edf.py must catch on CheckEDF (docs/edf.md, "Verified"):
+# tools/check_edf.py must catch on CheckEDF (docs/edf.md, "Verification"):
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -28,7 +28,8 @@ CYCLES=${CYCLES:-13000000}
 # name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
 MUTANTS='
 latest#hazard3_edf.v#s/before\(absdl\[i\], best_dl_c\)/before(best_dl_c, absdl[i])/#edf#CheckEDF
-tie#hazard3_edf.v#s/\(depth == 0 \|\| before\(best_dl, absdl\[top\]\)\)/(depth == 0 || !before(absdl[top], best_dl))/#edf#CheckTies
+tie#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl == absdl[top])/#edf#CheckTies
+strict#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl != best_dl)/#edf#CheckTiesPreempt
 deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
 reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
 nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
@@ -36,7 +37,8 @@ nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
 mkdir -p "$WORK"
-make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf >/dev/null 2>&1 || {
+make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf \
+	build/CheckTiesPreempt.elf >/dev/null 2>&1 || {
 	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
 echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	[ -z "$name" ] && continue
@@ -57,7 +59,7 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 		echo "$name" >> "$WORK/missed"; continue; }
 	"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \
 		--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
-		--symbol RegisterFault > "$dir/run.txt" 2>&1
+		--symbol RegisterFault --symbol CheckConfig > "$dir/run.txt" 2>&1
 	if python3 -I "$ROOT/tools/check_edf.py" < "$dir/run.txt" > "$dir/check.txt" 2>&1; then
 		echo "$name: MISSED"; echo "$name" >> "$WORK/missed"
 	else

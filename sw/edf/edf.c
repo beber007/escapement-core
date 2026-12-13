@@ -11,6 +11,7 @@ void (*_OSIdleHook)(void) = NULL;
 EDF_TASK _EDFTasks[EDF_SLOTS];
 static UINT32 Slots;
 static UINT32 Periodic;   /* a bit a slot */
+static BOOL Started;
 
 extern void _EDFVectors(void);
 
@@ -18,30 +19,51 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
                   INT32 deadline, void *argument)
 {
   UINT32 period = ((UINT32)periodCycles << 30) + (UINT32)periodOffset;
-  if (Slots >= EDF_SLOTS || periodCycles > 1 || period == 0 || period >= 1u << 31
+  UINT32 status;
+  if (periodCycles > 1 || period == 0 || period >= 1u << 31
       || deadline <= 0 || (UINT32)deadline > period)
      return FALSE;
+  /* EDFSEL and Slots are shared: a task that preempts this one may create one too. */
+  __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
+  if (Slots >= EDF_SLOTS) {
+     __asm volatile ("csrw mstatus, %0" :: "r"(status));
+     return FALSE;
+  }
   _EDFTasks[Slots].Entry = task;
   _EDFTasks[Slots].Argument = argument;
   EDF_WRITE(EDFSEL, Slots);
   EDF_WRITE(EDFPER, period);
   EDF_WRITE(EDFDL, deadline);
+  if (Started) {
+     /* The time base runs: the first arrival on the next tick. */
+     EDF_WRITE(EDFARR, EDF_READ(EDFTIME) + 1);
+     EDF_WRITE(EDFCFG, 1);
+  }
   Periodic |= 1u << Slots;
   Slots += 1;
+  __asm volatile ("csrw mstatus, %0" :: "r"(status));
   return TRUE;
 }
 
 INT32 OSCreateEventTask(void task(void *), INT32 deadline, void *argument)
 {
-  if (Slots >= EDF_SLOTS || deadline <= 0)
+  UINT32 status;
+  INT32 slot;
+  if (deadline <= 0)
      return -1;
+  __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
+  if (Slots >= EDF_SLOTS) {
+     __asm volatile ("csrw mstatus, %0" :: "r"(status));
+     return -1;
+  }
   _EDFTasks[Slots].Entry = task;
   _EDFTasks[Slots].Argument = argument;
   EDF_WRITE(EDFSEL, Slots);
   EDF_WRITE(EDFPER, 0);
   EDF_WRITE(EDFDL, deadline);
-  Slots += 1;
-  return Slots - 1;
+  slot = Slots++;
+  __asm volatile ("csrw mstatus, %0" :: "r"(status));
+  return slot;
 }
 
 void OSInitializeSystemClocks(void)
@@ -73,7 +95,12 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
         EDF_WRITE(EDFARR, start);
         EDF_WRITE(EDFCFG, 1);
      }
-  EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 1);
+  #ifdef EDF_TIES_PREEMPT
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 3);   /* as Escapement 0.2 */
+  #else
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 1);
+  #endif
+  Started = TRUE;
   #ifdef EDF_LEAD
      EDF_WRITE(EDFLEAD, EDF_LEAD);   /* the handler waits for the arrival (edf_a.S) */
   #endif

@@ -8,7 +8,7 @@
 **
 **   sim/rp2350/tb-edf build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 24 \
 **     --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
-**     --symbol RegisterFault | tools/check_edf.py
+**     --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
 */
 #include "Escapement.h"
 #include "edf.h"
@@ -28,23 +28,31 @@ const UINT32 CheckTasks[8][3] = {
 };
 #else
 /* CheckTies: task 1's second instance arrives with task 0's deadline while task 0 runs,
-** and must not preempt it, the deadlines equal (docs/edf.md, "Ties"); and so on at each
-** of task 0's instances. */
+** and does not preempt it, the deadlines equal; with EDF_TIES_PREEMPT it does, as in
+** Escapement 0.2 (docs/edf.md, "Differences from Escapement's kernel"). And so on at each of task 0's instances. */
 const UINT32 CheckTasks[8][3] = {
   {1000, 1000, 700}, {500, 500, 100}, {0, 0, 0}, {0, 0, 0},
   {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
 };
 #endif
 
+/* What the checker must know of the kernel: EDF_LEAD, and bit 8 for EDF_TIES_PREEMPT. */
+#ifndef EDF_LEAD
+#define EDF_LEAD 0
+#endif
+#ifdef EDF_TIES_PREEMPT
+volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8;
+#else
+volatile UINT32 CheckConfig = EDF_LEAD;
+#endif
+
 volatile UINT32 TraceCount;
 volatile UINT32 Trace[2 * TRACE_EVENTS];
 volatile UINT32 Overruns;
 
-/* Log: An event, interrupts off; a PEND releases its slot in the same breath, so that the
-** time logged is the one its deadline counts from. */
 /* IdleCheck: The idle loop. It sets the sixteen registers a call does not keep, and
-** s0 and s4 to s11 that a call keeps, to values of its own, then checks them without end, counting its turns in
-** RegisterChecks: a register that a handler or a task preempting it leaves changed is
+** s0 and s4 to s11 that a call keeps, to values of its own, then checks them without
+** end, counting its turns in RegisterChecks: a register that a handler or a task preempting it leaves changed is
 ** written to RegisterFault, by its number in this list, from 1, and the loop stops. */
 volatile UINT32 RegisterChecks;
 volatile UINT32 RegisterFault;
@@ -164,6 +172,8 @@ __asm__(
 "3:  j    3b\n"
 );
 
+/* Log: An event, interrupts off; a PEND releases its slot in the same breath, so that
+** the time logged is the one its deadline counts from. */
 static void Log(UINT32 type, UINT32 slot)
 {
   UINT32 n, cycle, time;
@@ -172,10 +182,13 @@ static void Log(UINT32 type, UINT32 slot)
   time = EDF_READ(EDFTIME);
   if (type == PEND) {
      /* The time the release counted its deadline from, exactly: a tick may fall
-     ** between the read above and the release. */
-     OSReleaseTask(slot);
+     ** between the read above and the release. A release of a slot still active is
+     ** lost, and its deadline that of the instance before: the time read stays. */
      EDF_WRITE(EDFSEL, slot);
-     time = EDF_READ(EDFABS) - CheckTasks[slot][1];
+     if (!(EDF_READ(EDFCFG) & 4)) {
+        OSReleaseTask(slot);
+        time = EDF_READ(EDFABS) - CheckTasks[slot][1];
+     }
   }
   n = TraceCount;
   if (n < TRACE_EVENTS) {

@@ -82,7 +82,7 @@ claim:
     csrsi mstatus, 8
 #ifdef EDF_LEAD
     /* Released EDF_LEAD ticks early: the entry is over, so wait for the arrival, and
-    ** the task starts on its tick (docs/edf.md, "The release anticipated"). Interrupts
+    ** the task starts on its tick (docs/edf.md, "Early release"). Interrupts
     ** are on: a task of an earlier deadline arriving meanwhile preempts the wait. */
     csrr t2, EDFSTART
 1:  csrr t0, EDFTIME

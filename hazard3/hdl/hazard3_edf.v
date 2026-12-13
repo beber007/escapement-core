@@ -3,14 +3,15 @@
 // Xh3edf: the tasks of an earliest-deadline-first kernel scheduled by the core
 // (docs/edf.md). Each slot is a task: its next arrival, its period, its relative
 // deadline, and, once released, its absolute deadline. A time base counts ticks of
-// EDF_PRESCALE cycles. At its arrival a periodic slot is released: it becomes ready,
-// its absolute deadline the arrival plus the relative one, its next arrival a period
-// on. A slot still active at its arrival counts an overrun instead.
+// EDFCTRL[31:16] + 1 cycles. At its arrival a periodic slot is released: it becomes
+// ready, its absolute deadline the arrival plus the relative one, its next arrival a
+// period on. A slot still active at its arrival counts an overrun, and the new
+// instance waits for the old one to end.
 //
 // The tasks run in the handlers of Xh3irq's external interrupts: the unit drives one
 // line per level of preemption, line d at priority d, raised when a ready slot's
 // deadline is strictly earlier than that of the task at depth d, the top of the stack
-// of running tasks (any ready slot at depth 0). A handler claims the slot by reading
+// of running tasks, or equal with EDFCTRL[1] set (any ready slot at depth 0). A handler claims the slot by reading
 // EDFNEXT, which pushes it, runs the task, and ends it by writing EDFDONE, which pops
 // it. Tasks nest last in, first out, as Escapement's single stack does.
 //
@@ -57,6 +58,7 @@ endfunction
 reg [31:0] prescale;    // EDFCTRL[31:16] + 1 cycles a tick
 reg [15:0] prescale_div;
 reg        enable;
+reg        ties;        // EDFCTRL[1]: an equal deadline preempts too, as in Escapement 0.2
 reg [31:0] now;
 reg [15:0] lead;        // EDFLEAD: ticks by which a periodic release comes early
 wire       tick = enable && prescale == {16'h0, prescale_div};
@@ -67,12 +69,14 @@ always @ (posedge clk or negedge rst_n) begin
 		prescale_div <= 16'h0;
 		lead <= 16'h0;
 		enable <= 1'b0;
+		ties <= 1'b0;
 		now <= 32'h0;
 	end else begin
 		if (wen_m_mode && addr == EDFLEAD)
 			lead <= wdata[15:0];
 		if (wen_m_mode && addr == EDFCTRL) begin
 			enable <= wdata[0];
+			ties <= wdata[1];
 			prescale_div <= wdata[31:16];
 			prescale <= 32'h0;
 		end else if (enable) begin
@@ -99,7 +103,8 @@ reg [EDF_SLOTS-1:0] ready;
 reg [EDF_SLOTS-1:0] active;      // released and not yet ended: ready or on the stack
 reg [EDF_SLOTS-1:0] overrun;
 // An arrival found its slot still active: the instance is held, its deadline in
-// next_absdl, and released as the one before ends (docs/edf.md, "Late instances").
+// next_absdl, and released as the one before ends (docs/edf.md, "The unit", Overruns).
+reg                 sel_ok;     // EDFSEL was written a slot number below EDF_SLOTS
 reg [EDF_SLOTS-1:0] late;
 reg [31:0]          next_absdl [0:EDF_SLOTS-1];
 
@@ -147,8 +152,10 @@ end
 // not share it, and the kernel writes it only before the start or with interrupts off.
 
 // A claim takes the registered best, if it is still ready and still preempts.
-wire preempts = best_valid && ready[best] &&
-	(depth == 0 || before(best_dl, absdl[top])) && depth < EDF_LEVELS;
+// A strictly earlier deadline preempts; with EDFCTRL[1] an equal one too, as
+// Escapement 0.2's ready queue puts a task arriving before those of its deadline.
+wire preempts = best_valid && ready[best] && depth < EDF_LEVELS && (depth == 0 ||
+	before(best_dl, absdl[top]) || (ties && best_dl == absdl[top]));
 wire claim = ren_m_mode && addr == EDFNEXT && preempts;
 wire done = wen_m_mode && addr == EDFDONE && depth != 0;
 
@@ -161,9 +168,9 @@ endgenerate
 
 wire [W_SLOT-1:0] wsel = sel;
 // A slot number beyond EDF_SLOTS addresses nothing: its writes are dropped, its reads 0.
-wire              wsel_ok = sel < EDF_SLOTS;
+wire              wsel_ok = sel_ok;
 wire [W_SLOT-1:0] wrel = wdata[W_SLOT-1:0];
-wire              wrel_ok = wdata[W_SLOT-1:0] < EDF_SLOTS;
+wire              wrel_ok = wdata < EDF_SLOTS;
 
 // The slot an EDFDONE ends this cycle, unless it releases its late instance at once.
 wire [EDF_SLOTS-1:0] ending = done ? {{EDF_SLOTS-1{1'b0}}, 1'b1} << top : {EDF_SLOTS{1'b0}};
@@ -172,6 +179,7 @@ always @ (posedge clk or negedge rst_n) begin: slots
 	integer s;
 	if (!rst_n) begin
 		sel <= {W_SLOT{1'b0}};
+		sel_ok <= 1'b1;
 		periodic <= {EDF_SLOTS{1'b0}};
 		ready <= {EDF_SLOTS{1'b0}};
 		active <= {EDF_SLOTS{1'b0}};
@@ -209,9 +217,9 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		// Releases, every slot in parallel. With EDFLEAD at k, a slot is released k
 		// ticks early, its deadline still counted from the arrival, which EDFSTART
 		// gives the handler to wait for. An arrival that finds the slot active, the
-		// instance before not yet ended, is held (late) and counted as an overrun
-		// only if that instance's deadline has passed; one that finds it late
-		// already is dropped, and counted.
+		// instance before not yet ended, sets the overrun bit and is held (late),
+		// to be released as that instance ends; one that finds an instance held
+		// already is dropped. An early release that finds the slot active waits.
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin: rel_slot
 			reg act, lt;
 			act = active[s] && !(ending[s] && !late[s]);
@@ -223,18 +231,18 @@ always @ (posedge clk or negedge rst_n) begin: slots
 				absdl[s] <= arrival[s] + reldl[s];
 			end else if (periodic[s] && (act || lt) && !before(now, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];
-				if (lt) begin
-					overrun[s] <= 1'b1;
-				end else begin
+				overrun[s] <= 1'b1;
+				if (!lt) begin
 					late[s] <= 1'b1;
 					next_absdl[s] <= arrival[s] + reldl[s];
-					if (before(absdl[s], now))
-						overrun[s] <= 1'b1;
 				end
 			end
 		end
 		if (wen_m_mode) case (addr)
-			EDFSEL:   sel <= wdata[W_SLOT-1:0];
+			EDFSEL: begin
+				sel <= wdata[W_SLOT-1:0];
+				sel_ok <= wdata < EDF_SLOTS;
+			end
 			EDFARR:   if (wsel_ok) arrival[wsel] <= wdata;
 			EDFPER:   if (wsel_ok) period[wsel] <= wdata;
 			EDFDL:    if (wsel_ok) reldl[wsel] <= wdata;
@@ -258,7 +266,7 @@ end
 always @ (*) begin
 	rdata = {W_DATA{1'b0}};
 	case (addr)
-		EDFCTRL: rdata = {prescale_div, 15'h0, enable};
+		EDFCTRL: rdata = {prescale_div, 14'h0, ties, enable};
 		EDFTIME: rdata = now;
 		EDFSEL:  rdata = {{W_DATA-W_SLOT{1'b0}}, sel};
 		EDFARR:  rdata = wsel_ok ? arrival[wsel] : 32'h0;

@@ -13,7 +13,7 @@ DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 
 all: build/LatencyEDF.elf build/CheckEDF.elf build/LatencyEDFW.elf build/CheckEDFW.elf \
      build/LatencyTick.elf build/LatencyTickW.elf build/LatencyTickWL.elf build/CheckEDFWL.elf \
-     build/CheckTies.elf
+     build/CheckTies.elf build/CheckTiesPreempt.elf
 
 build/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
 	mkdir -p build
@@ -50,10 +50,15 @@ build/CheckEDFWL.elf: CheckEDF.c $(DEPS)
 	mkdir -p build
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
-# Two tasks whose deadlines fall equal while one runs (CheckEDF.c, CHECK_TIES).
+# Two tasks whose deadlines fall equal while one runs (CheckEDF.c, CHECK_TIES): the
+# arrival does not preempt, or with EDF_TIES_PREEMPT does, as in Escapement 0.2.
 build/CheckTies.elf: CheckEDF.c $(DEPS)
 	mkdir -p build
 	$(CC) $(CFLAGS) -DCHECK_TIES -T edf.ld $(KERNEL) $< -o $@
+
+build/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
+	mkdir -p build
+	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
 
 clean:
 	rm -rf build

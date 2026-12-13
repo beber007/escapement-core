@@ -357,9 +357,10 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 	localparam EDF_LEVELS = REGFILE_WINDOWS > 1 && REGFILE_WINDOWS - 2 < 16 ?
 		REGFILE_WINDOWS - 2 : 16;
 	if (!EXTENSION_XH3IRQ || NUM_IRQS < EDF_IRQ_BASE + 16 || IRQ_PRIORITY_BITS < 4 ||
-			EDF_SLOTS < 1 || EDF_SLOTS > 16) begin: bad_config
-		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE and 16 levels of priority
-		// (docs/edf.md): a module that does not exist stops the elaboration.
+			EDF_SLOTS < 1 || EDF_SLOTS > 16 || EDF_LEVELS < 1) begin: bad_config
+		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE, 16 levels of priority, and,
+		// with windows, 3 of them at least (docs/edf.md): a module that does not exist
+		// stops the elaboration.
 		hazard3_edf_needs_xh3irq_16_irqs_and_4_priority_bits error ();
 	end
 	hazard3_edf #(
