@@ -42,8 +42,8 @@ volatile UINT32 Overruns;
 
 /* Log: An event, interrupts off; a PEND releases its slot in the same breath, so that the
 ** time logged is the one its deadline counts from. */
-/* IdleCheck: The idle loop. It sets the sixteen registers a call does not keep to
-** values of its own, then checks them without end, counting its turns in
+/* IdleCheck: The idle loop. It sets the sixteen registers a call does not keep, and
+** s0 and s4 to s11 that a call keeps, to values of its own, then checks them without end, counting its turns in
 ** RegisterChecks: a register that a handler or a task preempting it leaves changed is
 ** written to RegisterFault, by its number in this list, from 1, and the loop stops. */
 volatile UINT32 RegisterChecks;
@@ -70,6 +70,15 @@ __asm__(
 "    li   t4, 0x5a0e0e0e\n"
 "    li   t5, 0x5a0f0f0f\n"
 "    li   t6, 0x5a101010\n"
+"    li   s0, 0x5a111111\n"
+"    li   s4, 0x5a121212\n"
+"    li   s5, 0x5a131313\n"
+"    li   s6, 0x5a141414\n"
+"    li   s7, 0x5a151515\n"
+"    li   s8, 0x5a161616\n"
+"    li   s9, 0x5a171717\n"
+"    li   s10, 0x5a181818\n"
+"    li   s11, 0x5a191919\n"
 "1:\n"
 "    li   s1, 0x5a010101\n"
 "    li   s3, 1\n"
@@ -119,6 +128,33 @@ __asm__(
 "    li   s1, 0x5a101010\n"
 "    li   s3, 16\n"
 "    bne  t6, s1, 2f\n"
+"    li   s1, 0x5a111111\n"
+"    li   s3, 17\n"
+"    bne  s0, s1, 2f\n"
+"    li   s1, 0x5a121212\n"
+"    li   s3, 18\n"
+"    bne  s4, s1, 2f\n"
+"    li   s1, 0x5a131313\n"
+"    li   s3, 19\n"
+"    bne  s5, s1, 2f\n"
+"    li   s1, 0x5a141414\n"
+"    li   s3, 20\n"
+"    bne  s6, s1, 2f\n"
+"    li   s1, 0x5a151515\n"
+"    li   s3, 21\n"
+"    bne  s7, s1, 2f\n"
+"    li   s1, 0x5a161616\n"
+"    li   s3, 22\n"
+"    bne  s8, s1, 2f\n"
+"    li   s1, 0x5a171717\n"
+"    li   s3, 23\n"
+"    bne  s9, s1, 2f\n"
+"    li   s1, 0x5a181818\n"
+"    li   s3, 24\n"
+"    bne  s10, s1, 2f\n"
+"    li   s1, 0x5a191919\n"
+"    li   s3, 25\n"
+"    bne  s11, s1, 2f\n"
 "    lw   s1, 0(s2)\n"
 "    addi s1, s1, 1\n"
 "    sw   s1, 0(s2)\n"
@@ -134,8 +170,13 @@ static void Log(UINT32 type, UINT32 slot)
   __asm volatile ("csrci mstatus, 8");
   __asm volatile ("csrr %0, mcycle" : "=r"(cycle));
   time = EDF_READ(EDFTIME);
-  if (type == PEND)
+  if (type == PEND) {
+     /* The time the release counted its deadline from, exactly: a tick may fall
+     ** between the read above and the release. */
      OSReleaseTask(slot);
+     EDF_WRITE(EDFSEL, slot);
+     time = EDF_READ(EDFABS) - CheckTasks[slot][1];
+  }
   n = TraceCount;
   if (n < TRACE_EVENTS) {
      Trace[2 * n] = cycle;

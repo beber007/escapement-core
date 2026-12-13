@@ -45,7 +45,7 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	rm -rf "$dir" && mkdir -p "$dir" && cp -R "$ROOT/hazard3/hdl" "$dir/hdl"
 	sed -E "$expr" "$ROOT/hazard3/hdl/$file" > "$dir/hdl/$file"
 	if cmp -s "$ROOT/hazard3/hdl/$file" "$dir/hdl/$file"; then
-		echo "$name: the sed changed nothing in $file" >&2; exit 2
+		echo "$name: the sed changed nothing in $file" >&2; echo "$name" >> "$WORK/missed"; continue
 	fi
 	defs="-DESCAPEMENT_EDF"; elf=$SW/build/$image.elf
 	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_WINDOWS"
@@ -53,14 +53,17 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	yosys -q -l "$dir/yosys.log" -p "read_verilog $defs -I $SIM -I $dir/hdl $sources; \
 		hierarchy -top tb; write_cxxrtl $dir/dut.cpp" >/dev/null 2>&1 &&
 	c++ -O3 -std=c++17 -w -I "$CXXRTL" -I "$dir" "$SIM/tb.cpp" -o "$dir/tb" || {
-		echo "$name: does not build:" >&2; tail -5 "$dir/yosys.log" >&2; exit 2; }
+		echo "$name: does not build:" >&2; tail -5 "$dir/yosys.log" >&2
+		echo "$name" >> "$WORK/missed"; continue; }
 	"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \
 		--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
 		--symbol RegisterFault > "$dir/run.txt" 2>&1
 	if python3 -I "$ROOT/tools/check_edf.py" < "$dir/run.txt" > "$dir/check.txt" 2>&1; then
-		echo "$name: MISSED"
+		echo "$name: MISSED"; echo "$name" >> "$WORK/missed"
 	else
 		echo "$name: caught, $(grep -m1 -E 'error|no event|check_edf' "$dir/check.txt")"
 	fi
 done
+status=0; [ -s "$WORK/missed" ] && status=1
 [ -n "${KEEP:-}" ] && echo "kept: $WORK" || rm -rf "$WORK"
+exit $status

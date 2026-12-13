@@ -79,15 +79,16 @@ claim:
     sh3add t0, a1, t0
     lw   t1, 0(t0)
     lw   a0, 4(t0)
+    csrsi mstatus, 8
 #ifdef EDF_LEAD
     /* Released EDF_LEAD ticks early: the entry is over, so wait for the arrival, and
-    ** the task starts on its tick (docs/edf.md, "The release anticipated"). */
+    ** the task starts on its tick (docs/edf.md, "The release anticipated"). Interrupts
+    ** are on: a task of an earlier deadline arriving meanwhile preempts the wait. */
     csrr t2, EDFSTART
 1:  csrr t0, EDFTIME
     sub  t0, t0, t2
     bltz t0, 1b
 #endif
-    csrsi mstatus, 8
     jalr t1
     csrci mstatus, 8
     csrw EDFDONE, zero

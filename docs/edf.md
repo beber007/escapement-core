@@ -27,13 +27,21 @@ running one's.
   machinery of the 2^30 wrap (`_OSTimerIsOverflow`, alarm 1) has no counterpart.
 - **Releases**: every slot compares its arrival with the time, in parallel, each cycle.
   At its arrival a periodic slot becomes ready and active, its absolute deadline the
-  arrival plus the relative one, and its next arrival a period on. A slot still active
-  then counts an overrun (`EDFOVR`) instead, at the instant, where Escapement finds it
-  at the next round. An event-driven slot is released by a write of its number to
-  `EDFREL`, its deadline counted from then.
+  arrival plus the relative one, and its next arrival a period on. An event-driven
+  slot is released by a write of its number to `EDFREL`, its deadline counted from
+  then; a slot number beyond `EDF_SLOTS` addresses nothing.
+- **Late instances**: an arrival that finds its slot still active, the instance before
+  not yet ended, holds the new one (`EDFCFG` bit 3), with its own deadline, and
+  releases it as the one before ends. It counts an overrun (`EDFOVR`) only when the
+  instance before has passed its deadline, at the instant, where Escapement finds it at
+  the next round; an arrival that finds an instance held already is dropped, and
+  counted. So a task whose deadline is its period, ending in its last tick but not yet
+  out of its handler, loses nothing.
 - **The selection**: the ready slot of the earliest deadline, the lowest number among
   equals, computed over all slots and registered, one cycle.
-- **The stack of running tasks**: up to 16 slots, the one on top running.
+- **The stack of running tasks**: up to 16 slots, the one on top running; 14 with 16
+  windows of registers, so that the window of the code the tasks preempt and one for
+  an exception in a task remain.
 - **The request**: line d of the unit, external interrupt `EDF_IRQ_BASE + d` (64 + d on
   the bench) at Xh3irq priority d, is raised when the stack holds d tasks and the
   selected slot's deadline is strictly earlier than the top's (any ready slot when the
@@ -54,9 +62,9 @@ Its CSRs, custom machine-mode ones from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFPER` | 0xbc4 | its period, 0 for an event-driven task |
 | `EDFDL` | 0xbc5 | its relative deadline |
 | `EDFABS` | 0xbc6 | its absolute deadline, read only |
-| `EDFCFG` | 0xbc7 | bit 0 periodic; bit 1 ready and bit 2 active, read only |
+| `EDFCFG` | 0xbc7 | bit 0 periodic; bits 1 ready, 2 active, 3 late, read only |
 | `EDFOVR` | 0xbc8 | overruns, a bit a slot, write 1 to clear |
-| `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
+| `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none; not in debug mode |
 | `EDFDONE` | 0xbca | write: end the task on top; read: the depth |
 | `EDFREL` | 0xbcb | write: release that event-driven slot, unless active |
 | `MWINDOWS` | 0xbcc | bit 0: traps move the window of registers; off at reset |
@@ -83,7 +91,11 @@ registers of its own and the code it interrupted finds its own again, untouched;
 `gp` and `tp` lie in window 0 for all, the one stack shared. The instructions in M and
 in the stage after it keep the window they ran in: their write lands there, and the
 bypass serves their result only to an instruction of the same window. Traps must not
-nest deeper than 15.
+nest deeper than 15; Xh3edf keeps its tasks two windows short of that.
+
+The configuration is checked as the core is built: Xh3edf without Xh3irq, with fewer
+than 16 interrupts from `EDF_IRQ_BASE`, fewer than 4 bits of priority, or `EDF_SLOTS`
+out of 1 to 16, stops the elaboration.
 
 `MWINDOWS` is off at reset, so that software written for one file of registers runs
 unchanged: Escapement's RISC-V port does not run with it on. Its context switch saves,
@@ -126,7 +138,8 @@ handler takes the interrupt, claims the slot, and waits for the arrival (`EDFSTA
 arrival of the task on top, against `EDFTIME`) before it calls the task
 (`sw/edf`, `EDF_LEAD`). The task then starts on the tick of its arrival, the entry paid
 before it. The task it preempts loses those k ticks earlier, the same time in another
-place.
+place. The handler waits with interrupts on, so that a task of an earlier deadline
+arriving meanwhile preempts the wait.
 
 `EDFPHASE`, the cycles since the last tick, lets a task time an instant within a tick:
 `sw/edf/LatencyTick.c` times its path from the very tick of its arrival, where
@@ -137,29 +150,31 @@ before the arrival.
 
 `sw/edf/CheckEDF.c` runs six periodic tasks of constrained deadlines, of density 0.99,
 and an event-driven one that the shortest releases at each of its instances; each logs
-its start and its end. `tools/check_edf.py` replays the log against EDF: each start is
-of a released instance of the earliest deadline, strictly earlier than the one it
-preempts; each end is of the task on top and within its deadline; an instance due to
-run starts within 120 cycles of the instant it became due, its arrival's tick or the
-end that left it first; every instance whose deadline passed has ended; no overrun.
+its start and its end. `tools/check_edf.py` replays the log against EDF, to the cycle:
+each start is of a released instance of the earliest deadline among those released by
+its claim, strictly earlier than the one it preempts; each end is of the task on top
+and within its deadline; an instance due to run starts within 120 cycles of the
+instant it became due, its arrival's edge or the end that left it first; every
+instance whose deadline passed has ended; no overrun.
 `CheckTies` (`CHECK_TIES`) adds two tasks whose deadlines fall equal while one of them
 runs, which must not preempt it.
-The idle loop sets the sixteen registers a call does not keep and checks them without
-end, so that a handler or a task that leaves one changed in the code it preempted is
-caught (`RegisterFault`).
+The idle loop sets the sixteen registers a call does not keep, and s0 and s4 to s11,
+and checks them without end, so that a handler or a task that leaves one changed in
+the code it preempted is caught (`RegisterFault`). It leaves out gp and tp, which no
+handler writes, and the registers of a preempted task, which it does not see.
 
 `tools/edf_mutants.sh` puts faults into the unit and the windows one at a time, each of
 which the check must catch.
 
-On 2026-12-13, CheckEDF passed over two hyperperiods, 776 starts and some 58,000 turns
-of the idle loop's check of its registers, on `tb-edf`, on `tb-edfw` with windows, and
+On 2026-12-13, CheckEDF passed over two hyperperiods, 776 starts and some 38,000 turns
+of the idle loop's check of its 25 registers, on `tb-edf`, on `tb-edfw` with windows, and
 with windows and the release a tick early; the longest start after its instance became
 due was 51 cycles, 56 with the early release. CheckTies passed over 260 starts. Each of
-the five mutants was caught:
+the five mutants was caught, and the script fails unless all are:
 
 | Mutant | Fault | Caught by |
 |---|---|---|
-| `latest` | the selection takes the latest deadline | a start 193 cycles after due |
+| `latest` | the selection takes the latest deadline | starts 121 to 192 cycles after due, at some 30 ticks |
 | `tie` | an equal deadline preempts | task 1 preempts task 0, deadlines equal |
 | `deadline` | the absolute deadline counted with the period | a preemption out of order |
 | `reclaim` | a claim leaves its slot ready | a start with no instance released |
@@ -172,6 +187,18 @@ check hid the 193 cycles lost; the bound is now in cycles. `tie` never met equal
 deadlines in CheckEDF's set, whence CheckTies. A sixth fault, the bypass serving a
 result across windows, is equivalent: its run gave the trace of the core as it is,
 cycle for cycle (`tools/edf_mutants.sh`, its header).
+
+A review of the work then found the check blind where two instances arrive on one tick:
+it neither held a start against an instance of the same tick nor timed it, so that a
+later deadline started first and preempted within the tick passed. The check now
+places each tick's edge to the cycle and holds a start against every instance released
+by its claim; a synthetic trace of that fault fails it (in 45 cycles: out of order; in
+135: late). The same review found an overrun lost when `EDFOVR` was written in its
+cycle; an instance in time counted as an overrun, and the next dropped, when released
+early; the early release's wait blocking an earlier deadline; a debugger's read of
+`EDFNEXT` claiming a slot; windows that 16 levels of tasks could exhaust; and slot
+numbers beyond `EDF_SLOTS` aliasing. All are fixed, and the runs above are of the fixed
+core.
 
 ## Cost
 
@@ -209,14 +236,16 @@ the first ten, from the arrival to the task's first instruction:
 | the Sloth floor: no kernel, the task the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
 | **Xh3edf** (`LatencyEDF`) | `tb-edf` | **41.5** | 41-42 |
 | **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **24.5** | 24-25 |
-| **Xh3edf, windows, the release a tick early** (`LatencyTickWL`) | `tb-edfw` | **10.0** | 10-10 |
+| **Xh3edf, windows, the release a tick early** (`LatencyTickWL`) | `tb-edfw` | **7.5** | 7-8 |
 
 `LatencyEDF` and `LatencyEDFW` are Escapement's own `LatencyPico2.c`, built against
 `sw/edf/Escapement.h` (`make -C sw/edf`): they count from the idle loop's last stamp.
 `LatencyTick.c` counts from the tick of the arrival by the unit's clock, and agrees with
 them where both hold: 41.5 without windows, 24.4 with. With the release a tick early it
-is 10.0 at every instance: the cycles from the end of the handler's wait to the task's
-reading of the clock, the entry paid before the arrival.
+is 7.5, 7 or 8: the cycles from the end of the handler's wait to the task's reading of
+the clock, the entry paid before the arrival. The wait polled with interrupts off at
+first, 10 cycles at every instance; with them on, so that an earlier deadline arriving
+meanwhile preempts it, the call is shorter, and the poll's grain of a cycle shows.
 
 Escapement's `LatencyPico2` of v0.2.0-rc1 counts 480.9 on `tb-edfw` too, the windows
 off: the core with both extensions still runs Escapement's port unchanged.

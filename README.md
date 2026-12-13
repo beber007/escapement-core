@@ -36,7 +36,7 @@ to the task, on the bench, 2026-12-13:
 | Cortex-M33 of the same chip, measured on the Pico 2 | 371 |
 | Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 41.5 |
 | Xh3edf and windows of registers | 24.5 |
-| the same, the release a tick early: every instance | 10.0 |
+| the same, the release a tick early | 7.5 |
 
 `tools/check_edf.py` checks the schedule against EDF over two hyperperiods of seven
 tasks, and `tools/edf_mutants.sh` that it catches faults put into the unit.

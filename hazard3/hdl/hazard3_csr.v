@@ -352,16 +352,27 @@ wire [NUM_IRQS-1:0] irq_all;
 generate
 if (|EXTENSION_XH3EDF) begin: have_edf
 	wire [15:0] edf_req;
+	// With windows of registers, each level of tasks takes a window, and the window
+	// of the code they preempt and one for an exception in a task are kept.
+	localparam EDF_LEVELS = REGFILE_WINDOWS > 1 && REGFILE_WINDOWS - 2 < 16 ?
+		REGFILE_WINDOWS - 2 : 16;
+	if (!EXTENSION_XH3IRQ || NUM_IRQS < EDF_IRQ_BASE + 16 || IRQ_PRIORITY_BITS < 4 ||
+			EDF_SLOTS < 1 || EDF_SLOTS > 16) begin: bad_config
+		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE and 16 levels of priority
+		// (docs/edf.md): a module that does not exist stops the elaboration.
+		hazard3_edf_needs_xh3irq_16_irqs_and_4_priority_bits error ();
+	end
 	hazard3_edf #(
 		.EDF_SLOTS  (EDF_SLOTS),
-		.EDF_LEVELS (16),
+		.EDF_LEVELS (EDF_LEVELS),
 		.W_DATA     (XLEN)
 	) edf (
 		.clk        (clk),
 		.rst_n      (rst_n),
 		.addr       (addr),
 		.wen_m_mode (wen_m_mode),
-		.ren_m_mode (ren_m_mode),
+		// A debugger's read must not claim a slot (EDFNEXT).
+		.ren_m_mode (ren_m_mode && !debug_mode),
 		.wdata      (wdata_update),
 		.rdata      (edf_rdata),
 		.irq_req    (edf_req)

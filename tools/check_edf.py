@@ -11,8 +11,8 @@ the trace of their starts, ends and releases (sw/edf/CheckEDF.c), then replays i
 by tick against EDF and checks:
 
 - each start is of an instance released and not yet started, whose deadline is the
-  earliest of all such instances, and strictly earlier than that of the task it
-  preempts;
+  earliest of all such instances released by its claim, CLAIM cycles before its log at
+  the latest, and strictly earlier than that of the task it preempts;
 - each end is of the task on top, and within its deadline;
 - an instance that should run, its deadline strictly earlier than the running task's
   or none running, starts within LATENCY_CYCLES of the instant it became due (its
@@ -20,8 +20,9 @@ by tick against EDF and checks:
 - every periodic instance whose deadline has passed has ended, and no overrun;
 - the idle loop ran and found the registers it set unchanged, after every preemption.
 
-A release on the very tick of a start is not held against it: the claim may precede the
-tick within the same tick's cycles. Ties of deadline may go either way.
+The edge of each tick is placed at the latest the logged cycles allow, so that a release
+is placed no earlier than it was, and a delay no longer. Ties of deadline may go either
+way.
 """
 
 import sys
@@ -29,6 +30,8 @@ import sys
 LATENCY = 2          # ticks from when an instance should run to its start
 LATENCY_CYCLES = 120 # cycles from when an instance should run to its logged start
 TICK = 150           # cycles a tick, EDF_TICK_CYCLES in sw/edf/edf.h
+RELEASE = 2          # cycles from a tick's edge to a release the unit can select
+CLAIM = 25           # cycles a start is logged after its claim, at the least
 START, END, PEND = 0, 1, 2
 FIRST_ARRIVAL = 20   # EDF_START_LEAD in sw/edf/edf.h
 
@@ -88,11 +91,17 @@ def main():
     stack = []             # instances running, the top last
     should_since = {}      # id(instance) -> (tick, slot, instance, cycle) it became due
 
-    def released(t, strict):
+    def released(t, strict, by=None):
+        # Instances released and not started at tick t: those of earlier ticks, and with
+        # strict false those of tick t too, or, given a cycle, those of tick t released
+        # by it at the latest.
         out = []
         for s, insts in instances.items():
             for inst in insts:
-                if inst[2] is None and (inst[0] < t or (not strict and inst[0] == t)):
+                if inst[2] is not None:
+                    continue
+                if inst[0] < t or (inst[0] == t and (
+                        not strict if by is None else base + TICK * t + RELEASE <= by)):
                     out.append((s, inst))
         return out
 
@@ -126,6 +135,9 @@ def main():
         for tick in range(prev_t, t):
             check_due(tick)
         prev_t = t
+        # Arrivals of this tick already released, and due if they come first.
+        if cycle >= base + TICK * t + RELEASE:
+            mark_due(t, base + TICK * t)
         if kind == PEND:
             # A release of an event-driven task, lost while an instance of it is active.
             if all(i[3] is not None for i in instances[slot]):
@@ -140,7 +152,7 @@ def main():
                 inst = cands[0]
                 if len(cands) > 1:
                     error(f"tick {t}: slot {slot} has {len(cands)} instances released")
-            for s, other in released(t, strict=True):
+            for s, other in released(t, strict=True, by=cycle - CLAIM):
                 if other is not inst and before(other[1], inst[1]):
                     error(f"tick {t}: slot {slot} (deadline {inst[1]}) starts while slot "
                           f"{s} (deadline {other[1]}) waits")
