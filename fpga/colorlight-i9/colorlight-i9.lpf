@@ -1,0 +1,9 @@
+# Colorlight i9 v7.2, LFE5U-45F-6BG381C. Pins from litex-boards'
+# litex_boards/platforms/colorlight_i5.py (_io_v7_2), which documents the i9 v7.2.
+
+LOCATE COMP "clk25" SITE "P3";
+IOBUF PORT "clk25" IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk25" 25 MHZ;
+
+LOCATE COMP "led_n" SITE "L2";
+IOBUF PORT "led_n" IO_TYPE=LVCMOS33;

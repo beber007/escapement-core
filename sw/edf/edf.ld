@@ -6,5 +6,6 @@ SECTIONS
     .text : { KEEP(*(.entry)) *(.text*) *(.rodata*) *(.srodata*) } > SRAM
     .data : { *(.data*) *(.sdata*) } > SRAM
     .bss  : { *(.sbss*) *(.bss*) *(COMMON) } > SRAM
-    _stack_top = ORIGIN(SRAM) + LENGTH(SRAM);
+    /* __sram_size: the SRAM of a smaller memory, as the board's SoC (Makefile, fpga). */
+    _stack_top = ORIGIN(SRAM) + (DEFINED(__sram_size) ? __sram_size : LENGTH(SRAM));
 }

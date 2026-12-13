@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+# Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
+"""Run an image of sw/edf on the SoC of the Colorlight i9, and print its results as
+sim/rp2350's tb prints them, so that tools/check_edf.py reads them.
+
+    tools/fpga_run.py sw/edf/build-fpga/LatencyEDFW.elf
+    tools/fpga_run.py sw/edf/build-fpga/CheckEDFW.elf --seconds 2 --dump CheckTasks 24 \\
+        --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \\
+        --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
+
+The bitstream must be loaded first (make -C fpga/colorlight-i9 prog). Through OpenOCD
+(fpga/colorlight-i9/colorlight-i9.cfg), the core is reset and halted, the image
+written, the core resumed at 0x20000000 for --seconds, halted again, and the words
+asked for read. Results, when the image has it, is always printed. The SoC runs at
+12.5 MHz: 13 million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+CFG = os.path.join(ROOT, "fpga", "colorlight-i9", "colorlight-i9.cfg")
+OSS_CAD = os.environ.get("OSS_CAD", os.path.expanduser("~/opt/oss-cad-suite-20261212"))
+OPENOCD = os.environ.get("OPENOCD", os.path.join(OSS_CAD, "bin", "openocd"))
+NM = os.environ.get("NM", "riscv64-elf-nm")
+CHUNK = 256   # words a read_memory
+
+
+def symbols(elf):
+    out = subprocess.run([NM, elf], capture_output=True, text=True, check=True).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3:
+            table[parts[2]] = int(parts[0], 16)
+    return table
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("elf")
+    ap.add_argument("--seconds", type=float, default=2.0)
+    ap.add_argument("--symbol", action="append", default=[])
+    ap.add_argument("--dump", nargs=2, action="append", default=[], metavar=("NAME", "WORDS"))
+    args = ap.parse_args()
+
+    table = symbols(args.elf)
+    reads = []   # (label, address, words)
+    for name in args.symbol:
+        if name not in table:
+            sys.exit(f"fpga_run.py: no symbol {name}")
+        reads.append((f"symbol {name}", table[name], 1))
+    for name, words in args.dump:
+        if name not in table:
+            sys.exit(f"fpga_run.py: no symbol {name}")
+        words = int(words, 0)
+        for start in range(0, words, CHUNK):
+            n = min(CHUNK, words - start)
+            reads.append((f"dump {name} {start}", table[name] + 4 * start, n))
+    if "Results" in table:
+        reads.append(("results", table["Results"], 5))
+
+    commands = ["init", "reset halt", f"load_image {args.elf}", "resume 0x20000000",
+                f"sleep {int(args.seconds * 1000)}", "halt"]
+    for label, address, words in reads:
+        commands.append(f'echo "R {label} [read_memory 0x{address:08x} 32 {words}]"')
+    commands.append("shutdown")
+    run = subprocess.run([OPENOCD, "-f", CFG] + sum((["-c", c] for c in commands), []),
+                         capture_output=True, text=True)
+    lines = [l for l in (run.stdout + run.stderr).splitlines() if l.startswith("R ")]
+    if len(lines) != len(reads):
+        sys.stderr.write(run.stdout + run.stderr)
+        sys.exit(f"fpga_run.py: OpenOCD gave {len(lines)} of {len(reads)} reads")
+
+    for line in lines:
+        m = re.match(r"R (symbol (\S+)|dump (\S+) (\d+)|results) (.*)", line)
+        values = [int(v, 0) for v in m.group(5).split()]
+        if m.group(2):
+            print(f"{m.group(2)}: {values[0]}")
+        elif m.group(3):
+            for k, v in enumerate(values):
+                print(f"dump {m.group(3)} {int(m.group(4)) + k} 0x{v:08x}")
+        else:
+            count, total, low, high, last = values
+            text = f"Results: Count {count}, Sum {total}, Min {low}, Max {high}, Last {last}"
+            if count > 10:
+                text += f", mean {total / (count - 10):.1f} over the {count - 10} after the first ten"
+            print(text)
+
+
+if __name__ == "__main__":
+    main()

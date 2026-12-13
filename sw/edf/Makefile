@@ -9,58 +9,65 @@ CC         := riscv64-elf-gcc
 ARCH       := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
 CFLAGS     := $(ARCH) -O2 -g -ffreestanding -nostdlib -Wall -I.
 KERNEL     := edf_a.S edf.c
+BUILD      ?= build
+CFLAGS     += $(EXTRA)
 DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 
-all: build/LatencyEDF.elf build/CheckEDF.elf build/LatencyEDFW.elf build/CheckEDFW.elf \
-     build/LatencyTick.elf build/LatencyTickW.elf build/LatencyTickWL.elf build/CheckEDFWL.elf \
-     build/CheckTies.elf build/CheckTiesPreempt.elf
+all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
+     $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
+     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf
 
-build/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
-	mkdir -p build
+$(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
-build/CheckEDF.elf: CheckEDF.c $(DEPS)
-	mkdir -p build
+$(BUILD)/CheckEDF.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 # The same for a core with windows of registers too, run by sim/rp2350/tb-edfw.
-build/LatencyEDFW.elf: $(PICO2)/LatencyPico2.c $(DEPS)
-	mkdir -p build
+$(BUILD)/LatencyEDFW.elf: $(PICO2)/LatencyPico2.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
 
-build/CheckEDFW.elf: CheckEDF.c $(DEPS)
-	mkdir -p build
+$(BUILD)/CheckEDFW.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
 
 # Timed from the tick of the arrival: without windows, with, and with windows and the
 # release one tick early (EDF_LEAD).
-build/LatencyTick.elf: LatencyTick.c $(DEPS)
-	mkdir -p build
+$(BUILD)/LatencyTick.elf: LatencyTick.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
-build/LatencyTickW.elf: LatencyTick.c $(DEPS)
-	mkdir -p build
+$(BUILD)/LatencyTickW.elf: LatencyTick.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
 
-build/LatencyTickWL.elf: LatencyTick.c $(DEPS)
-	mkdir -p build
+$(BUILD)/LatencyTickWL.elf: LatencyTick.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
-build/CheckEDFWL.elf: CheckEDF.c $(DEPS)
-	mkdir -p build
+$(BUILD)/CheckEDFWL.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # Two tasks whose deadlines fall equal while one runs (CheckEDF.c, CHECK_TIES): the
 # arrival does not preempt, or with EDF_TIES_PREEMPT does, as in Escapement 0.2.
-build/CheckTies.elf: CheckEDF.c $(DEPS)
-	mkdir -p build
+$(BUILD)/CheckTies.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -T edf.ld $(KERNEL) $< -o $@
 
-build/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
-	mkdir -p build
+$(BUILD)/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
 
-clean:
-	rm -rf build
+# The same images for the board's SoC, whose SRAM is 64 KiB (fpga/colorlight-i9): the
+# stack starts at its top.
+fpga:
+	$(MAKE) BUILD=build-fpga EXTRA=-Wl,--defsym=__sram_size=0x10000 all
 
-.PHONY: all clean
+clean:
+	rm -rf build build-fpga
+
+.PHONY: all fpga clean

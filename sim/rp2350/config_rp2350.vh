@@ -69,9 +69,11 @@ localparam MUL_FAST            = 1;
 localparam MUL_FASTER          = 1;
 localparam MULH_FAST           = 1;
 localparam FAST_BRANCHCMP      = 1;
+// Without a reset, the register file fits the RAM of an FPGA, which a reset of each
+// word would forbid: 16 windows are 512 words (docs/edf.md, "Cost").
 `ifdef ESCAPEMENT_WINDOWS
-// Sixteen windows of registers are 512 words: without a reset they fit the block RAMs
-// of an FPGA, which a reset of each word would forbid (docs/edf.md, "Cost").
+localparam RESET_REGFILE       = 0;
+`elsif ESCAPEMENT_FPGA
 localparam RESET_REGFILE       = 0;
 `else
 localparam RESET_REGFILE       = 1;
