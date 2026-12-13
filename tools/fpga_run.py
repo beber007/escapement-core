@@ -10,14 +10,16 @@ sim/rp2350's tb prints them, so that tools/check_edf.py reads them.
 
 The bitstream must be loaded first (make -C fpga prog). Through OpenOCD and the board's
 configuration (fpga/BOARD/BOARD.cfg, --board, ulx3s by default), the core is reset and
-halted, the image written, the core resumed at 0x20000000 for --seconds, halted again,
-and the words asked for read. Results, when the image has it, is always printed. The SoC runs at
-12.5 MHz: 13 million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
+halted, the image's .bss cleared (a reset keeps the SRAM), the image written, the core
+resumed at 0x20000000 for --seconds, halted again, and the words asked for read.
+Results, when the image has it, is always printed. The SoC runs at 12.5 MHz: 13
+million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
 """
 
 import argparse
 import os
 import re
+import struct
 import subprocess
 import sys
 
@@ -36,6 +38,24 @@ def symbols(elf):
         if len(parts) == 3:
             table[parts[2]] = int(parts[0], 16)
     return table
+
+
+def unloaded(elf):
+    """The parts of the image's segments that load_image leaves as they were: past each
+    segment's bytes in the file, up to its size in memory (.bss). _start does not clear
+    them, and a reset keeps the SRAM, so they would hold the run before's values."""
+    with open(elf, "rb") as f:
+        data = f.read()
+    phoff, = struct.unpack_from("<I", data, 28)
+    phnum, = struct.unpack_from("<H", data, 44)
+    spans = []
+    for i in range(phnum):
+        kind, _, _, paddr, filesz, memsz = struct.unpack_from("<6I", data, phoff + 32 * i)
+        if kind == 1 and memsz > filesz:
+            start = paddr + filesz
+            end = paddr + memsz
+            spans.append((start & ~3, (end + 3) & ~3))
+    return spans
 
 
 def main():
@@ -66,7 +86,8 @@ def main():
     if "Results" in table:
         reads.append(("results", table["Results"], 5))
 
-    commands = ["init", "reset halt", f"load_image {args.elf}", "resume 0x20000000",
+    clear = [f"mww 0x{start:08x} 0 {(end - start) // 4}" for start, end in unloaded(args.elf)]
+    commands = ["init", "reset halt"] + clear + [f"load_image {args.elf}", "resume 0x20000000",
                 f"sleep {int(args.seconds * 1000)}", "halt"]
     for label, address, words in reads:
         commands.append(f'echo "R {label} [read_memory 0x{address:08x} 32 {words}]"')
