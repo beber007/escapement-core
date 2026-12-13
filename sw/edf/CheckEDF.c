@@ -27,8 +27,9 @@
 #if defined CHECK_TBS
 /* CheckTBS: two event-driven tasks share the server. Each is released more often than
 ** its workload, so that a release finds the last deadline ahead and waits for it, or
-** finds the task waiting or active and is lost, and the server's deadline runs ahead
-** of the time, which the other's release then counts from. */
+** finds the task waiting or active and is kept, or lost behind one kept, and the
+** server's deadline runs ahead of the time, which the other's release then counts
+** from. */
 const UINT32 CheckTasks[8][3] = {
   {100, 100, 10}, {250, 250, 20}, {1000, 600, 150}, {0, 150, 10},
   {0, 400, 100}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
@@ -199,11 +200,23 @@ static void Record(UINT32 cycle, UINT32 type, UINT32 slot, UINT32 flag, UINT32 t
 
 /* Log: An event, interrupts off. A START is followed by a DL, the deadline the unit gave
 ** the instance. A PEND releases its slot: csrrw gives the time of the release exactly,
-** and the flag tells that the slot was active, which loses the release. */
+** and the flag tells that the slot was active, which keeps the release for the end of
+** its instance. A PEND and an END wait for the middle of a tick, so that no tick's edge,
+** at which the unit makes the releases that wait, falls between the read of EDFCFG and
+** the release, nor between an END and the EDFDONE that follows it: an END leaves the
+** interrupts off for the kernel's handler. A START does not wait, its time measured. */
 static void Log(UINT32 type, UINT32 slot)
 {
-  UINT32 cycle, time, flag = 0;
-  __asm volatile ("csrci mstatus, 8");
+  UINT32 cycle, time, phase, flag = 0;
+  for (;;) {
+     __asm volatile ("csrci mstatus, 8");
+     if (type == START)
+        break;
+     phase = EDF_READ(EDFPHASE);
+     if (phase >= 10 && phase < EDF_TICK_CYCLES - 60)
+        break;
+     __asm volatile ("csrsi mstatus, 8");
+  }
   __asm volatile ("csrr %0, mcycle" : "=r"(cycle));
   time = EDF_READ(EDFTIME);
   if (type == PEND) {
@@ -216,7 +229,8 @@ static void Log(UINT32 type, UINT32 slot)
      EDF_WRITE(EDFSEL, slot);
      Record(cycle, DL, slot, 0, EDF_READ(EDFABS));
   }
-  __asm volatile ("csrsi mstatus, 8");
+  if (type != END)
+     __asm volatile ("csrsi mstatus, 8");
 }
 
 /* Spin: Some 150 cycles a tick of the task's execution, preemptions aside. */

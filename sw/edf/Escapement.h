@@ -43,8 +43,9 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
 INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument);
 
 /* OSReleaseTask: Releases the event-driven task of the slot. A release before the
-** deadline of its last instance waits for that deadline; one that finds an instance
-** still active, or a release waiting, is lost. */
+** deadline of its last instance waits for that deadline. One that finds an instance
+** still active, or a release waiting, is kept and releases the task when that instance
+** ends, as Escapement keeps a signal; a second one is lost. */
 static inline void OSReleaseTask(INT32 slot)
 {
   __asm volatile ("csrw 0xbcb, %0" :: "r"(slot));

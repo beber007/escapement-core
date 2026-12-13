@@ -17,7 +17,9 @@ by tick against EDF and checks:
 - each start is of an instance whose deadline, as the unit gave it, is the one EDF and
   the total bandwidth server give it: an event-driven release counts its deadline
   from the later of its time and the server's last deadline, waits for the slot's
-  last deadline if that is still ahead, and is lost if the slot is active or waiting;
+  last deadline if that is still ahead, and if the slot is active or waiting is kept
+  for the end of its instance, once, a second one lost; the unit must find the slot
+  active exactly when the model has an instance of it not ended;
 - each end is of the task on top, and within its deadline;
 - an instance that should run, its deadline the earliest of those released, and
   strictly earlier than the running task's (or equal with EDF_TIES_PREEMPT), or
@@ -116,7 +118,17 @@ def main():
     tbs = [0]
     last_dl = {s: 0 for s in range(len(tasks))}
     waiting = {s: None for s in range(len(tasks))}
-    counts = {"at once": 0, "waited": 0, "lost active": 0, "lost waiting": 0}
+    kept = {s: False for s in range(len(tasks))}
+    counts = {"at once": 0, "waited": 0, "kept": 0, "lost": 0}
+
+    def event_release(s, t):
+        # A release, or a kept one at the end of the instance: at once or waiting.
+        if before(t, last_dl[s]):
+            waiting[s] = last_dl[s]
+            counts["waited"] += 1
+        else:
+            release(s, t)
+            counts["at once"] += 1
 
     def release(s, t):
         d = max(tbs[0], t) + tasks[s][1]
@@ -199,21 +211,16 @@ def main():
             mark_due(t, base + TICK * t)
         if kind == PEND:
             # A release of an event-driven task; the flag tells that the unit found the
-            # slot active, which the log of an end may come just before.
-            open_ = [i for i in instances[slot] if i[3] is None]
-            if flag:
-                counts["lost active"] += 1
-            elif open_:
-                error(f"tick {t}: slot {slot} released inactive, its instance released "
-                      f"at {open_[0][0]} not ended")
-            elif waiting[slot] is not None:
-                counts["lost waiting"] += 1
-            elif before(t, last_dl[slot]):
-                waiting[slot] = last_dl[slot]
-                counts["waited"] += 1
+            # slot active, which must be when an instance of it has not ended.
+            active = any(i[3] is None for i in instances[slot])
+            if bool(flag) != active:
+                error(f"tick {t}: slot {slot} released, found "
+                      f"{'active' if flag else 'inactive'} by the unit, not by the model")
+            if active or waiting[slot] is not None:
+                counts["lost" if kept[slot] else "kept"] += 1
+                kept[slot] = True
             else:
-                release(slot, t)
-                counts["at once"] += 1
+                event_release(slot, t)
             continue
         if kind == START:
             if True:
@@ -248,6 +255,9 @@ def main():
             inst[3] = t
             if t > inst[1]:
                 error(f"tick {t}: slot {slot} ends past its deadline {inst[1]}")
+            if kept[slot]:
+                kept[slot] = False
+                event_release(slot, t)
             mark_due(t, cycle)
 
     for s, insts in instances.items():

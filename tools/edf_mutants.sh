@@ -39,6 +39,7 @@ noskip#hazard3_edf.v#s/arrival\[s\] \+ period\[s\];   \/\/ the release skipped/a
 nomtip#hazard3_csr.v#s/irq_timer \|\| edf_overrun;/irq_timer;/#edf#CheckOverrun
 notbs#hazard3_edf.v#s/tbs_now = before\(tbs, now\) \? now : tbs;/tbs_now = now;/#edf#CheckTBS
 nowait#hazard3_edf.v#s/dl_passed\[g\] = past\[g\] \|\| !before\(now, absdl\[g\]\);/dl_passed[g] = 1;/#edf#CheckTBS
+nokeep#hazard3_edf.v#s/signal\[wrel\] <= 1.b1;/signal[wrel] <= signal[wrel];/#edf#CheckTBS
 evstart#hazard3_edf.v#s/periodic\[top\] \? absdl\[top\] - reldl\[top\] : arrival\[top\];/absdl[top] - reldl[top];/#edfw#CheckTBSWL
 '
 

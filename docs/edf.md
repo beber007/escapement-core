@@ -37,10 +37,12 @@ earliest deadline, if it is earlier than the running task's.
   time over the share of the processor left to event-driven tasks). The server's last
   deadline is one register shared by all slots, kept from falling behind the time. A
   release that comes before the slot's previous deadline waits for it, and is then
-  made by the unit; one that finds the slot active, or a release already waiting, is
-  lost, as Escapement's `OSScheduleSuspendedTask` loses a signal to a task not
-  suspended. The unit makes one such release a cycle: that of `EDFREL` first, then the
-  waiting slot of lowest number. These releases do not come early with `EDFLEAD`.
+  made by the unit. One that finds the slot active, or a release already waiting, is
+  kept and releases the slot when its instance ends, as Escapement's
+  `OSScheduleSuspendedTask` leaves its `SIGNAL` marker for a task not suspended; a
+  second one is lost, as a second signal is. `EDFREL` ignores a periodic slot. The unit
+  makes one such release a cycle: that of `EDFREL` or `EDFDONE` first, then the waiting
+  slot of lowest number. These releases do not come early with `EDFLEAD`.
 - **Overruns.** If a periodic task is still active when its next instance arrives, the
   task overruns, as in Escapement: the unit sets the slot's bit in `EDFOVR` and skips
   that release, so the task is next released one period later. The instance under way
@@ -76,7 +78,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFPER` | 0xbc4 | its period, 0 for an event-driven task |
 | `EDFDL` | 0xbc5 | its relative deadline |
 | `EDFABS` | 0xbc6 | its absolute deadline (read only) |
-| `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active, bit 3 a release waiting |
+| `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active, bit 3 a release waiting, bit 4 a release kept |
 | `EDFOVR` | 0xbc8 | one overrun bit per slot, raising `mip.MTIP`; write 1 to clear |
 | `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
 | `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth, and the slot on top in bits 11:8 |
@@ -193,7 +195,9 @@ EDF, to the cycle, and checks that:
   strictly earlier than that of the task it preempts (or equal, when ties preempt);
 - every deadline the unit gives, which each task logs as it starts, is the one the
   checker's own model of EDF and of the total bandwidth server gives: the checker
-  decides for itself whether an event-driven release goes at once, waits or is lost;
+  decides for itself whether an event-driven release goes at once, waits, is kept or
+  is lost, and checks that the unit finds the slot active exactly when its model has
+  an instance not ended;
 - every end is the task on top, before its deadline;
 - an instance due to run starts within 120 cycles of becoming due: its arrival, or the
   end of the task that held it back;
@@ -204,7 +208,7 @@ rule) from the image. `CheckTies` runs two tasks whose deadlines become equal wh
 one of them runs: it must not be preempted, and with `EDF_TIES_PREEMPT`
 (`CheckTiesPreempt`) it must be. `CheckTBS` runs two event-driven tasks released
 more often than their workloads allow, so that the server's last deadline runs ahead
-of the time and releases wait or are lost; `CheckTBSWL` runs it with windows and
+of the time and releases wait, are kept or are lost; `CheckTBSWL` runs it with windows and
 releases a tick early, which an event-driven task must not wait for.
 
 `sw/edf/CheckOverrun.c` makes a task overrun on purpose: its second instance runs for

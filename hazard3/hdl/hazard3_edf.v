@@ -13,8 +13,9 @@
 // An event-driven slot is released by EDFREL and served, as in Escapement, by a total
 // bandwidth server: its deadline is the later of the time and the last deadline the
 // server gave, plus its relative deadline (Escapement's workload). A release that
-// comes before the slot's previous deadline waits for it, and one that finds the slot
-// active or already waiting is lost.
+// comes before the slot's previous deadline waits for it. One that finds the slot
+// active or already waiting is kept, as Escapement keeps a signal, and releases the
+// slot when its instance ends; a second is lost.
 //
 // The tasks run in the handlers of Xh3irq's external interrupts: the unit drives one
 // line per level of preemption, line d at priority d, raised when a ready slot's
@@ -113,6 +114,7 @@ reg [EDF_SLOTS-1:0] active;      // released and not yet ended: ready or on the 
 reg [EDF_SLOTS-1:0] overrun;     // an arrival found the slot active (EDFOVR)
 reg [EDF_SLOTS-1:0] pending;     // an event-driven release waiting for the last deadline
 reg [EDF_SLOTS-1:0] past;        // the slot's deadline has passed, kept so as not to wrap
+reg [EDF_SLOTS-1:0] signal;      // a release kept for when the instance ends
 reg [31:0]          tbs;         // the server's last deadline, never behind the time
 reg                 sel_ok;      // EDFSEL was written a slot number below EDF_SLOTS
 
@@ -182,11 +184,13 @@ wire              wrel_ok = wdata < EDF_SLOTS;
 // The slot an EDFDONE ends this cycle: an arrival in the same cycle releases it.
 wire [EDF_SLOTS-1:0] ending = done ? {{EDF_SLOTS-1{1'b0}}, 1'b1} << top : {EDF_SLOTS{1'b0}};
 
-// Event-driven releases. A release by EDFREL of a slot active or waiting is lost, as
-// Escapement's OSScheduleSuspendedTask leaves a task that is not suspended; one before
-// the slot's last deadline waits for it, as in EscapementHard.c's
+// Event-driven releases, by EDFREL or by the end of an instance that a release was kept
+// for. A release by EDFREL of a slot active or waiting is kept, once, as Escapement's
+// OSScheduleSuspendedTask leaves its SIGNAL marker for a task not suspended, which
+// EnqueueEventTask takes when the task suspends; EDFREL ignores a periodic slot. A
+// release before the slot's last deadline waits for it, as in EscapementHard.c's
 // EmptyRescheduleSynchronousTaskList. One release a cycle takes the server: that of
-// EDFREL, else the waiting slot of lowest index whose deadline has come.
+// EDFREL or EDFDONE, else the waiting slot of lowest index whose deadline has come.
 wire [EDF_SLOTS-1:0] dl_passed;
 generate
 for (g = 0; g < EDF_SLOTS; g = g + 1) begin: dl
@@ -194,9 +198,13 @@ for (g = 0; g < EDF_SLOTS; g = g + 1) begin: dl
 end
 endgenerate
 
-wire rel_write = wen_m_mode && addr == EDFREL && wrel_ok && !active[wrel] && !pending[wrel];
-wire rel_now   = rel_write && dl_passed[wrel];
-wire rel_defer = rel_write && !dl_passed[wrel];
+wire rel_write = wen_m_mode && addr == EDFREL && wrel_ok && !periodic[wrel];
+wire rel_keep  = rel_write && (active[wrel] || pending[wrel]);
+wire rel_kept  = done && !periodic[top] && signal[top];
+wire [W_SLOT-1:0] sw_slot = done ? top : wrel;
+wire sw_rel    = (rel_write && !rel_keep) || rel_kept;
+wire rel_now   = sw_rel && dl_passed[sw_slot];
+wire rel_defer = sw_rel && !dl_passed[sw_slot];
 
 wire [EDF_SLOTS-1:0] waited = pending & dl_passed;
 reg  [W_SLOT-1:0]    waited_slot;
@@ -209,7 +217,7 @@ always @ (*) begin
 end
 
 wire              rel = rel_now || |waited;
-wire [W_SLOT-1:0] rel_slot = rel_now ? wrel : waited_slot;
+wire [W_SLOT-1:0] rel_slot = rel_now ? sw_slot : waited_slot;
 wire [31:0]       tbs_now = before(tbs, now) ? now : tbs;
 wire [31:0]       rel_dl = tbs_now + reldl[rel_slot];
 
@@ -226,6 +234,7 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		overrun <= {EDF_SLOTS{1'b0}};
 		pending <= {EDF_SLOTS{1'b0}};
 		past <= {EDF_SLOTS{1'b0}};
+		signal <= {EDF_SLOTS{1'b0}};
 		tbs <= 32'h0;
 		depth <= {W_DEPTH{1'b0}};
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin
@@ -279,7 +288,11 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			absdl[rel_slot] <= rel_dl;
 		end
 		if (rel_defer)
-			pending[wrel] <= 1'b1;
+			pending[sw_slot] <= 1'b1;
+		if (rel_keep)
+			signal[wrel] <= 1'b1;
+		if (rel_kept)
+			signal[top] <= 1'b0;
 		if (wen_m_mode && addr == EDFTIME)
 			tbs <= wdata;
 		else
@@ -311,7 +324,7 @@ always @ (*) begin
 		EDFPER:  rdata = wsel_ok ? period[wsel] : 32'h0;
 		EDFDL:   rdata = wsel_ok ? reldl[wsel] : 32'h0;
 		EDFABS:  rdata = wsel_ok ? absdl[wsel] : 32'h0;
-		EDFCFG:  rdata = wsel_ok ? {28'h0, pending[wsel], active[wsel], ready[wsel], periodic[wsel]} : 32'h0;
+		EDFCFG:  rdata = wsel_ok ? {27'h0, signal[wsel], pending[wsel], active[wsel], ready[wsel], periodic[wsel]} : 32'h0;
 		EDFOVR:  rdata = {{W_DATA-EDF_SLOTS{1'b0}}, overrun};
 		EDFLEAD: rdata = {16'h0, lead};
 		// Cycles since the last tick, to time an instant within a tick.
