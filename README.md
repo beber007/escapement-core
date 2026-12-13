@@ -24,22 +24,34 @@ rewritten for this core if that is what it takes.
 
 ## Status
 
-Step 1, on the bench: the core schedules the tasks (`docs/edf.md`). An earliest-deadline-
-first scheduler in the core, Xh3edf, releases the tasks, orders them by deadline and
-preempts, and runs each as the handler of an interrupt; windows of registers spare the
-handler its saves; a release anticipated starts the task on its tick. From the arrival
-to the task, on the bench, 2026-12-13:
+Step 1, on the bench: the core schedules the tasks (`docs/edf.md`). Xh3edf, an
+earliest-deadline-first scheduler in the core, releases the tasks, picks the one to run
+and preempts, and each task runs as the handler of an interrupt. With register
+windows, the handler no longer saves the interrupted code's registers. With an early
+release, a task starts within 9 cycles of its arrival. From the arrival to the task, on the bench, 2026-12-13:
 
 | | Cycles |
 |---|---:|
 | Escapement v0.2.0-rc1, hard kernel, EDF, the core as on the RP2350 | 480.9 |
 | Cortex-M33 of the same chip, measured on the Pico 2 | 371 |
-| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 41.5 |
-| Xh3edf and windows of registers | 24.5 |
-| the same, the release a tick early | 7.5 |
+| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 42.0 |
+| Xh3edf and register windows | 26.9 |
+| the same, released one tick early | 8.5 |
 
-`tools/check_edf.py` checks the schedule against EDF over two hyperperiods of seven
-tasks, and `tools/edf_mutants.sh` that it catches faults put into the unit.
+The first two Xh3edf rows count from the idle loop's last timestamp, as Escapement's
+`LatencyPico2` does; the last counts from the arrival tick, on which basis the two
+above are 40.0 and 24.3. All three shift by up to about 2.5 cycles depending on where
+the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf lowers
+the core's maximum frequency by 8 to 11 % on the mean of three placements
+(`docs/edf.md`, "Cost").
+
+Nothing has run on hardware yet. `fpga/colorlight-i9/` is a SoC for a Colorlight i9
+board, ready for when one arrives; simulated, it gives the same cycle counts as
+`tb-edfw --no-contention`.
+
+`tools/check_edf.py` checks the schedule against EDF over two hyperperiods of six
+periodic tasks and one event-driven task, and `tools/edf_mutants.sh` checks that it
+catches faults injected into the unit and the register windows.
 
 Step 0: Hazard3 as on the RP2350, simulated, and calibrated on Escapement's
 measurements of its Hazard3 cores.

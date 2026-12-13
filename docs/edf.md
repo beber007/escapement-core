@@ -1,254 +1,325 @@
 # Xh3edf: the core schedules the tasks
 
-Idea 2 of `docs/beyond.md`, built: the tasks of an earliest-deadline-first kernel are
-released, ordered by deadline and preempted by the core itself, and run as the handlers
-of the interrupts it raises. Started on 2026-12-12.
+This implements idea 2 of `docs/beyond.md` (started 2026-12-12). The core runs an
+earliest-deadline-first (EDF) scheduler: it releases the tasks, picks the one to run,
+and preempts. Each task runs as the handler of an interrupt the core raises.
 
-## Why it can work
+## Why a task can be a handler
 
-Escapement's contexts nest last in, first out: a task runs to the end of its instance
-on one shared stack, and a task preempted waits under the one preempting it until that
-one ends (`docs/beyond.md`, "What the code says"). An interrupt controller with levels
-of preemption nests its handlers the same way. So a task can be a handler, and the
-kernel's ready queue, arrival queue, timer driver and context switch become one rule in
-hardware: take the ready task whose deadline is earliest, if it is earlier than the
-running one's.
+In Escapement, tasks nest like interrupt handlers. All tasks share one stack, and each task
+instance runs to completion: a preempted task waits under the one that preempted it
+until that one ends (`docs/beyond.md`, "What the code says"). An interrupt controller
+with preemption levels nests its handlers the same way.
+
+So a task can be a handler. The kernel's ready queue, arrival queue, timer driver and
+context switch then shrink to one rule in hardware: run the ready task with the
+earliest deadline, if it is earlier than the running task's.
 
 ## The unit
 
-`hazard3/hdl/hazard3_edf.v`, in `hazard3_csr.v`, under `EXTENSION_XH3EDF`.
+`hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under `EXTENSION_XH3EDF`.
 
-- **Slots**, `EDF_SLOTS` of them (8 on the bench): a task each, with its next arrival,
-  its period (0 for an event-driven task), its relative deadline, and once released its
-  absolute deadline; flags periodic, ready, active (released and not ended).
-- **A time base** of 32 bits, a tick every `EDFCTRL[31:16] + 1` cycles (150 on the
-  bench: a microsecond at 150 MHz). Times wrap; a is before b when a - b, signed, is
-  negative, which holds while no two times compared lie 2^31 ticks apart. Escapement's
-  machinery of the 2^30 wrap (`_OSTimerIsOverflow`, alarm 1) has no counterpart.
-- **Releases**: every slot compares its arrival with the time, in parallel, each cycle.
-  At its arrival a periodic slot becomes ready and active, its absolute deadline the
-  arrival plus the relative one, and its next arrival a period on. An event-driven
-  slot is released by a write of its number to `EDFREL`, its deadline counted from
-  then; a slot number beyond `EDF_SLOTS` addresses nothing.
-- **Late instances**: an arrival that finds its slot still active, the instance before
-  not yet ended, holds the new one (`EDFCFG` bit 3), with its own deadline, and
-  releases it as the one before ends. It counts an overrun (`EDFOVR`) only when the
-  instance before has passed its deadline, at the instant, where Escapement finds it at
-  the next round; an arrival that finds an instance held already is dropped, and
-  counted. So a task whose deadline is its period, ending in its last tick but not yet
-  out of its handler, loses nothing.
-- **The selection**: the ready slot of the earliest deadline, the lowest number among
-  equals, computed over all slots and registered, one cycle.
-- **The stack of running tasks**: up to 16 slots, the one on top running; 14 with 16
-  windows of registers, so that the window of the code the tasks preempt and one for
-  an exception in a task remain.
-- **The request**: line d of the unit, external interrupt `EDF_IRQ_BASE + d` (64 + d on
-  the bench) at Xh3irq priority d, is raised when the stack holds d tasks and the
-  selected slot's deadline is strictly earlier than the top's (any ready slot when the
-  stack is empty). Line d's handler runs at level d + 1, where line d + 1 can preempt
-  it, and no line below.
-- **The claim and the end**: reading `EDFNEXT` pushes the selected slot, if it still
-  preempts, and returns its number (bit 31 when none does); writing `EDFDONE` pops the
+- **Slots.** `EDF_SLOTS` slots (8 on the bench), one per task. A slot holds the
+  task's next arrival, its period (0 for an event-driven task), its relative deadline
+  and, once released, its absolute deadline. Three flags: periodic, ready, and active
+  (released and not yet ended).
+- **Time.** A 32-bit counter of ticks, one tick every `EDFCTRL[31:16] + 1` cycles (150
+  on the bench, a microsecond at 150 MHz). Comparisons are wrap-safe as long as no two
+  times compared are 2^31 ticks apart, so Escapement's handling of the 2^30 wrap
+  (`_OSTimerIsOverflow`, alarm 1) has no counterpart here.
+- **Releases.** Every cycle, each slot compares its arrival with the time (plus
+  `EDFLEAD`, see "Early release"). On arrival, a periodic slot becomes ready and active, its absolute deadline
+  is the arrival plus the relative deadline, and its next arrival moves one period on.
+  Software releases an event-driven slot by writing its number to `EDFREL`; its
+  deadline then counts from that moment.
+- **Overruns.** If a periodic task is still active when its next instance arrives, the
+  unit sets the slot's bit in `EDFOVR` and holds the new instance (`EDFCFG` bit 3). The
+  held instance is released as soon as the previous one ends. A further arrival while
+  an instance is held is dropped; the slot's `EDFOVR` bit stays set.
+- **Selection.** Among the ready slots, the one with the earliest deadline; the lowest
+  slot number wins a tie. It is computed over all slots and registered, so it is one
+  cycle old.
+- **Stack of running tasks.** Up to 16 levels deep, with the running task on top. With 16 register
+  windows the limit is 14, so that the code under the tasks keeps its window and an
+  exception inside a task still has one.
+- **Request.** With d tasks on the stack, the unit raises line d (external interrupt
+  `EDF_IRQ_BASE + d`, 64 + d on the bench, at Xh3irq priority d). It raises it when the
+  selected slot's deadline is earlier than the running task's, or equal if `EDFCTRL`
+  bit 1 is set. With no task running, any ready slot raises it. The handler of line d
+  runs at level d + 1: line d + 1 can preempt it, lower lines cannot.
+- **Claim and end.** Reading `EDFNEXT` pushes the selected slot, if it still preempts,
+  and returns its number, or bit 31 if nothing preempts. Writing `EDFDONE` pops the
   task on top and ends its instance.
 
-Its CSRs, custom machine-mode ones from 0xbc0 (`hazard3_csr_addr.vh`):
+Writing `EDFSEL` with a number of `EDF_SLOTS` or more selects no slot: writes to the
+slot registers are then ignored, and they read 0. `EDFREL` ignores such a number. A
+debugger reading `EDFNEXT` claims nothing.
 
-| CSR | Address | |
+The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
+
+| CSR | Address | Meaning |
 |---|---|---|
-| `EDFCTRL` | 0xbc0 | bit 0 enable; 31:16 cycles a tick, less one |
+| `EDFCTRL` | 0xbc0 | bit 0: enable; bit 1: equal deadlines preempt; bits 31:16: cycles per tick, minus one |
 | `EDFTIME` | 0xbc1 | the time, in ticks |
-| `EDFSEL` | 0xbc2 | the slot the next five address |
+| `EDFSEL` | 0xbc2 | the slot that the next five registers address |
 | `EDFARR` | 0xbc3 | its next arrival |
 | `EDFPER` | 0xbc4 | its period, 0 for an event-driven task |
 | `EDFDL` | 0xbc5 | its relative deadline |
-| `EDFABS` | 0xbc6 | its absolute deadline, read only |
-| `EDFCFG` | 0xbc7 | bit 0 periodic; bits 1 ready, 2 active, 3 late, read only |
-| `EDFOVR` | 0xbc8 | overruns, a bit a slot, write 1 to clear |
-| `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none; not in debug mode |
-| `EDFDONE` | 0xbca | write: end the task on top; read: the depth |
-| `EDFREL` | 0xbcb | write: release that event-driven slot, unless active |
-| `MWINDOWS` | 0xbcc | bit 0: traps move the window of registers; off at reset |
-| `EDFLEAD` | 0xbcd | ticks by which periodic releases come early |
-| `EDFPHASE` | 0xbce | cycles since the last tick, read only |
-| `EDFSTART` | 0xbcf | the arrival of the task on top, read only |
+| `EDFABS` | 0xbc6 | its absolute deadline (read only) |
+| `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active, bit 3 instance held |
+| `EDFOVR` | 0xbc8 | one overrun bit per slot; write 1 to clear |
+| `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
+| `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth |
+| `EDFREL` | 0xbcb | write: release this event-driven slot, unless it is active |
+| `MWINDOWS` | 0xbcc | bit 0: traps switch register windows; off at reset |
+| `EDFLEAD` | 0xbcd | how many ticks early periodic tasks are released |
+| `EDFPHASE` | 0xbce | cycles since the last tick (read only) |
+| `EDFSTART` | 0xbcf | the arrival of the task on top (read only) |
 
-### Where it differs from Escapement's kernel
+The build stops with an error if Xh3edf is configured without Xh3irq, with fewer than
+16 interrupt lines from `EDF_IRQ_BASE`, with fewer than 4 priority bits, with
+`EDF_SLOTS` outside 1 to 16, or with 2 register windows (no level left for tasks).
 
-- **Ties.** Escapement inserts a task in its ready queue before those of an equal
-  deadline (`ReadyQueueInsertTestKey`, `<=`), so a task arriving with the running
-  task's deadline preempts it. The unit preempts only on a strictly earlier deadline,
-  which spares that switch; among ready slots of equal deadlines it takes the lowest
-  number. Both are EDF; they order ties differently.
-- **Period.** Below 2^31 ticks, 36 minutes at 1 MHz, where Escapement takes 2^46.
-- **Slots.** A fixed number, a task each; Escapement allocates as many as memory allows.
+### Differences from Escapement's kernel
 
-## Windows of registers
+- **Equal deadlines.** Escapement 0.2 inserts a task in its ready queue ahead of tasks
+  with the same deadline (`<=` in `ReadyQueueInsertTestKey`, in all three kernels), so
+  a task arriving with the running task's deadline preempts it. Under DM it compares
+  with `<`. By default the unit preempts only for a strictly earlier deadline. Both
+  rules are valid EDF: a feasible task set meets every deadline under either. With the
+  strict rule, a tie costs no switch and no stack level. `EDFCTRL` bit 1 restores Escapement's rule (`EDF_TIES_PREEMPT` in `sw/edf`).
+  Escapement issue #198 proposes `<` for its kernels after 0.2.
+- **Overruns.** Escapement drops the instance that finds the previous one unfinished:
+  the task is next released one period later (`EscapementHard.h`, "OVERRUNS"). It also
+  stops the system unless the application's overrun hook says to go on. The unit holds
+  that instance instead, runs it once the previous one ends, and never stops.
+- **Period.** It must be below 2^31 ticks, about 36 minutes at one tick per
+  microsecond. Escapement allows up to 2^46.
+- **Number of tasks.** A fixed number of slots. Escapement allocates tasks as long as
+  memory lasts.
 
-`REGFILE_WINDOWS` (16 on `tb-edfw`), in `hazard3_core.v`: idea 1 of `docs/beyond.md`.
-The register file holds 16 windows of 32 registers. Once software sets `MWINDOWS`, each
-trap entry moves to the next window and each `mret` back, so that a handler finds
-registers of its own and the code it interrupted finds its own again, untouched; `sp`,
-`gp` and `tp` lie in window 0 for all, the one stack shared. The instructions in M and
-in the stage after it keep the window they ran in: their write lands there, and the
-bypass serves their result only to an instruction of the same window. Traps must not
-nest deeper than 15; Xh3edf keeps its tasks two windows short of that.
+## Register windows
 
-The configuration is checked as the core is built: Xh3edf without Xh3irq, with fewer
-than 16 interrupts from `EDF_IRQ_BASE`, fewer than 4 bits of priority, or `EDF_SLOTS`
-out of 1 to 16, stops the elaboration.
+This implements idea 1 of `docs/beyond.md`, in `hazard3_core.v` under
+`REGFILE_WINDOWS`.
 
-`MWINDOWS` is off at reset, so that software written for one file of registers runs
-unchanged: Escapement's RISC-V port does not run with it on. Its context switch saves,
-from within a handler, the registers of the task it interrupted (`SAVE_CALLER` in
-`_OSContextSwapHandler`), which with windows on lie in the window below and are not
-the handler's to see; a task it starts then runs in the window of the one it preempted.
-On 2026-12-13, with the windows on from the reset, `LatencyPico2` of v0.2.0-rc1 counted
-latencies of millions of cycles: the idle task, its registers overwritten, no longer
-stamped.
+On `tb-edfw` the register file holds 16 windows of 32 registers. Once software sets `MWINDOWS`,
+every trap entry moves to the next window and every `mret` moves back. A handler finds
+registers of its own, and the interrupted code finds its own untouched on return.
+`sp`, `gp` and `tp` are shared by all windows: there is one stack, and `gp` and `tp`
+are global. Instructions
+already in the last pipeline stages keep the window they started in: their result is
+written there, and forwarded only to instructions of the same window. Traps must not
+nest more than 15 deep.
 
-With windows, the handler of `sw/edf` (`EDF_WINDOWS`) saves only `mepc`, `mstatus` and
-`meicontext`.
+`MWINDOWS` is off at reset, so software written for a single register file runs
+unchanged. Escapement's RISC-V port does not work with windows on: its context switch
+saves, from inside a handler, the registers of the interrupted task (`SAVE_CALLER` in
+`_OSContextSwapHandler`). With windows on, those registers are in the window below,
+out of the handler's reach. On 2026-12-13, with windows forced on from reset,
+`LatencyPico2` of v0.2.0-rc1 reported latencies of millions of cycles: the idle task's
+registers were overwritten and it stopped timestamping.
 
 ## The kernel
 
-`sw/edf/`: the part of Escapement's API the hard kernel's periodic tasks use
-(`Escapement.h`: `OSCreateTask`, `OSEndTask`, `OSStartMultitasking`, `_OSIdleHook`),
-with `OSCreateEventTask` and `OSReleaseTask` for event-driven tasks. `OSCreateTask` fills
-a slot; `OSStartMultitasking` sets the lines' priorities and enables, releases every
-periodic task 20 ticks on, and runs the idle loop.
+`sw/edf/` implements the part of Escapement's API that periodic tasks of the hard kernel
+use (`Escapement.h`: `OSCreateTask`, `OSEndTask`, `OSStartMultitasking`,
+`_OSIdleHook`), plus `OSCreateEventTask` and `OSReleaseTask` for event-driven tasks.
+`OSCreateTask` fills a slot. `OSStartMultitasking` sets the interrupt priorities,
+releases the periodic tasks 20 ticks later and runs the idle loop. A task created after
+the start arrives on the next tick. `OSEndTask` is a `return`, so it must be called
+from the task's own function.
 
-The handler (`edf_a.S`) is Escapement's external one, with the claim in place of
-`_OSIOHandler`: it saves the registers a call does not keep, `mepc`, `mstatus` and
-`meicontext`, reads `meinext` to set the level, claims a slot, and calls its task with
-interrupts enabled. When the task returns or calls `OSEndTask`, the handler writes
-`EDFDONE` and claims again: a task that now preempts the one below starts without a
-return and an entry.
+The handler (`edf_a.S`) is Escapement's external-interrupt handler with the claim in
+place of `_OSIOHandler`. It saves the caller-saved registers, `mepc`, `mstatus` and
+`meicontext`, reads `meinext` to set the level, claims a slot and calls its task with
+interrupts on. When the task returns, the handler writes `EDFDONE` and claims again, so
+a task that now preempts the one below starts without leaving and re-entering the
+handler. With windows (`EDF_WINDOWS`), the handler saves only `mepc`, `mstatus` and
+`meicontext`.
 
-What it leaves out of Escapement: the (m,k)-firm and power-aware kernels, the event
-descriptors and suspended tasks of `OSCreateSynchronousTask` (an event-driven task here
-is released whole, not resumed), live creation, the deadline-monotonic algorithm (a
-fixed key in place of the deadline would give it), the second core.
+Not implemented: the (m,k)-firm and power-aware kernels, suspended tasks
+(`OSCreateSynchronousTask`; an event-driven task here always runs from its start),
+creating and deleting tasks while running, deadline-monotonic scheduling, the second
+core, and the FIFO queues and buffers.
 
-## The release anticipated
+## Early release
 
-Idea 3 of `docs/beyond.md`. The core knows each periodic arrival in advance, so it need
-not wait for it to start the entry. With `EDFLEAD` set to k ticks, a periodic slot is
-released k ticks before its arrival, its deadline still counted from the arrival; the
-handler takes the interrupt, claims the slot, and waits for the arrival (`EDFSTART`, the
-arrival of the task on top, against `EDFTIME`) before it calls the task
-(`sw/edf`, `EDF_LEAD`). The task then starts on the tick of its arrival, the entry paid
-before it. The task it preempts loses those k ticks earlier, the same time in another
-place. The handler waits with interrupts on, so that a task of an earlier deadline
-arriving meanwhile preempts the wait.
+This implements idea 3 of `docs/beyond.md`. The core knows every periodic arrival in advance, so it can
+enter the handler before the arrival. With `EDFLEAD` set to k, a periodic task is
+released k ticks before it arrives; its deadline still counts from the arrival. The
+handler takes the interrupt, claims the slot, then waits until `EDFTIME` reaches
+`EDFSTART` before calling the task (`EDF_LEAD` in `sw/edf`). The task starts on its
+arrival tick, with the entry cost already paid. The preempted task still loses the same
+time, only a little earlier. The handler waits with interrupts on, so a task with an earlier
+deadline that arrives meanwhile still preempts it.
 
-`EDFPHASE`, the cycles since the last tick, lets a task time an instant within a tick:
-`sw/edf/LatencyTick.c` times its path from the very tick of its arrival, where
-`LatencyPico2` counts from the idle loop's last stamp, which an early release interrupts
-before the arrival.
+`EDFPHASE` gives the cycles since the last tick. `sw/edf/LatencyTick.c` uses it to time
+a task from the exact tick of its arrival. `LatencyPico2` measures from the idle loop's
+last timestamp instead; with an early release the idle loop is interrupted before the
+arrival, so that reference comes too early.
 
-## Verified
+## Verification
 
-`sw/edf/CheckEDF.c` runs six periodic tasks of constrained deadlines, of density 0.99,
-and an event-driven one that the shortest releases at each of its instances; each logs
-its start and its end. `tools/check_edf.py` replays the log against EDF, to the cycle:
-each start is of a released instance of the earliest deadline among those released by
-its claim, strictly earlier than the one it preempts; each end is of the task on top
-and within its deadline; an instance due to run starts within 120 cycles of the
-instant it became due, its arrival's edge or the end that left it first; every
-instance whose deadline passed has ended; no overrun.
-`CheckTies` (`CHECK_TIES`) adds two tasks whose deadlines fall equal while one of them
-runs, which must not preempt it.
-The idle loop sets the sixteen registers a call does not keep, and s0 and s4 to s11,
-and checks them without end, so that a handler or a task that leaves one changed in
-the code it preempted is caught (`RegisterFault`). It leaves out gp and tp, which no
-handler writes, and the registers of a preempted task, which it does not see.
+`sw/edf/CheckEDF.c` runs six periodic tasks with deadlines no longer than their
+periods. Their densities (execution time over deadline) sum to 0.99. A seventh,
+event-driven task is released by the task with the shortest period.
+Each task logs when it starts and ends. `tools/check_edf.py` replays the log against
+EDF, to the cycle, and checks that:
 
-`tools/edf_mutants.sh` puts faults into the unit and the windows one at a time, each of
-which the check must catch.
+- every start is the earliest-deadline instance released by then, and its deadline is
+  strictly earlier than that of the task it preempts (or equal, when ties preempt);
+- every end is the task on top, before its deadline;
+- an instance due to run starts within 120 cycles of becoming due: its arrival, or the
+  end of the task that held it back;
+- every instance whose deadline has passed has ended, and no overrun occurred.
 
-On 2026-12-13, CheckEDF passed over two hyperperiods, 776 starts and some 38,000 turns
-of the idle loop's check of its 25 registers, on `tb-edf`, on `tb-edfw` with windows, and
-with windows and the release a tick early; the longest start after its instance became
-due was 51 cycles, 56 with the early release. CheckTies passed over 260 starts. Each of
-the five mutants was caught, and the script fails unless all are:
+The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
+rule) from the image. `CheckTies` runs two tasks whose deadlines become equal while
+one of them runs: it must not be preempted, and with `EDF_TIES_PREEMPT`
+(`CheckTiesPreempt`) it must be.
 
-| Mutant | Fault | Caught by |
-|---|---|---|
-| `latest` | the selection takes the latest deadline | starts 121 to 192 cycles after due, at some 30 ticks |
-| `tie` | an equal deadline preempts | task 1 preempts task 0, deadlines equal |
-| `deadline` | the absolute deadline counted with the period | a preemption out of order |
-| `reclaim` | a claim leaves its slot ready | a start with no instance released |
-| `nopush` | a trap does not move the window | an end of a task not on top |
+The idle loop also loads 25 registers with known values (the 16 caller-saved ones, `s0`
+and `s4` to `s11`) and checks them forever. If a handler or a task returns with one of them
+changed, the loop records which one in `RegisterFault` and stops. The loop cannot see `gp` and
+`tp`, which no handler writes, nor the registers of preempted tasks.
 
-Two were missed first, and say what the check lacked. `latest` left the order of the
-events as EDF's: a later deadline claimed first is preempted at once by each earlier
-one, in a few cycles, until the earliest runs, and the bound of two ticks then in the
-check hid the 193 cycles lost; the bound is now in cycles. `tie` never met equal
-deadlines in CheckEDF's set, whence CheckTies. A sixth fault, the bypass serving a
-result across windows, is equivalent: its run gave the trace of the core as it is,
-cycle for cycle (`tools/edf_mutants.sh`, its header).
+`tools/edf_mutants.sh` injects one fault at a time into the unit and the windows, and
+fails unless the check catches every one.
 
-A review of the work then found the check blind where two instances arrive on one tick:
-it neither held a start against an instance of the same tick nor timed it, so that a
-later deadline started first and preempted within the tick passed. The check now
-places each tick's edge to the cycle and holds a start against every instance released
-by its claim; a synthetic trace of that fault fails it (in 45 cycles: out of order; in
-135: late). The same review found an overrun lost when `EDFOVR` was written in its
-cycle; an instance in time counted as an overrun, and the next dropped, when released
-early; the early release's wait blocking an earlier deadline; a debugger's read of
-`EDFNEXT` claiming a slot; windows that 16 levels of tasks could exhaust; and slot
-numbers beyond `EDF_SLOTS` aliasing. All are fixed, and the runs above are of the fixed
-core.
+Results on 2026-12-13, on the code as committed:
+
+| Image | Bench | Starts | Longest start after due | Register checks |
+|---|---|---:|---:|---:|
+| `CheckEDF` | `tb-edf` | 776 | 51 cycles | 38,861 |
+| `CheckEDFW`, windows | `tb-edfw` | 776 | 51 cycles | 38,969 |
+| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 776 | 54 cycles | 38,318 |
+| `CheckTies` | `tb-edf` | 260 | 50 cycles | 11,873 |
+| `CheckTiesPreempt` | `tb-edf` | 261 | 50 cycles | 11,769 |
+
+All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods.
+
+All six were caught (2026-12-13):
+
+| Mutant | Fault | Image | Caught by |
+|---|---|---|---|
+| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 190 cycles after it became due |
+| `tie` | an equal deadline preempts, ties strict | `CheckTies` | a preemption between equal deadlines |
+| `strict` | an equal deadline never preempts, ties preempting | `CheckTiesPreempt` | an instance due and not started 3 ticks later |
+| `deadline` | the absolute deadline counted from the period | `CheckEDF` | a preemption by a later deadline |
+| `reclaim` | a claim leaves its slot ready | `CheckEDF` | a start with no instance released |
+| `nopush` | a trap does not move the register window | `CheckEDFW` | an end of a task not on top |
+
+One fault is left out of the script because it changes nothing: forwarding a result
+to an instruction of another window. A bubble always separates the last instruction of
+one window from the first of the next, and the run with that check removed for rs1 gave
+a trace identical to the real core's, cycle for cycle (header of
+`tools/edf_mutants.sh`).
+
+What the checks missed at first, and how they were fixed:
+
+- `latest` (the selection picks the latest deadline) passed the first version of the
+  checker. The wrong task started first, but each earlier deadline preempted it within
+  a few cycles, so the order of events looked like EDF; only the lost time gave it
+  away. The checker allowed two ticks then. It now
+  allows 120 cycles.
+- `tie` passed because `CheckEDF` never produces equal deadlines. `CheckTies` was added
+  to cover that.
+- A review found that the checker ignored instances arriving on the same tick as a
+  start: a later deadline could start first and be preempted within the tick unseen.
+  The checker now places each tick's start to the cycle. A synthetic trace of that
+  fault now fails, whether the correction comes 45 cycles late (wrong order) or 135
+  (too late).
+- The same review, and a second one, found bugs in the unit and the kernel, all fixed
+  before the runs above:
+  - an overrun lost when software cleared `EDFOVR` in the same cycle;
+  - an early release counting an instance as an overrun when it was on time;
+  - the early-release wait blocking tasks with earlier deadlines;
+  - a debugger's read of `EDFNEXT` claiming a slot;
+  - task levels able to use up the register windows;
+  - slot numbers of `EDF_SLOTS` or more aliasing real slots;
+  - `OSCreateTask` doing nothing after the start;
+  - an overrun not counted when the deadline equals the period.
 
 ## Cost
 
-Synthesised by yosys 0.71 for the ECP5 (`synth_ecp5`, the FPGA of the ULX3S), the whole
-core as on the RP2350, the register file without its reset (`RESET_REGFILE = 0`), so
-that it may lie in RAM, 2026-12-13:
+Placed and routed on 2026-12-13 for an ECP5 LFE5U-85F, speed grade 6 (the grade of the
+LFE5U-45F on a Colorlight i9), with nextpnr-ecp5 0.11.1 from YosysHQ's OSS CAD Suite of
+2026-12-12 (`tools/fmax.sh`). The core is configured as on the RP2350, except that the
+register file has no reset, so it can sit in RAM. A wrapper, `sim/fmax/fmax_top.v`,
+feeds the core's ports from a shift register and folds its outputs into one pin, so
+nothing is optimised away and every path runs from register to register.
 
-| Core | LUT4 | Flip-flops | RAM |
-|---|---:|---:|---|
-| Hazard3 as on the RP2350 | 11,441 | 1,649 | 32 LUT RAMs |
-| with Xh3edf, 8 slots | 17,525 | 3,063 | 32 LUT RAMs |
-| with Xh3edf and 16 windows of registers | 17,287 | 3,088 | 2 DP16KD |
+| Core | Max frequency, seeds 1, 2, 3 (MHz) | Logic cells | Flip-flops | Block RAMs |
+|---|---|---:|---:|---:|
+| Hazard3 as on the RP2350 | 19.15, 19.13, 19.54 | 13,282 | 1,872 | 0 |
+| with Xh3edf, 8 slots | 17.59, 16.55, 17.06 | 21,982 | 3,552 | 0 |
+| with Xh3edf and 16 windows | 17.18, 18.17, 17.84 | 22,075 | 3,571 | 2 |
 
-The unit costs some 6,100 LUTs and 1,400 flip-flops, half the core again: its 8 slots
-of four 32-bit registers, their 8 comparators with the time, and the selection, a chain
-of 8 comparisons of 32 bits. The windows cost two of the ECP5's 208 block RAMs and no
-logic. The ULX3S 85F has 83,640 LUTs: the core with both takes a fifth. With the
-register file reset, as the RP2350 configures it, the 16 windows are 16,384 flip-flops
-and 53,381 LUTs, which is why `tb-edfw` drops the reset.
-
-Not measured: the frequency. nextpnr was not installed, and the selection's chain of
-comparisons, the longest new path, is the first to watch; a tree, or a selection over
-two cycles, would shorten it.
+- Xh3edf adds about 8,700 logic cells and 1,700 flip-flops: about two thirds more
+  cells and nearly twice the flip-flops. Most of it is 8 slots of five 32-bit registers
+  (the fifth holds a held instance's deadline), two comparisons with the time per slot,
+  and the selection's chain of 8 deadline comparisons.
+- It lowers the maximum frequency by 8 to 11 % on the mean of three seeds; the seeds
+  alone vary by up to 6 %. None of the longest paths goes through the unit: the longest
+  path starts at a register-file read in the plain core, goes through the multiplier
+  with Xh3edf, and through the interrupt logic of the CSR unit with the windows.
+  Probably the extra logic spreads the rest of the design out.
+- The 16 windows take two of the 208 block RAMs and almost no logic. With the register
+  file reset, as on the RP2350, they would be 16,384 flip-flops instead, which is why
+  `tb-edfw` builds without that reset.
+- About 19 MHz is slow even for the plain core: this configuration was written for the
+  RP2350's silicon, not for an FPGA. A configuration suited to an FPGA has not been
+  tried.
+- The largest variant uses 22,075 of the 43,848 logic cells of an LFE5U-45F, the FPGA
+  of a Colorlight i9: about half.
 
 ## Measured
 
-On the bench (`sim/rp2350`), 150 cycles a tick, 2026-12-13, means of 20 instances after
-the first ten, from the arrival to the task's first instruction:
+On the bench (`sim/rp2350`) on 2026-12-13, 150 cycles per tick, from the arrival to
+the task's first instruction. Each figure is the mean of 30 instances, the first 10
+discarded.
 
-| Kernel and core | Bench | Cycles | Spread |
+| Kernel and core | Bench | Cycles | Range |
 |---|---|---:|---:|
 | Escapement v0.2.0-rc1, hard kernel, EDF (`LatencyPico2`, e94b33b) | `tb` | 480.9 | 477-484 |
-| the same, the core's extensions and its data in SRAM4-7 (`docs/ideas.md`) | `tb` | 471.1 | 471-473 |
+| the same, built with the core's extensions (Zba, Zbb, ...) and data in SRAM4-7 (`docs/ideas.md`) | `tb` | 471.1 | 471-473 |
 | Cortex-M33 of the same chip, on the Pico 2 (Escapement, 2026-11-06) | | 371 | |
-| the Sloth floor: no kernel, the task the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
-| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **41.5** | 41-42 |
-| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **24.5** | 24-25 |
-| **Xh3edf, windows, the release a tick early** (`LatencyTickWL`) | `tb-edfw` | **7.5** | 7-8 |
+| no kernel: the task is the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
+| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **42.0** | 41-44 |
+| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **26.9** | 26-29 |
+| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.5** | 7-9 |
 
-`LatencyEDF` and `LatencyEDFW` are Escapement's own `LatencyPico2.c`, built against
-`sw/edf/Escapement.h` (`make -C sw/edf`): they count from the idle loop's last stamp.
-`LatencyTick.c` counts from the tick of the arrival by the unit's clock, and agrees with
-them where both hold: 41.5 without windows, 24.4 with. With the release a tick early it
-is 7.5, 7 or 8: the cycles from the end of the handler's wait to the task's reading of
-the clock, the entry paid before the arrival. The wait polled with interrupts off at
-first, 10 cycles at every instance; with them on, so that an earlier deadline arriving
-meanwhile preempts it, the call is shorter, and the poll's grain of a cycle shows.
+`LatencyEDF` and `LatencyEDFW` are Escapement's own `LatencyPico2.c`, unchanged, built
+against `sw/edf/Escapement.h`. They measure from the idle loop's last timestamp.
+`LatencyTick.c` measures from the tick of the arrival instead: 40.0 cycles without
+windows, 24.3 with. The early-release figure is a `LatencyTick` one too: the handler is
+already waiting at the arrival tick, so the 8.5 cycles cover leaving the wait loop and
+calling the task.
 
-Escapement's `LatencyPico2` of v0.2.0-rc1 counts 480.9 on `tb-edfw` too, the windows
-off: the core with both extensions still runs Escapement's port unchanged.
+These figures shift by up to about 2.5 cycles, either way, with where the code sits in
+memory: a 32-bit instruction that is not aligned on 4 bytes takes a cycle more to
+fetch. On the same core, `LatencyEDF` and `LatencyEDFW` built from the sources of
+f8cbd3c, whose `OSCreateTask` was shorter and so moved the code after it, measured 41.5
+and 24.5; the current sources built with every function aligned on 4 bytes measured
+40.8 and 24.8. The table gives the current sources as built by `make -C sw/edf`.
 
-None of this ran on silicon: the bench was calibrated on the RP2350's Hazard3 within 1.5
-cycles (`README.md`), and the unit and the windows are new logic in that model.
+Escapement's `LatencyPico2` of v0.2.0-rc1, built for its own port, still measures 480.9
+on `tb-edf` and `tb-edfw`: with `MWINDOWS` off, the extended core runs Escapement
+unchanged.
+
+None of this has run on silicon or on an FPGA. The bench was calibrated against the
+RP2350's Hazard3 to within 1.5 cycles (`README.md`), but the unit and the windows are
+new logic, checked only in simulation.
+
+## On a board
+
+`fpga/colorlight-i9/` puts the core of `tb-edfw` on a Colorlight i9 (LFE5U-45F) at
+12.5 MHz, with 64 KiB of SRAM that neither port waits for, and Hazard3's debug module
+on the FPGA's JTAG port. Its README says how to build it and run an image.
+
+Without wait states or contention, its figures are not the table's: the same sources,
+built for its memory, give 40.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
+8.0 for `LatencyTickWL`. The SoC, simulated whole, and `tb-edfw --no-contention` agree
+on these to the cycle, and `CheckEDFW` passes on it. Placed and routed, the SoC reaches
+18.3 MHz and uses 66 of the 108 block RAMs, 64 of them for its SRAM.
