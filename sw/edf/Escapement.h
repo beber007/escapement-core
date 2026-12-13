@@ -63,8 +63,26 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument);
 ** time base ticks every 150 cycles, a microsecond at 150 MHz. */
 void OSInitializeSystemClocks(void);
 
-/* OSGetOverruns: The slots whose task was still active at its next arrival, a bit each. */
+/* Overruns, as in Escapement's hard kernel (EscapementHard.h, "OVERRUNS"): a periodic
+** task still active at its next arrival overruns. The core skips that release, the task
+** next released one period later, and the instance under way keeps its deadline. The
+** kernel counts it and calls the hook, in the core's timer interrupt, above every task;
+** without a hook, or unless it returns OS_OVERRUN_CONTINUE, the system stops:
+** interrupts off, a loop for ever. Two overruns of a task before the hook runs, a few
+** cycles after the first, count as one. */
+#define OS_OVERRUN_STOP      0
+#define OS_OVERRUN_CONTINUE  1
+
+/* OSSetOverrunHook: The function the kernel calls at each overrun, NULL for none. It
+** receives the argument the task was created with, and must be short. */
+void OSSetOverrunHook(UINT8 (*hook)(void *argument));
+
+/* OSGetOverruns: The overruns of all tasks since the start. */
 UINT32 OSGetOverruns(void);
+
+/* OSGetTaskOverruns: The overruns of the periodic task that calls it, 0 when called by
+** an event-driven task, which cannot overrun, or outside a task. */
+UINT32 OSGetTaskOverruns(void);
 
 extern void (*_OSIdleHook)(void);
 

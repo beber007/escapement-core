@@ -33,15 +33,16 @@ earliest deadline, if it is earlier than the running task's.
   Software releases an event-driven slot by writing its number to `EDFREL`; its
   deadline then counts from that moment.
 - **Overruns.** If a periodic task is still active when its next instance arrives, the
-  unit sets the slot's bit in `EDFOVR` and holds the new instance (`EDFCFG` bit 3). The
-  held instance is released as soon as the previous one ends. A further arrival while
-  an instance is held is dropped; the slot's `EDFOVR` bit stays set.
+  task overruns, as in Escapement: the unit sets the slot's bit in `EDFOVR` and skips
+  that release, so the task is next released one period later. The instance under way
+  keeps its deadline. While a bit of `EDFOVR` is set, the unit raises the core's timer
+  interrupt (`mip.MTIP`), whose handler calls the kernel's overrun hook.
 - **Selection.** Among the ready slots, the one with the earliest deadline; the lowest
   slot number wins a tie. It is computed over all slots and registered, so it is one
   cycle old.
-- **Stack of running tasks.** Up to 16 levels deep, with the running task on top. With 16 register
-  windows the limit is 14, so that the code under the tasks keeps its window and an
-  exception inside a task still has one.
+- **Stack of running tasks.** Up to 16 levels deep, with the running task on top. With
+  16 register windows the limit is 13, so that the code under the tasks keeps its
+  window, and the overrun handler and an exception still have one each.
 - **Request.** With d tasks on the stack, the unit raises line d (external interrupt
   `EDF_IRQ_BASE + d`, 64 + d on the bench, at Xh3irq priority d). It raises it when the
   selected slot's deadline is earlier than the running task's, or equal if `EDFCTRL`
@@ -66,10 +67,10 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFPER` | 0xbc4 | its period, 0 for an event-driven task |
 | `EDFDL` | 0xbc5 | its relative deadline |
 | `EDFABS` | 0xbc6 | its absolute deadline (read only) |
-| `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active, bit 3 instance held |
-| `EDFOVR` | 0xbc8 | one overrun bit per slot; write 1 to clear |
+| `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active |
+| `EDFOVR` | 0xbc8 | one overrun bit per slot, raising `mip.MTIP`; write 1 to clear |
 | `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
-| `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth |
+| `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth, and the slot on top in bits 11:8 |
 | `EDFREL` | 0xbcb | write: release this event-driven slot, unless it is active |
 | `MWINDOWS` | 0xbcc | bit 0: traps switch register windows; off at reset |
 | `EDFLEAD` | 0xbcd | how many ticks early periodic tasks are released |
@@ -78,7 +79,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 
 The build stops with an error if Xh3edf is configured without Xh3irq, with fewer than
 16 interrupt lines from `EDF_IRQ_BASE`, with fewer than 4 priority bits, with
-`EDF_SLOTS` outside 1 to 16, or with 2 register windows (no level left for tasks).
+`EDF_SLOTS` outside 1 to 16, or with 2 or 3 register windows (no level left for tasks).
 
 ### Differences from Escapement's kernel
 
@@ -89,10 +90,10 @@ The build stops with an error if Xh3edf is configured without Xh3irq, with fewer
   rules are valid EDF: a feasible task set meets every deadline under either. With the
   strict rule, a tie costs no switch and no stack level. `EDFCTRL` bit 1 restores Escapement's rule (`EDF_TIES_PREEMPT` in `sw/edf`).
   Escapement issue #198 proposes `<` for its kernels after 0.2.
-- **Overruns.** Escapement drops the instance that finds the previous one unfinished:
-  the task is next released one period later (`EscapementHard.h`, "OVERRUNS"). It also
-  stops the system unless the application's overrun hook says to go on. The unit holds
-  that instance instead, runs it once the previous one ends, and never stops.
+- **Overruns.** Handled as Escapement handles them (`EscapementHard.h`, "OVERRUNS"),
+  with one difference: the hook runs a few cycles after the arrival rather than in the
+  same pass of the timer interrupt, so two overruns of one task within those cycles
+  count as one.
 - **Period.** It must be below 2^31 ticks, about 36 minutes at one tick per
   microsecond. Escapement allows up to 2^46.
 - **Number of tasks.** A fixed number of slots. Escapement allocates tasks as long as
@@ -124,7 +125,9 @@ registers were overwritten and it stopped timestamping.
 
 `sw/edf/` implements the part of Escapement's API that periodic tasks of the hard kernel
 use (`Escapement.h`: `OSCreateTask`, `OSEndTask`, `OSStartMultitasking`,
-`_OSIdleHook`), plus `OSCreateEventTask` and `OSReleaseTask` for event-driven tasks.
+`_OSIdleHook`, and the overruns: `OSSetOverrunHook`, `OSGetOverruns`,
+`OSGetTaskOverruns`), plus `OSCreateEventTask` and `OSReleaseTask` for event-driven
+tasks.
 `OSCreateTask` fills a slot. `OSStartMultitasking` sets the interrupt priorities,
 releases the periodic tasks 20 ticks later and runs the idle loop. A task created after
 the start arrives on the next tick. `OSEndTask` is a `return`, so it must be called
@@ -137,6 +140,12 @@ interrupts on. When the task returns, the handler writes `EDFDONE` and claims ag
 a task that now preempts the one below starts without leaving and re-entering the
 handler. With windows (`EDF_WINDOWS`), the handler saves only `mepc`, `mstatus` and
 `meicontext`.
+
+The timer interrupt's handler deals with overruns. For each bit of `EDFOVR` it clears
+the bit, counts the overrun, and calls the hook with the task's argument. Without a
+hook, or unless the hook returns `OS_OVERRUN_CONTINUE`, it stops the system, as
+Escapement does: interrupts stay off and it loops for ever. The tasks run with
+interrupts on, so the handler preempts any of them.
 
 Not implemented: the (m,k)-firm and power-aware kernels, suspended tasks
 (`OSCreateSynchronousTask`; an event-driven task here always runs from its start),
@@ -179,6 +188,13 @@ rule) from the image. `CheckTies` runs two tasks whose deadlines become equal wh
 one of them runs: it must not be preempted, and with `EDF_TIES_PREEMPT`
 (`CheckTiesPreempt`) it must be.
 
+`sw/edf/CheckOverrun.c` makes a task overrun on purpose: its second instance runs for
+two and a half periods. `tools/check_overrun.py` checks that each of the two arrivals
+it spans counts an overrun and calls the hook with the task's argument, that the next
+instance arrives one period after the last skipped release, and that the long
+instance keeps its arrival, so its deadline. `CheckOverrunStop`, whose hook returns
+`OS_OVERRUN_STOP`, must stop at the first overrun.
+
 The idle loop also loads 25 registers with known values (the 16 caller-saved ones, `s0`
 and `s4` to `s11`) and checks them forever. If a handler or a task returns with one of them
 changed, the loop records which one in `RegisterFault` and stops. The loop cannot see `gp` and
@@ -191,24 +207,33 @@ Results on 2026-12-13, on the code as committed:
 
 | Image | Bench | Starts | Longest start after due | Register checks |
 |---|---|---:|---:|---:|
-| `CheckEDF` | `tb-edf` | 776 | 51 cycles | 38,861 |
-| `CheckEDFW`, windows | `tb-edfw` | 776 | 51 cycles | 38,969 |
-| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 776 | 54 cycles | 38,318 |
-| `CheckTies` | `tb-edf` | 260 | 50 cycles | 11,873 |
-| `CheckTiesPreempt` | `tb-edf` | 261 | 50 cycles | 11,769 |
+| `CheckEDF` | `tb-edf` | 776 | 51 cycles | 38,681 |
+| `CheckEDFW`, windows | `tb-edfw` | 776 | 50 cycles | 38,793 |
+| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 776 | 56 cycles | 38,489 |
+| `CheckTies` | `tb-edf` | 260 | 50 cycles | 11,872 |
+| `CheckTiesPreempt` | `tb-edf` | 261 | 50 cycles | 11,774 |
 
 All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods.
+`CheckOverrun` passed on `tb-edf` and, with windows (`CheckOverrunW`), on `tb-edfw`;
+`CheckOverrunStop` stopped at the first overrun, as it must.
 
-All six were caught (2026-12-13):
+All nine were caught (2026-12-13):
 
 | Mutant | Fault | Image | Caught by |
 |---|---|---|---|
-| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 190 cycles after it became due |
+| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 122 cycles after it became due |
 | `tie` | an equal deadline preempts, ties strict | `CheckTies` | a preemption between equal deadlines |
 | `strict` | an equal deadline never preempts, ties preempting | `CheckTiesPreempt` | an instance due and not started 3 ticks later |
 | `deadline` | the absolute deadline counted from the period | `CheckEDF` | a preemption by a later deadline |
 | `reclaim` | a claim leaves its slot ready | `CheckEDF` | a start with no instance released |
 | `nopush` | a trap does not move the register window | `CheckEDFW` | an end of a task not on top |
+| `nocount` | an overrun sets no bit of `EDFOVR` | `CheckOverrun` | no call of the hook |
+| `noskip` | an overrun does not move the next arrival on | `CheckOverrun` | the hook called 1,510 times, not 2 |
+| `nomtip` | `EDFOVR` does not raise the timer interrupt | `CheckOverrun` | no call of the hook |
+
+`latest` is caught with little margin: its worst start came 122 cycles after due, for
+a limit of 120, against 190 before the overrun handler moved the code. The checks
+themselves never come above 56 cycles.
 
 One fault is left out of the script because it changes nothing: forwarding a result
 to an instruction of another window. A bubble always separates the last instruction of
@@ -252,26 +277,30 @@ nothing is optimised away and every path runs from register to register.
 
 | Core | Max frequency, seeds 1, 2, 3 (MHz) | Logic cells | Flip-flops | Block RAMs |
 |---|---|---:|---:|---:|
-| Hazard3 as on the RP2350 | 19.15, 19.13, 19.54 | 13,282 | 1,872 | 0 |
-| with Xh3edf, 8 slots | 17.59, 16.55, 17.06 | 21,982 | 3,552 | 0 |
-| with Xh3edf and 16 windows | 17.18, 18.17, 17.84 | 22,075 | 3,571 | 2 |
+| Hazard3 as on the RP2350 | 20.12, 19.91, 20.67 | 12,818 | 1,872 | 0 |
+| with Xh3edf, 8 slots | 17.96, 17.56, 18.06 | 21,761 | 3,288 | 0 |
+| with Xh3edf and 16 windows | 18.60, 17.90, 17.58 | 22,596 | 3,304 | 2 |
 
-- Xh3edf adds about 8,700 logic cells and 1,700 flip-flops: about two thirds more
-  cells and nearly twice the flip-flops. Most of it is 8 slots of five 32-bit registers
-  (the fifth holds a held instance's deadline), two comparisons with the time per slot,
-  and the selection's chain of 8 deadline comparisons.
-- It lowers the maximum frequency by 8 to 11 % on the mean of three seeds; the seeds
-  alone vary by up to 6 %. None of the longest paths goes through the unit: the longest
-  path starts at a register-file read in the plain core, goes through the multiplier
-  with Xh3edf, and through the interrupt logic of the CSR unit with the windows.
-  Probably the extra logic spreads the rest of the design out.
-- The 16 windows take two of the 208 block RAMs and almost no logic. With the register
+- Xh3edf adds about 8,900 logic cells and 1,400 flip-flops: about two thirds more
+  cells and three quarters more flip-flops. Most of it is 8 slots of four 32-bit
+  registers, two comparisons with the time per slot, and the selection's chain of 8
+  deadline comparisons.
+- It lowers the maximum frequency by 11 to 12 % on the mean of three seeds; the seeds
+  alone vary by up to 4 %. In an earlier run none of the longest paths went through the
+  unit: they ran through the register file, the multiplier and the CSR unit's interrupt
+  logic. Probably the extra logic spreads the rest of the design out.
+- The synthesis itself moves these figures. Adding a wire tied to 0 to the CSR unit,
+  for the overrun line, took the plain core from 13,282 cells and 19.3 MHz on average
+  to 12,818 and 20.2, with the same logic: yosys and abc depend on the order of the
+  netlist. A difference of a few percent between two variants is within that noise.
+- The 16 windows take two of the 208 block RAMs and little logic: 835 cells in this
+  run, 93 in the one before, within the noise above. With the register
   file reset, as on the RP2350, they would be 16,384 flip-flops instead, which is why
   `tb-edfw` builds without that reset.
 - About 19 MHz is slow even for the plain core: this configuration was written for the
   RP2350's silicon, not for an FPGA. A configuration suited to an FPGA has not been
   tried.
-- The largest variant uses 22,075 of the LFE5U-85F's 83,640 logic cells, about a
+- The largest variant uses 22,596 of the LFE5U-85F's 83,640 logic cells, about a
   quarter. The board's SoC around it fits an LFE5U-25F only with 48 KiB of SRAM and 90 %
   of its logic, which would leave no room to extend the core.
 
@@ -287,23 +316,23 @@ discarded.
 | the same, built with the core's extensions (Zba, Zbb, ...) and data in SRAM4-7 (`docs/ideas.md`) | `tb` | 471.1 | 471-473 |
 | Cortex-M33 of the same chip, on the Pico 2 (Escapement, 2026-11-06) | | 371 | |
 | no kernel: the task is the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
-| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **42.0** | 41-44 |
-| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **26.9** | 26-29 |
-| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.5** | 7-9 |
+| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **41.0** | 40-43 |
+| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **25.8** | 25-28 |
+| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.0** | 7-9 |
 
 `LatencyEDF` and `LatencyEDFW` are Escapement's own `LatencyPico2.c`, unchanged, built
 against `sw/edf/Escapement.h`. They measure from the idle loop's last timestamp.
-`LatencyTick.c` measures from the tick of the arrival instead: 40.0 cycles without
-windows, 24.3 with. The early-release figure is a `LatencyTick` one too: the handler is
-already waiting at the arrival tick, so the 8.5 cycles cover leaving the wait loop and
+`LatencyTick.c` measures from the tick of the arrival instead: 40.5 cycles without
+windows, 24.6 with. The early-release figure is a `LatencyTick` one too: the handler is
+already waiting at the arrival tick, so the 8.0 cycles cover leaving the wait loop and
 calling the task.
 
 These figures shift by up to about 2.5 cycles, either way, with where the code sits in
 memory: a 32-bit instruction that is not aligned on 4 bytes takes a cycle more to
-fetch. On the same core, `LatencyEDF` and `LatencyEDFW` built from the sources of
-f8cbd3c, whose `OSCreateTask` was shorter and so moved the code after it, measured 41.5
-and 24.5; the current sources built with every function aligned on 4 bytes measured
-40.8 and 24.8. The table gives the current sources as built by `make -C sw/edf`.
+fetch. Changes elsewhere in the kernel move the code, and so the figures: before the
+overrun handler was added, the same images measured 42.0 and 26.9, and the sources of
+f8cbd3c, 41.5 and 24.5, with the handler's path unchanged. The table gives the current
+sources as built by `make -C sw/edf`.
 
 Escapement's `LatencyPico2` of v0.2.0-rc1, built for its own port, still measures 480.9
 on `tb-edf` and `tb-edfw`: with `MWINDOWS` off, the extended core runs Escapement
@@ -320,8 +349,10 @@ of SRAM that neither port waits for, and Hazard3's debug module on the FPGA's JT
 port. Its README says how to build it and run an image.
 
 Without wait states or contention, its figures are not the table's: the same sources,
-built for its memory, give 40.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
+built for its memory, give 43.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
 8.0 for `LatencyTickWL`. The SoC, simulated whole, and `tb-edfw --no-contention` agree
-on these to the cycle, and `CheckEDFW` passes on it. Placed and routed, the SoC reaches
+on these to the cycle. The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the
+overrun handler moved the code, which shows how much placement matters without wait
+states. `CheckEDFW` passes on the SoC too. Placed and routed, the SoC reaches
 18.2 MHz and uses a quarter of the logic cells and 66 of the 208 block RAMs, 64 of them
 for its SRAM.

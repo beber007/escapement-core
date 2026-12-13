@@ -214,7 +214,7 @@ static void Task(void *argument)
   if (slot == 4) {
      Log(PEND, EVENT_SLOT);
   }
-  Overruns |= OSGetOverruns();
+  Overruns = OSGetOverruns();
   Log(END, slot);
   OSEndTask();
 }

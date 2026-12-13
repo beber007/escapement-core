@@ -348,18 +348,19 @@ wire            external_irq_pending;
 // Xh3edf: the scheduler's requests join the external interrupts (hazard3_edf.v).
 wire [XLEN-1:0]     edf_rdata;
 wire [NUM_IRQS-1:0] irq_all;
+wire                edf_overrun;   // Xh3edf: an overrun, raising mip.MTIP
 
 generate
 if (|EXTENSION_XH3EDF) begin: have_edf
 	wire [15:0] edf_req;
-	// With windows of registers, each level of tasks takes a window, and the window
-	// of the code they preempt and one for an exception in a task are kept.
-	localparam EDF_LEVELS = REGFILE_WINDOWS > 1 && REGFILE_WINDOWS - 2 < 16 ?
-		REGFILE_WINDOWS - 2 : 16;
+	// With windows of registers, each level of tasks takes a window, and three are
+	// kept: for the code they preempt, the overrun handler, and an exception.
+	localparam EDF_LEVELS = REGFILE_WINDOWS > 1 && REGFILE_WINDOWS - 3 < 16 ?
+		REGFILE_WINDOWS - 3 : 16;
 	if (!EXTENSION_XH3IRQ || NUM_IRQS < EDF_IRQ_BASE + 16 || IRQ_PRIORITY_BITS < 4 ||
 			EDF_SLOTS < 1 || EDF_SLOTS > 16 || EDF_LEVELS < 1) begin: bad_config
 		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE, 16 levels of priority, and,
-		// with windows, 3 of them at least (docs/edf.md): a module that does not exist
+		// with windows, 4 of them at least (docs/edf.md): a module that does not exist
 		// stops the elaboration.
 		hazard3_edf_needs_xh3irq_16_irqs_and_4_priority_bits error ();
 	end
@@ -376,11 +377,13 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.ren_m_mode (ren_m_mode && !debug_mode),
 		.wdata      (wdata_update),
 		.rdata      (edf_rdata),
-		.irq_req    (edf_req)
+		.irq_req    (edf_req),
+		.irq_overrun (edf_overrun)
 	);
 	assign irq_all = irq | ({{NUM_IRQS{1'b0}}, edf_req} << EDF_IRQ_BASE);
 end else begin: no_edf
 	assign edf_rdata = {XLEN{1'b0}};
+	assign edf_overrun = 1'b0;
 	assign irq_all = irq;
 end
 endgenerate
@@ -1402,7 +1405,7 @@ always @ (posedge clk_always_on or negedge rst_n) begin
 		irq_timer_r <= 1'b0;
 	end else begin
 		irq_software_r <= irq_software;
-		irq_timer_r <= irq_timer;
+		irq_timer_r <= irq_timer || edf_overrun;
 	end
 end
 

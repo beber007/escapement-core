@@ -8,7 +8,6 @@
 #define EDF_H
 
 #define EDF_SLOTS       8
-#define EDF_LEVELS      16
 #define EDF_IRQ_BASE    64
 #define EDF_TICK_CYCLES 150
 #define EDF_START_LEAD  20     /* ticks from the start to the first arrivals */

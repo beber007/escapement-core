@@ -2,7 +2,8 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 #
 # Faults put into Xh3edf and the windows of registers one at a time, each of which
-# tools/check_edf.py must catch on CheckEDF (docs/edf.md, "Verification"):
+# tools/check_edf.py must catch on CheckEDF, or tools/check_overrun.py on CheckOverrun
+# (docs/edf.md, "Verification"):
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -33,12 +34,15 @@ strict#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl != best_dl)/
 deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
 reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
 nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
+nocount#hazard3_edf.v#s/overrun\[s\] <= 1.b1;/overrun[s] <= overrun[s];/#edf#CheckOverrun
+noskip#hazard3_edf.v#s/arrival\[s\] \+ period\[s\];   \/\/ the release skipped/arrival[s];/#edf#CheckOverrun
+nomtip#hazard3_csr.v#s/irq_timer \|\| edf_overrun;/irq_timer;/#edf#CheckOverrun
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
 mkdir -p "$WORK"
 make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf \
-	build/CheckTiesPreempt.elf >/dev/null 2>&1 || {
+	build/CheckTiesPreempt.elf build/CheckOverrun.elf >/dev/null 2>&1 || {
 	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
 echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	[ -z "$name" ] && continue
@@ -57,13 +61,23 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	c++ -O3 -std=c++17 -w -I "$CXXRTL" -I "$dir" "$SIM/tb.cpp" -o "$dir/tb" || {
 		echo "$name: does not build:" >&2; tail -5 "$dir/yosys.log" >&2
 		echo "$name" >> "$WORK/missed"; continue; }
-	"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \
-		--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
-		--symbol RegisterFault --symbol CheckConfig > "$dir/run.txt" 2>&1
-	if python3 -I "$ROOT/tools/check_edf.py" < "$dir/run.txt" > "$dir/check.txt" 2>&1; then
+	case "$image" in
+	CheckOverrun*)
+		check=check_overrun.py
+		"$dir/tb" "$elf" --cycles 200000 --dump Starts 8 --dump Arrivals 8 \
+			--symbol Instances --symbol Ends --symbol HookCalls --symbol HookArgument \
+			--symbol HookTime --symbol Overruns --symbol TaskOverruns --symbol KeptArrival \
+			--symbol Progress --symbol OtherRuns --symbol CheckStop > "$dir/run.txt" 2>&1 ;;
+	*)
+		check=check_edf.py
+		"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \
+			--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
+			--symbol RegisterFault --symbol CheckConfig > "$dir/run.txt" 2>&1 ;;
+	esac
+	if python3 -I "$ROOT/tools/$check" < "$dir/run.txt" > "$dir/check.txt" 2>&1; then
 		echo "$name: MISSED"; echo "$name" >> "$WORK/missed"
 	else
-		echo "$name: caught, $(grep -m1 -E 'error|no event|check_edf' "$dir/check.txt")"
+		echo "$name: caught, $(grep -m1 -E 'error|no event|check_' "$dir/check.txt")"
 	fi
 done
 status=0; [ -s "$WORK/missed" ] && status=1

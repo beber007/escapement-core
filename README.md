@@ -34,15 +34,15 @@ release, a task starts within 9 cycles of its arrival. From the arrival to the t
 |---|---:|
 | Escapement v0.2.0-rc1, hard kernel, EDF, the core as on the RP2350 | 480.9 |
 | Cortex-M33 of the same chip, measured on the Pico 2 | 371 |
-| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 42.0 |
-| Xh3edf and register windows | 26.9 |
-| the same, released one tick early | 8.5 |
+| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 41.0 |
+| Xh3edf and register windows | 25.8 |
+| the same, released one tick early | 8.0 |
 
 The first two Xh3edf rows count from the idle loop's last timestamp, as Escapement's
 `LatencyPico2` does; the last counts from the arrival tick, on which basis the two
-above are 40.0 and 24.3. All three shift by up to about 2.5 cycles depending on where
+above are 40.5 and 24.6. All three shift by up to about 2.5 cycles depending on where
 the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf lowers
-the core's maximum frequency by 8 to 11 % on the mean of three placements
+the core's maximum frequency by 11 to 12 % on the mean of three placements
 (`docs/edf.md`, "Cost").
 
 Nothing has run on hardware yet. `fpga/` is a SoC for a ULX3S 85F board, ready for

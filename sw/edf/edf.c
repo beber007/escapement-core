@@ -12,6 +12,9 @@ EDF_TASK _EDFTasks[EDF_SLOTS];
 static UINT32 Slots;
 static UINT32 Periodic;   /* a bit a slot */
 static BOOL Started;
+static UINT8 (*volatile OverrunHook)(void *argument);
+static volatile UINT32 TotalOverruns;
+static volatile UINT32 TaskOverruns[EDF_SLOTS];
 
 extern void _EDFVectors(void);
 
@@ -70,9 +73,43 @@ void OSInitializeSystemClocks(void)
 {
 }
 
+void OSSetOverrunHook(UINT8 (*hook)(void *argument))
+{
+  OverrunHook = hook;
+}
+
 UINT32 OSGetOverruns(void)
 {
-  return EDF_READ(EDFOVR);
+  return TotalOverruns;
+}
+
+UINT32 OSGetTaskOverruns(void)
+{
+  UINT32 done = EDF_READ(EDFDONE);   /* the depth in 4:0, the slot on top in 11:8 */
+  UINT32 slot = done >> 8 & 15;
+  if ((done & 31) == 0 || !(Periodic & 1u << slot))
+     return 0;
+  return TaskOverruns[slot];
+}
+
+/* _EDFOverrun: The handler of the core's timer interrupt, which EDFOVR raises (edf_a.S),
+** interrupts off. Each bit is cleared before its hook is called: an overrun meanwhile
+** raises the interrupt again. */
+void _EDFOverrun(void)
+{
+  UINT32 bits = EDF_READ(EDFOVR);
+  UINT32 slot;
+  EDF_WRITE(EDFOVR, bits);
+  for (slot = 0; bits != 0; slot++, bits >>= 1) {
+     UINT8 (*hook)(void *) = OverrunHook;
+     if (!(bits & 1))
+        continue;
+     TotalOverruns += 1;
+     TaskOverruns[slot] += 1;
+     if (hook == NULL || hook(_EDFTasks[slot].Argument) != OS_OVERRUN_CONTINUE)
+        while (TRUE)
+           ;
+  }
 }
 
 BOOL OSStartMultitasking(void (*f)(void *), void *argument)
@@ -82,7 +119,7 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
   __asm volatile ("csrw mtvec, %0" :: "r"((UINT32)_EDFVectors | 1u));
   /* Line d of the scheduler, interrupt EDF_IRQ_BASE + d, at priority d: four a window of
   ** meipra, sixteen a window of meiea. */
-  for (i = 0; i < EDF_LEVELS; i += 4) {
+  for (i = 0; i < 16; i += 4) {
      UINT32 prio = i | (i + 1) << 4 | (i + 2) << 8 | (i + 3) << 12;
      __asm volatile ("csrw 0xbe3, %0" :: "r"(prio << 16 | (EDF_IRQ_BASE + i) / 4));
   }
@@ -107,7 +144,8 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
   #ifdef EDF_WINDOWS
      EDF_WRITE(MWINDOWS, 1);   /* the handler saves no register (edf_a.S) */
   #endif
-  __asm volatile ("csrs mie, %0" :: "r"(1u << 11));
+  /* The scheduler's lines (MEIE), and its overruns on the timer interrupt (MTIE). */
+  __asm volatile ("csrs mie, %0" :: "r"(1u << 11 | 1u << 7));
   __asm volatile ("csrsi mstatus, 8");
   if (f != NULL)
      f(argument);

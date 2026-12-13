@@ -15,7 +15,8 @@ DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
-     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf
+     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf \
+     $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf
 
 $(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
 	mkdir -p $(BUILD)
@@ -61,6 +62,20 @@ $(BUILD)/CheckTies.elf: CheckEDF.c $(DEPS)
 $(BUILD)/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
+
+# Overruns, as Escapement handles them (CheckOverrun.c): the hook going on, without and
+# with windows, and stopping the system.
+$(BUILD)/CheckOverrun.elf: CheckOverrun.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckOverrunW.elf: CheckOverrun.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckOverrunStop.elf: CheckOverrun.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_STOP -T edf.ld $(KERNEL) $< -o $@
 
 # The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
 # stack starts at its top.
