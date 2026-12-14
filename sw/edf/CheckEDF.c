@@ -50,8 +50,8 @@ const INT32 Releases[8] = {-1, -1, -1, -1, 6, -1, -1, -1};
 #define RELEASE_TWICE 4
 #else
 /* CheckTies: task 1's second instance arrives with task 0's deadline while task 0 runs,
-** and does not preempt it, the deadlines equal; with EDF_TIES_PREEMPT it does, as in
-** Escapement 0.2 (docs/edf.md, "Differences from Escapement's kernel"). And so on at each of task 0's instances. */
+** and preempts it, the deadlines equal, as in Escapement; with EDF_TIES_STRICT it does
+** not (docs/edf.md, "Differences from Escapement's kernel"). And so on at each of task 0's instances. */
 const UINT32 CheckTasks[8][3] = {
   {1000, 1000, 700}, {500, 500, 100}, {0, 0, 0}, {0, 0, 0},
   {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
@@ -59,15 +59,15 @@ const UINT32 CheckTasks[8][3] = {
 const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 #endif
 
-/* What the checker must know of the kernel: EDF_LEAD, bit 8 for EDF_TIES_PREEMPT, and
+/* What the checker must know of the kernel: EDF_LEAD, bit 8 unless EDF_TIES_STRICT, and
 ** from bit 16 the cycles of a tick. */
 #ifndef EDF_LEAD
 #define EDF_LEAD 0
 #endif
-#ifdef EDF_TIES_PREEMPT
-volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
-#else
+#ifdef EDF_TIES_STRICT
 volatile UINT32 CheckConfig = EDF_LEAD | (UINT32)EDF_TICK_CYCLES << 16;
+#else
+volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
 #endif
 
 volatile UINT32 TraceCount;

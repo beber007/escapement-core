@@ -13,7 +13,7 @@ by tick against EDF and checks:
 - each start is of an instance released and not yet started, whose deadline is the
   earliest of all such instances released by its claim, CLAIM cycles before its log at
   the latest, and strictly earlier than that of the task it preempts (or equal to it
-  with EDF_TIES_PREEMPT);
+  unless EDF_TIES_STRICT);
 - each start is of an instance whose deadline, as the unit gave it, is the one EDF and
   the total bandwidth server give it: an event-driven release counts its deadline
   from the later of its time and the server's last deadline, waits for the slot's
@@ -22,7 +22,7 @@ by tick against EDF and checks:
   active exactly when the model has an instance of it not ended;
 - each end is of the task on top, and within its deadline;
 - an instance that should run, its deadline the earliest of those released, and
-  strictly earlier than the running task's (or equal with EDF_TIES_PREEMPT), or
+  strictly earlier than the running task's (or equal unless EDF_TIES_STRICT), or
   none running, starts within LATENCY_CYCLES of the instant it became due (its
   arrival's tick, or the end that left it first), and within LATENCY ticks at worst; an
   instance that stops being due, an earlier one released, is timed afresh when it is
@@ -32,8 +32,8 @@ by tick against EDF and checks:
 
 The edge of each tick is placed at the latest the logged cycles allow, so that a release
 is placed no earlier than it was, and a delay no longer. CheckConfig gives EDF_LEAD,
-the ticks by which a periodic instance is released before its arrival, and bit 8 for
-EDF_TIES_PREEMPT: an instance released early is selected from its release, but starts
+the ticks by which a periodic instance is released before its arrival, and bit 8 when
+ties preempt: an instance released early is selected from its release, but starts
 at its arrival, from which its delay counts.
 """
 
@@ -286,7 +286,7 @@ def main():
         sys.exit(1)
     print("ok: every start, preemption, end and deadline as EDF orders them"
           + (f", released {lead} ticks early" if lead else "")
-          + (", ties preempt, as in Escapement 0.2" if ties else ", ties strict"))
+          + (", ties preempt, as in Escapement" if ties else ", ties strict"))
 
 
 if __name__ == "__main__":

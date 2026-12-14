@@ -132,10 +132,10 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
         EDF_WRITE(EDFARR, start);
         EDF_WRITE(EDFCFG, 1);
      }
-  #ifdef EDF_TIES_PREEMPT
-     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 3);   /* as Escapement 0.2 */
-  #else
+  #ifdef EDF_TIES_STRICT
      EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 1);
+  #else
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 3);   /* ties preempt, as Escapement */
   #endif
   Started = TRUE;
   #ifdef EDF_LEAD

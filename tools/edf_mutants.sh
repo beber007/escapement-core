@@ -29,8 +29,8 @@ CYCLES=${CYCLES:-13000000}
 # name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
 MUTANTS='
 latest#hazard3_edf.v#s/before\(absdl\[i\], best_dl_c\)/before(best_dl_c, absdl[i])/#edf#CheckEDF
-tie#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl == absdl[top])/#edf#CheckTies
-strict#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl != best_dl)/#edf#CheckTiesPreempt
+tie#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl == absdl[top])/#edf#CheckTiesStrict
+strict#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl != best_dl)/#edf#CheckTies
 deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
 reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
 nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
@@ -46,7 +46,7 @@ evstart#hazard3_edf.v#s/periodic\[top\] \? absdl\[top\] - reldl\[top\] : arrival
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
 mkdir -p "$WORK"
 make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf \
-	build/CheckTiesPreempt.elf build/CheckOverrun.elf build/CheckTBS.elf build/CheckTBSWL.elf >/dev/null 2>&1 || {
+	build/CheckTiesStrict.elf build/CheckOverrun.elf build/CheckTBS.elf build/CheckTBSWL.elf >/dev/null 2>&1 || {
 	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
 echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	[ -z "$name" ] && continue

@@ -94,13 +94,16 @@ The build stops with an error if Xh3edf is configured without Xh3irq, with fewer
 
 ### Differences from Escapement's kernel
 
-- **Equal deadlines.** Escapement 0.2 inserts a task in its ready queue ahead of tasks
+- **Equal deadlines.** Escapement inserts a task in its ready queue ahead of tasks
   with the same deadline (`<=` in `ReadyQueueInsertTestKey`, in all three kernels), so
   a task arriving with the running task's deadline preempts it. Under DM it compares
-  with `<`. By default the unit preempts only for a strictly earlier deadline. Both
-  rules are valid EDF: a feasible task set meets every deadline under either. With the
-  strict rule, a tie costs no switch and no stack level. `EDFCTRL` bit 1 restores Escapement's rule (`EDF_TIES_PREEMPT` in `sw/edf`).
-  Escapement issue #198 proposes `<` for its kernels after 0.2.
+  with `<`. The kernel of `sw/edf` does the same: it sets `EDFCTRL` bit 1, and an
+  equal deadline preempts. Both rules are valid EDF: a feasible task set meets every
+  deadline under either. The strict rule saves a switch and a stack level on a tie, and
+  `EDF_TIES_STRICT` gives it. Escapement tried it (issue #198, pull request #199) and
+  kept `<=`: an event-driven task's deadline, from the server, often equals a periodic
+  task's, and under the strict rule it waited for that task to end. Its endurance test
+  with a firm task saw wakes up to 1.1 ms late, against 100 us with `<=`.
 - **Overruns.** Handled as Escapement handles them (`EscapementHard.h`, "OVERRUNS"),
   with one difference: the hook runs a few cycles after the arrival rather than in the
   same pass of the timer interrupt, so two overruns of one task within those cycles
@@ -205,8 +208,8 @@ EDF, to the cycle, and checks that:
 
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule) from the image. `CheckTies` runs two tasks whose deadlines become equal while
-one of them runs: it must not be preempted, and with `EDF_TIES_PREEMPT`
-(`CheckTiesPreempt`) it must be. In `CheckEDF` a task releases an event-driven task
+one of them runs: it must be preempted, and with `EDF_TIES_STRICT`
+(`CheckTiesStrict`) it must not be. In `CheckEDF` a task releases an event-driven task
 twice as it ends: the second release finds it active and is kept, and is all that
 releases its next instance. `CheckTBS` runs two event-driven tasks released
 more often than their workloads allow, so that the server's last deadline runs ahead
@@ -228,16 +231,16 @@ changed, the loop records which one in `RegisterFault` and stops. The loop canno
 `tools/edf_mutants.sh` injects one fault at a time into the unit and the windows, and
 fails unless the check catches every one.
 
-Results on 2026-12-14, on the code as committed:
+Results on 2026-12-14, on the code as committed, ties preempting but in `CheckTiesStrict`:
 
 | Image | Bench | Starts | Longest start after due | Register checks |
 |---|---|---:|---:|---:|
-| `CheckEDF` | `tb-edf` | 993 | 53 cycles | 31,739 |
-| `CheckEDFW`, windows | `tb-edfw` | 993 | 54 cycles | 31,838 |
+| `CheckEDF` | `tb-edf` | 993 | 54 cycles | 31,588 |
+| `CheckEDFW`, windows | `tb-edfw` | 993 | 55 cycles | 31,683 |
 | `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 993 | 58 cycles | 31,356 |
-| `CheckTies` | `tb-edf` | 260 | 53 cycles | 11,715 |
-| `CheckTiesPreempt` | `tb-edf` | 261 | 53 cycles | 11,714 |
-| `CheckTBS` | `tb-edf` | 1,093 | 53 cycles | 53,527 |
+| `CheckTies` | `tb-edf` | 261 | 53 cycles | 11,714 |
+| `CheckTiesStrict`, ties strict | `tb-edf` | 260 | 53 cycles | 11,771 |
+| `CheckTBS` | `tb-edf` | 1,093 | 53 cycles | 53,786 |
 | `CheckTBSWL`, windows, released a tick early | `tb-edfw` | 1,093 | 57 cycles | 52,709 |
 
 All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods; of
@@ -248,13 +251,14 @@ deadline, 213 were kept and 602 were lost behind one kept.
 `CheckOverrun` passed on `tb-edf` and, with windows (`CheckOverrunW`), on `tb-edfw`;
 `CheckOverrunStop` stopped at the first overrun, as it must.
 
-All thirteen were caught (2026-12-13):
+All thirteen were caught (2026-12-13; `tie` and `strict` again on 2026-12-14, on the
+images of the tie rule swapped):
 
 | Mutant | Fault | Image | Caught by |
 |---|---|---|---|
 | `latest` | the selection picks the latest deadline | `CheckEDF` | a start 185 cycles after it became due |
-| `tie` | an equal deadline preempts, ties strict | `CheckTies` | a preemption between equal deadlines |
-| `strict` | an equal deadline never preempts, ties preempting | `CheckTiesPreempt` | an instance due and not started 3 ticks later |
+| `tie` | an equal deadline preempts, ties strict | `CheckTiesStrict` | a preemption between equal deadlines |
+| `strict` | an equal deadline never preempts, ties preempting | `CheckTies` | an instance due and not started 3 ticks later |
 | `deadline` | the absolute deadline counted from the period | `CheckEDF` | a deadline other than the checker's, at the first start |
 | `reclaim` | a claim leaves its slot ready | `CheckEDF` | a start with no instance released |
 | `nopush` | a trap does not move the register window | `CheckEDFW` | an end of a task not on top |
@@ -284,7 +288,8 @@ What the checks missed at first, and how they were fixed:
   away. The checker allowed two ticks then. It now
   allows 120 cycles.
 - `tie` passed because `CheckEDF` never produces equal deadlines. `CheckTies` was added
-  to cover that.
+  to cover that; with ties preempting by default, the strict variant `CheckTiesStrict`
+  now catches it.
 - A review found that the checker ignored instances arriving on the same tick as a
   start: a later deadline could start first and be preempted within the tick unseen.
   The checker now places each tick's start to the cycle. A synthetic trace of that

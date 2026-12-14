@@ -15,7 +15,7 @@ DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
-     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesPreempt.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
+     $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesStrict.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf
 
 $(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
@@ -54,14 +54,14 @@ $(BUILD)/CheckEDFWL.elf: CheckEDF.c $(DEPS)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # Two tasks whose deadlines fall equal while one runs (CheckEDF.c, CHECK_TIES): the
-# arrival does not preempt, or with EDF_TIES_PREEMPT does, as in Escapement 0.2.
+# arrival preempts, as in Escapement, or with EDF_TIES_STRICT does not.
 $(BUILD)/CheckTies.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TIES -T edf.ld $(KERNEL) $< -o $@
 
-$(BUILD)/CheckTiesPreempt.elf: CheckEDF.c $(DEPS)
+$(BUILD)/CheckTiesStrict.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_PREEMPT -T edf.ld $(KERNEL) $< -o $@
+	$(CC) $(CFLAGS) -DCHECK_TIES -DEDF_TIES_STRICT -T edf.ld $(KERNEL) $< -o $@
 
 # Two event-driven tasks that share the total bandwidth server (CheckEDF.c, CHECK_TBS);
 # with windows and early releases too, which an event-driven task must not wait for.
