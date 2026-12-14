@@ -24,6 +24,17 @@
 // handler claims the slot by reading EDFNEXT, which pushes it, runs the task, and ends
 // it by writing EDFDONE, which pops it. Tasks nest last in, first out, as Escapement's single stack does.
 //
+// With EDF_BUDGET_BITS above 0, each slot has a budget of cycles (EDFBUD). The unit
+// counts the cycles each instance runs (EDFUSED), and keeps the longest of them
+// (EDFMAX). A cycle counts for the task on top when it runs: the core's level of traps
+// equals the depth, so that no handler above it, a task's entry or exit, an overrun or
+// an exception, is counted; the task's arrival has come, so that the wait of an early
+// release is not; and the core is not halted by the debugger. The handler's own few
+// instructions between the claim and the task, and between its return and EDFDONE,
+// count, as the task's. The first cycle counted beyond the budget sets the slot's bit in
+// EDFOVR[31:16], once an instance, which raises mip.MTIP as an overrun does. A budget
+// of 0 sets none, and the cycles are still counted. The counts saturate.
+//
 // Times are 32 bits and wrap; a time a is before b when a - b, signed, is negative,
 // which holds while no two times compared lie 2^31 ticks apart or more.
 
@@ -32,7 +43,8 @@
 module hazard3_edf #(
 	parameter EDF_SLOTS  = 8,    // 1 to 16
 	parameter EDF_LEVELS = 16,   // depth of the stack of running tasks, at most 16
-	parameter W_DATA     = 32
+	parameter W_DATA     = 32,
+	parameter EDF_BUDGET_BITS = 24   // 0 for no budgets, else at most 32
 ) (
 	input  wire                  clk,
 	input  wire                  rst_n,
@@ -44,7 +56,12 @@ module hazard3_edf #(
 	output reg  [W_DATA-1:0]     rdata,
 
 	output wire [15:0]           irq_req,
-	output wire                  irq_overrun
+	output wire                  irq_overrun,
+
+	// The core enters a trap, leaves one by mret, or is halted by the debugger.
+	input  wire                  trap_push,
+	input  wire                  trap_pop,
+	input  wire                  halted
 );
 
 `include "hazard3_csr_addr.vh"
@@ -221,7 +238,9 @@ wire [W_SLOT-1:0] rel_slot = rel_now ? sw_slot : waited_slot;
 wire [31:0]       tbs_now = before(tbs, now) ? now : tbs;
 wire [31:0]       rel_dl = tbs_now + reldl[rel_slot];
 
-assign irq_overrun = |overrun;
+// When the task on top came: a periodic task's arrival, its absolute deadline less
+// its relative one, or an event-driven task's release.
+wire [31:0] start_top = periodic[top] ? absdl[top] - reldl[top] : arrival[top];
 
 always @ (posedge clk or negedge rst_n) begin: slots
 	integer s;
@@ -315,6 +334,96 @@ always @ (posedge clk or negedge rst_n) begin: slots
 end
 
 // ----------------------------------------------------------------------------
+// Budgets
+
+localparam HAVE_BUDGET = EDF_BUDGET_BITS > 0;
+localparam WB = HAVE_BUDGET ? EDF_BUDGET_BITS : 1;
+
+// The level of traps: entered, less those left by mret. The windows' pointer does not
+// do, as it moves only with MWINDOWS set; nor does meicontext, which the overrun's
+// trap leaves as it is. A write of EDFCTRL sets it to 0: the kernel writes it outside
+// any trap, which puts it right if a trap was ever left without mret.
+reg [W_DEPTH-1:0] trap_level;
+// The task on top has come: registered, out of the counter's path, and cleared for a
+// cycle as the top changes.
+reg               started;
+wire              charge = HAVE_BUDGET && depth != 0 && trap_level == depth && started &&
+                           !halted;
+
+reg [WB-1:0]        budget  [0:EDF_SLOTS-1];
+reg [WB-1:0]        used    [0:EDF_SLOTS-1];   // of the last instance, or of one preempted
+reg [WB-1:0]        left_of [0:EDF_SLOTS-1];   // the budget left of one preempted
+reg [WB-1:0]        longest [0:EDF_SLOTS-1];
+reg [EDF_SLOTS-1:0] spent;      // the budget's bit set, or the budget 0: set no more
+reg [EDF_SLOTS-1:0] budget_ovr;
+// The task on top's counts, kept apart from the slots' so that only one counter runs.
+reg [WB-1:0]        cur;
+reg [WB-1:0]        left;
+wire [W_SLOT-1:0]   below = stack[depth - 2'd2];
+wire                ovr_write = wen_m_mode && addr == EDFOVR;
+
+always @ (posedge clk or negedge rst_n) begin: budgets
+	integer s;
+	if (!rst_n) begin
+		trap_level <= {W_DEPTH{1'b0}};
+		started <= 1'b0;
+		spent <= {EDF_SLOTS{1'b0}};
+		budget_ovr <= {EDF_SLOTS{1'b0}};
+		cur <= {WB{1'b0}};
+		left <= {WB{1'b0}};
+		for (s = 0; s < EDF_SLOTS; s = s + 1) begin
+			budget[s] <= {WB{1'b0}};
+			used[s] <= {WB{1'b0}};
+			left_of[s] <= {WB{1'b0}};
+			longest[s] <= {WB{1'b0}};
+		end
+	end else begin
+		if (wen_m_mode && addr == EDFCTRL)
+			trap_level <= {W_DEPTH{1'b0}};
+		else if (trap_push)
+			trap_level <= trap_level + 1'b1;
+		else if (trap_pop && trap_level != 0)
+			trap_level <= trap_level - 1'b1;
+		started <= !claim && !done && depth != 0 && !before(now, start_top);
+		for (s = 0; s < EDF_SLOTS; s = s + 1)
+			if (ovr_write && wdata[16 + s])
+				budget_ovr[s] <= 1'b0;
+		if (claim) begin
+			if (depth != 0) begin
+				used[top] <= cur;
+				left_of[top] <= left;
+			end
+			cur <= {WB{1'b0}};
+			left <= budget[best];
+			spent[best] <= budget[best] == {WB{1'b0}};
+		end else if (done) begin
+			used[top] <= cur;
+			if (cur > longest[top])
+				longest[top] <= cur;
+			if (depth > 1) begin
+				cur <= used[below];
+				left <= left_of[below];
+			end
+		end else if (charge) begin
+			if (~cur != {WB{1'b0}})
+				cur <= cur + 1'b1;
+			if (left != {WB{1'b0}}) begin
+				left <= left - 1'b1;
+			end else if (!spent[top]) begin
+				spent[top] <= 1'b1;
+				budget_ovr[top] <= 1'b1;
+			end
+		end
+		if (wen_m_mode && wsel_ok && addr == EDFBUD)
+			budget[wsel] <= wdata[WB-1:0];
+		if (wen_m_mode && wsel_ok && addr == EDFMAX)
+			longest[wsel] <= wdata[WB-1:0];
+	end
+end
+
+assign irq_overrun = |overrun || |budget_ovr;
+
+// ----------------------------------------------------------------------------
 // Reads
 
 always @ (*) begin
@@ -328,14 +437,15 @@ always @ (*) begin
 		EDFDL:   rdata = wsel_ok ? reldl[wsel] : 32'h0;
 		EDFABS:  rdata = wsel_ok ? absdl[wsel] : 32'h0;
 		EDFCFG:  rdata = wsel_ok ? {27'h0, signal[wsel], pending[wsel], active[wsel], ready[wsel], periodic[wsel]} : 32'h0;
-		EDFOVR:  rdata = {{W_DATA-EDF_SLOTS{1'b0}}, overrun};
+		EDFOVR:  rdata = budget_ovr << 16 | overrun;
 		EDFLEAD: rdata = {16'h0, lead};
 		// Cycles since the last tick, to time an instant within a tick.
 		EDFPHASE: rdata = prescale;
-		// When the task on top came: a periodic task's arrival, its absolute deadline less
-		// its relative one, or an event-driven task's release.
-		EDFSTART: rdata = depth == 0 ? 32'h0 :
-			periodic[top] ? absdl[top] - reldl[top] : arrival[top];
+		EDFSTART: rdata = depth == 0 ? 32'h0 : start_top;
+		EDFBUD:  rdata = HAVE_BUDGET && wsel_ok ? budget[wsel] : 32'h0;
+		EDFUSED: rdata = HAVE_BUDGET && wsel_ok ? (depth != 0 && wsel == top ? cur : used[wsel]) : 32'h0;
+		EDFMAX:  rdata = HAVE_BUDGET && wsel_ok ? longest[wsel] : 32'h0;
+		EDFRUN:  rdata = HAVE_BUDGET && depth != 0 ? cur : 32'h0;
 		// The time, as EDFTIME: csrrw gives the time a release by EDFREL counted from.
 		EDFREL:  rdata = now;
 		// The slot claimed, or bit 31 set when no slot preempts.

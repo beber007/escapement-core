@@ -39,6 +39,8 @@ The register file has no reset here (`ESCAPEMENT_FPGA`), so it fits in block RAM
 
 ## Build and run
 
+`BOARD-CHECKS.md` lists what to run first on the board, and what to expect.
+
 The tools come from the OSS CAD Suite; the Makefile looks for it in
 `~/opt/oss-cad-suite-20261212`, or in `OSS_CAD`. `BOARD` defaults to `ulx3s`.
 

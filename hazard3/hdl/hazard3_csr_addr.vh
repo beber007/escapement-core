@@ -188,6 +188,10 @@ localparam EDFREL         = 12'hbcb; // Write: release the event-driven slot wri
 localparam EDFLEAD        = 12'hbcd; // Ticks by which periodic releases come early
 localparam EDFPHASE       = 12'hbce; // Cycles since the last tick, read only
 localparam EDFSTART       = 12'hbcf; // The arrival or release of the task on top, read only
+localparam EDFBUD         = 12'hbd4; // The slot of EDFSEL's budget, in cycles
+localparam EDFUSED        = 12'hbd5; // Its cycles in this instance or the last, read only
+localparam EDFMAX         = 12'hbd6; // The most of them in an instance; write to set
+localparam EDFRUN         = 12'hbd7; // The cycles of the task on top, read only
 
 // escapement-core's windows of registers (REGFILE_WINDOWS):
 localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; off at reset

@@ -30,6 +30,10 @@
 #define EDFLEAD 0xbcd
 #define EDFPHASE 0xbce
 #define EDFSTART 0xbcf
+#define EDFBUD  0xbd4
+#define EDFUSED 0xbd5
+#define EDFMAX  0xbd6
+#define EDFRUN  0xbd7
 #define MEINEXT    0xbe4
 #define MEICONTEXT 0xbe5
 

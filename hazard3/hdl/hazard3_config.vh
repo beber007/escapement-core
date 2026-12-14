@@ -176,6 +176,10 @@ parameter EXTENSION_XH3EDF    = 0,
 // EDF_SLOTS: number of tasks the scheduler holds, 1 to 16.
 parameter EDF_SLOTS           = 8,
 
+// EDF_BUDGET_BITS: the width of the scheduler's counts of cycles, budgets and
+// execution, 0 for none (hazard3_edf.v), at most 32.
+parameter EDF_BUDGET_BITS     = 24,
+
 // EDF_IRQ_BASE: the first of the scheduler's 16 interrupts.
 parameter EDF_IRQ_BASE        = 0,
 

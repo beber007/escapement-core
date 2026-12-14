@@ -87,6 +87,13 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFLEAD` | 0xbcd | how many ticks early periodic tasks are released |
 | `EDFPHASE` | 0xbce | cycles since the last tick (read only) |
 | `EDFSTART` | 0xbcf | the arrival of the task on top, or the release of an event-driven one (read only) |
+| `EDFBUD` | 0xbd4 | the budget of `EDFSEL`'s slot, in cycles; 0 for none |
+| `EDFUSED` | 0xbd5 | its cycles in the instance under way, or the last (read only) |
+| `EDFMAX` | 0xbd6 | the most cycles of its instances that ended; write to set it |
+| `EDFRUN` | 0xbd7 | the cycles of the task on top so far (read only) |
+
+0xbc0 to 0xbcf being full, the four registers of the budgets (below) come after
+`PMPCFGM0` at 0xbd0 and the reserved 0xbd1. `EDFOVR` holds their bits in 31:16.
 
 The build stops with an error if Xh3edf is configured without Xh3irq, with fewer than
 16 interrupt lines from `EDF_IRQ_BASE`, with fewer than 4 priority bits, with
@@ -186,6 +193,61 @@ a task from the exact tick of its arrival. `LatencyPico2` measures from the idle
 last timestamp instead; with an early release the idle loop is interrupted before the
 arrival, so that reference comes too early.
 
+## Budgets
+
+An overrun is seen at the next arrival, up to a period late, and an event-driven task
+never overruns. A budget catches an instance that runs too long while it runs: with
+`EDF_BUDGET_BITS` above 0, 24 by default, each slot has a budget of cycles (`EDFBUD`),
+and the unit counts the cycles its instance runs.
+
+A cycle counts for the task on top when three things hold:
+
+- the core's level of traps equals the depth of the stack. The unit counts trap
+  entries less `mret`s itself; the windows' pointer moves only with `MWINDOWS` set, and
+  `meicontext` is not touched by the timer interrupt. So the entry of a task that
+  preempts, before its claim, and its exit, after its `EDFDONE`, count for neither
+  task, nor does the overrun handler or an exception;
+- the task's arrival has come (`EDFSTART`, registered), so that the wait of an early
+  release does not count;
+- the core is not halted by the debugger.
+
+What remains is the handler's own few instructions between the claim and the call of
+the task, and between its return and `EDFDONE`, which count as the task's: some
+constant number of cycles. So do the few cycles the core takes to fetch again after
+the `mret` back into a preempted task: about 4 a preemption in `CheckBudget`, more if
+the interrupt cut an instruction of several cycles, which runs again. Unlike Escapement, whose `WCET` measure takes in the interrupts of
+peripherals, this is the task's own execution.
+
+Only the task on top counts, in a counter of its own: a claim saves it into the
+preempted slot's, an `EDFDONE` restores it from there. The budget is loaded at the
+claim, so a change to `EDFBUD` takes effect at the next instance. The first cycle
+counted past the budget sets the slot's bit in `EDFOVR[31:16]`, once an instance, and
+raises `mip.MTIP` as an overrun does. The hook runs a few cycles later, those of the
+task until the core takes the interrupt; later if a task that preempts is claimed
+first, as the scheduler's lines come before the timer; and not at all while the task
+keeps the interrupts off, a case left to the SoC's watchdog. A budget of 0 sets no
+bit, and the cycles are still counted. At `EDFDONE` the count goes to `EDFMAX` if it is
+higher: the longest instance, which Escapement measures in software with `WCET=1`.
+The counts saturate at 2^24 - 1 cycles, 1.3 s at 12.5 MHz and 112 ms at 150 MHz: a
+count at that value means at least that.
+
+In `sw/edf`, `OSSetBudget(slot, ticks)` sets a budget, `OSSetBudgetHook` the hook,
+which by default lets the task go on, unlike an overrun's; `OSGetBudgetOverruns`,
+`OSGetMaxCycles(slot)`, `OSGetTaskCycles(slot)` and `OSGetCycles()` read the counts:
+in the hook, `OSGetTaskCycles` with the task's slot, as a task that preempts may be on
+top. `OSSetBudget` refuses a budget longer than the counts hold. `OSCreateTask` keeps the
+signature of Escapement's hard kernel, which has no budget. The timer interrupt's
+handler takes the budgets' bits before the overruns'.
+
+The unit sets its level of traps to 0 when `EDFCTRL` is written, which the kernel does
+outside any trap, so that a trap left without `mret` cannot stop the counting for good.
+
+Not checked by any run: the counting stopped while the debugger halts the core, which
+the bench cannot do, and the counts saturating, which 24 bits do not reach in
+`CheckBudget`. Not done: stopping the instance that runs past its budget. Each level has its own
+window, but the task and its handler share one, and `sp` is shared by all: the handler
+would need its `sp` saved for each level.
+
 ## Verification
 
 `sw/edf/CheckEDF.c` runs six periodic tasks with deadlines no longer than their
@@ -223,6 +285,15 @@ instance arrives one period after the last skipped release, and that the long
 instance keeps its arrival, so its deadline. `CheckOverrunStop`, whose hook returns
 `OS_OVERRUN_STOP`, must stop at the first overrun.
 
+`sw/edf/CheckBudget.c` checks the budgets, with `tools/check_budget.py`. Task 0 runs
+the same loop at each instance and is preempted 6 or 7 times: its count must stay the
+same within 8 cycles, and 4 more for each preemption more. Task 1, which nothing
+preempts, must count its own cycles from its first instruction to its last, plus the
+handler's few, which with `EDF_LEAD` leaves out the wait for the arrival. Tasks 2 and 3
+run past their budgets: the hook must be called once for each such instance, its count
+past the budget by 1 to 11 cycles, and task 2's budget changed during an instance must
+apply from the next. `OSGetMaxCycles` must give the longest instance.
+
 The idle loop also loads 25 registers with known values (the 16 caller-saved ones, `s0`
 and `s4` to `s11`) and checks them forever. If a handler or a task returns with one of them
 changed, the loop records which one in `RegisterFault` and stops. The loop cannot see `gp` and
@@ -251,6 +322,13 @@ deadline, 213 were kept and 602 were lost behind one kept.
 `CheckOverrun` passed on `tb-edf` and, with windows (`CheckOverrunW`), on `tb-edfw`;
 `CheckOverrunStop` stopped at the first overrun, as it must.
 
+`CheckBudget` passed on `tb-edf`, `CheckBudgetW` on `tb-edfw` and on `soc_sim` (125
+cycles a tick), and `CheckBudgetWL` on `tb-edfw` (2026-12-14). On the bench, task 0
+counted 45,040 to 45,052 cycles over its four instances, and task 1 its own cycles
+plus 0 to 5. The hook read 3 or 4 cycles past the 1,500, 15,000 and 3,000 of the
+budgets. The images of the latencies built before the budgets gave the same cycles
+on the core with them: 41.0 and 40.5.
+
 All thirteen were caught (2026-12-13; `tie` and `strict` again on 2026-12-14, on the
 images of the tie rule swapped):
 
@@ -269,6 +347,17 @@ images of the tie rule swapped):
 | `nowait` | a release before the slot's last deadline goes at once | `CheckTBS` | a start with no instance released |
 | `nokeep` | a release that finds the task active is lost, not kept | `CheckEDF` | an instance due and not started 3 ticks later |
 | `evstart` | `EDFSTART` gives an event-driven task the start of its deadline | `CheckTBSWL` | an instance due and not started 3 ticks later |
+
+The six of the budgets were caught too, on 2026-12-14:
+
+| Mutant | Fault | Image | Caught by |
+|---|---|---|---|
+| `nolevel` | a cycle counts whatever the level of traps | `CheckBudget` | task 0 counted 45,317 to 45,434 cycles |
+| `nostarted` | the wait of an early release counts | `CheckBudgetWL` | task 1 counted 136 to 140 cycles more than its own |
+| `nospent` | the bit set again at each cycle past the budget | `CheckBudget` | the hook called without end, no instance done |
+| `budget0` | a budget of 0 sets the bit | `CheckBudget` | the hook called for tasks 1 and 0, 99 times |
+| `nobmtip` | a budget's bit does not raise the timer interrupt | `CheckBudget` | no call of the hook |
+| `norestore` | `EDFDONE` does not give back the preempted task's count | `CheckBudget` | task 0 counted 1,859 to 7,009 cycles |
 
 `latest`'s margin depends on where the code falls: its worst start came 185 cycles
 after due, for a limit of 120, but 122 with the code of the commit before. The checks
@@ -355,8 +444,11 @@ nothing is optimised away and every path runs from register to register.
   tried.
 - The largest variant uses 22,070 of the LFE5U-85F's 83,640 logic cells, about a
   quarter. The board's SoC around it fitted an LFE5U-25F only with 48 KiB of SRAM and 90 %
-  of its logic, before its I2C controllers and watchdog; with them it takes 26,250 cells
+  of its logic, before its I2C controllers and watchdog; with them it took 26,250 cells
   (`fpga/README.md`), more than the 25F's 24,288.
+- The budgets took the SoC from 26,250 cells to 27,707, 33 % of the 85F, and from
+  15.81 to 15.73 MHz, within the noise above (2026-12-14). Their four arrays of eight
+  24-bit counts are 768 flip-flops.
 
 ## Measured
 

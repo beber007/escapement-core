@@ -51,6 +51,10 @@ localparam EXTENSION_XH3EDF    = 0;
 localparam EDF_IRQ_BASE        = 0;
 `endif
 localparam EDF_SLOTS           = 8;
+`ifndef EDF_BUDGET_BITS
+`define EDF_BUDGET_BITS 24
+`endif
+localparam EDF_BUDGET_BITS     = `EDF_BUDGET_BITS;
 `ifdef ESCAPEMENT_WINDOWS
 // escapement-core's windows of registers, in tb-edfw only (docs/edf.md).
 localparam REGFILE_WINDOWS     = 16;

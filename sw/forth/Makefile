@@ -4,7 +4,7 @@
 # escapement-forth>, then run it in the simulated SoC, or load it on the board:
 #
 #   fpga/build-sim/soc_sim sw/forth/build/forth.elf --console --cycles 4000000000
-#   tools/fpga_run.py sw/forth/build/forth.elf
+#   (on the board, OpenOCD loads it and leaves it running: fpga/BOARD-CHECKS.md, step 6)
 #
 # Its dictionary is cut to fit the SoC's 64 KiB, which needs an escapement-forth whose
 # src/forth.h lets a platform set FORTH_WORDS, FORTH_CODE and FORTH_NAMES.

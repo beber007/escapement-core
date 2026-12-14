@@ -1,0 +1,116 @@
+# First runs on the board
+
+What to run on the ULX3S when it arrives, in order: each step needs the ones before.
+Every image has already run on `soc_sim`, which should give the same cycles; the
+expected results below are the simulation's. A difference points to the SoC, the tools
+or the board, not the core (README.md, "What should match").
+
+Build everything once:
+
+```sh
+make -C sw/edf fpga
+make -C fpga            # fpga/build-ulx3s/top.bit
+make -C fpga sim        # to compare with the simulation
+```
+
+## 1. The bitstream
+
+```sh
+make -C fpga prog
+```
+
+The LED blinks at about 1.5 Hz: the PLL locked and the reset was released. If it does
+not, check `ulx3s/ulx3s.lpf` against the board's revision before anything else.
+
+## 2. The debugger
+
+```sh
+$OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c halt -c "reg pc" -c shutdown
+```
+
+OpenOCD finds the TAP of the LFE5U-85F (IDCODE 0x41113043) and halts the core. If the
+IDCODE differs, the board has another FPGA: change `ulx3s.cfg` and `board.mk`.
+
+## 3. Latency
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/LatencyEDFW.elf
+```
+
+The simulation gives a mean of 24.5 cycles. This is the first figure measured on
+hardware.
+
+## 4. The scheduler
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/CheckEDFW.elf --seconds 2 --dump CheckTasks 24 \
+    --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
+    --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
+```
+
+Then the same for `CheckEDFWL` and `CheckTBSWL`. For `CheckOverrunW` and
+`CheckBudgetW`, the commands are at the top of `sw/edf/CheckOverrun.c` and
+`CheckBudget.c`. Replace `tb-edf ... --cycles N` with `tools/fpga_run.py ... --seconds 1`.
+All must pass as they do in the simulation.
+
+## 5. The watchdog
+
+The endurance test, an hour:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/SoakEDF.elf --seconds 3600 --symbol SoakMarker \
+    --symbol SoakSeconds --symbol SoakReason --symbol SoakScratch --symbol SoakLate \
+    --symbol SoakOverruns --symbol SoakStalled --symbol SoakMemory --symbol SoakUnarmed \
+    --symbol SoakSecond --dump SoakActivity 8 | tools/check_soak.py --seconds 3600
+```
+
+The two resets: `SoakEDFHang.elf`, then `SoakEDFForce.elf`, with the same symbols,
+`--seconds 2` and `tools/check_soak.py --reset timer`, then `--reset force`. Their
+second is the simulation's 40 ms, so they take a fraction of a second here too. The simulation cannot check three things; check them here:
+
+- **The pause.** Run `SoakEDF.elf` for 5 s, halt the core for 10 s, then let it run
+  again:
+
+  ```sh
+  $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
+      -c "load_image sw/edf/build-fpga/SoakEDF.elf" -c "resume 0x20000000" \
+      -c "sleep 5000" -c halt -c "sleep 10000" -c resume -c "sleep 5000" -c halt \
+      -c "mdw $(riscv64-elf-nm sw/edf/build-fpga/SoakEDF.elf | awk '/ SoakMarker$/ {print "0x" $1}')" \
+      -c shutdown
+  ```
+
+  The marker must still be 0x50414B53. With the pause broken, the watchdog fires
+  during the 10 s and the marker reads 0x54535352.
+- **The debugger's reset.** After a run that armed the watchdog, `tools/fpga_run.py`
+  with any image must not be reset by it: its `reset halt` resets the watchdog too.
+- **OpenOCD after a watchdog reset.** It may print that the hart was reset
+  unexpectedly. The run must still read `SoakReason`. If the core stays halted at its
+  reset vector instead, OpenOCD left `resethaltreq` set: note it in the README.
+
+## 6. The console and Escapement Forth
+
+`tools/fpga_run.py` halts the core at the end, so load the Forth with OpenOCD alone and
+leave it running. Do it just after `make -C fpga prog`, while the SRAM is still clear:
+`load_image` does not clear `.bss`.
+
+```sh
+make -C sw/forth
+$OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
+    -c "load_image sw/forth/build/forth.elf" -c "resume 0x20000000" -c shutdown
+```
+
+Then open the board's serial port at 115,200 baud (README.md, "The console"). Whether
+the FT231X goes back to serial once OpenOCD lets it go is the open question. Type
+`1 2 + .`; it prints `3 ok`.
+
+## 7. I2C
+
+With a Grove hub on J1 (README.md, "The I2C buses"), load `sw/edf/build-fpga/I2cCheck.elf`.
+It must find the devices actually on the bus. Then type `i2c.fs` and `sht4x.fs` at
+the Forth's console, as `tools/check_forth.py --i2c` does in the simulation. The
+measures should read the room's temperature and humidity.
+
+## Afterwards
+
+Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and
+drop "Not yet tried on a board" from the top of README.md.

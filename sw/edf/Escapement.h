@@ -89,6 +89,45 @@ UINT32 OSGetOverruns(void);
 ** an event-driven task, which cannot overrun, or outside a task. */
 UINT32 OSGetTaskOverruns(void);
 
+/* Budgets, which Escapement's hard kernel does not have: the core counts the cycles
+** each instance of a task runs, its handlers above it left out (docs/edf.md,
+** "Budgets"). An instance that runs past its budget raises the timer interrupt as an
+** overrun does, once, and the kernel counts it and calls the budget hook; without a
+** hook, or if it returns OS_OVERRUN_CONTINUE, the task goes on, else the system stops
+** as at an overrun. The budget is in ticks, as Escapement's wcet; the counts are in
+** cycles. A core built without budgets (EDF_BUDGET_BITS 0) traps at these calls. */
+
+/* OSSetBudget: The budget of the task of the slot, periodic or event-driven, from its
+** next instance; 0 for none. Slots are numbered from 0 in the order of creation,
+** periodic and event-driven alike; OSCreateEventTask returns its slot. Returns FALSE,
+** and leaves the task without a budget, for a budget longer than the core counts, 2^24
+** cycles by default; FALSE for a slot not created. */
+BOOL OSSetBudget(INT32 slot, UINT32 ticks);
+
+/* OSSetBudgetHook: The function the kernel calls when an instance runs past its
+** budget, NULL for none. It receives the task's argument, and must be short. */
+void OSSetBudgetHook(UINT8 (*hook)(void *argument));
+
+/* OSGetBudgetOverruns: The instances of all tasks that ran past their budget. */
+UINT32 OSGetBudgetOverruns(void);
+
+/* OSGetMaxCycles: The most cycles an instance of the slot's task ran, among those
+** that ended; with a budget or without. */
+UINT32 OSGetMaxCycles(INT32 slot);
+
+/* OSGetTaskCycles: The cycles of the slot's instance under way, or of its last. In the
+** budget hook, those of the instance that ran past its budget: a task that preempts
+** it may have been claimed before the hook runs. */
+UINT32 OSGetTaskCycles(INT32 slot);
+
+/* OSGetCycles: The cycles the calling task's instance has run so far. */
+static inline UINT32 OSGetCycles(void)
+{
+  UINT32 v;
+  __asm volatile ("csrr %0, 0xbd7" : "=r"(v));
+  return v;
+}
+
 extern void (*_OSIdleHook)(void);
 
 #endif

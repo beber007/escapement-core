@@ -15,6 +15,8 @@ static BOOL Started;
 static UINT8 (*volatile OverrunHook)(void *argument);
 static volatile UINT32 TotalOverruns;
 static volatile UINT32 TaskOverruns[EDF_SLOTS];
+static UINT8 (*volatile BudgetHook)(void *argument);
+static volatile UINT32 BudgetOverruns;
 
 extern void _EDFVectors(void);
 
@@ -92,14 +94,75 @@ UINT32 OSGetTaskOverruns(void)
   return TaskOverruns[slot];
 }
 
+BOOL OSSetBudget(INT32 slot, UINT32 ticks)
+{
+  UINT32 status, most;
+  BOOL fits;
+  if (slot < 0 || (UINT32)slot >= Slots)
+     return FALSE;
+  __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
+  EDF_WRITE(EDFSEL, slot);
+  /* The most the core's counts hold: all ones, read back at their width. */
+  EDF_WRITE(EDFBUD, 0xFFFFFFFFu);
+  most = EDF_READ(EDFBUD);
+  fits = ticks <= most / EDF_TICK_CYCLES;
+  EDF_WRITE(EDFBUD, fits ? ticks * EDF_TICK_CYCLES : 0);
+  __asm volatile ("csrw mstatus, %0" :: "r"(status));
+  return fits;
+}
+
+void OSSetBudgetHook(UINT8 (*hook)(void *argument))
+{
+  BudgetHook = hook;
+}
+
+UINT32 OSGetBudgetOverruns(void)
+{
+  return BudgetOverruns;
+}
+
+UINT32 OSGetMaxCycles(INT32 slot)
+{
+  UINT32 status, v;
+  if (slot < 0 || (UINT32)slot >= Slots)
+     return 0;
+  __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
+  EDF_WRITE(EDFSEL, slot);
+  v = EDF_READ(EDFMAX);
+  __asm volatile ("csrw mstatus, %0" :: "r"(status));
+  return v;
+}
+
+UINT32 OSGetTaskCycles(INT32 slot)
+{
+  UINT32 status, v;
+  if (slot < 0 || (UINT32)slot >= Slots)
+     return 0;
+  __asm volatile ("csrrci %0, mstatus, 8" : "=r"(status));
+  EDF_WRITE(EDFSEL, slot);
+  v = EDF_READ(EDFUSED);
+  __asm volatile ("csrw mstatus, %0" :: "r"(status));
+  return v;
+}
+
 /* _EDFOverrun: The handler of the core's timer interrupt, which EDFOVR raises (edf_a.S),
-** interrupts off. Each bit is cleared before its hook is called: an overrun meanwhile
-** raises the interrupt again. */
+** interrupts off: budgets in 31:16, then overruns in 15:0. Each bit is cleared before
+** its hook is called: an overrun meanwhile raises the interrupt again. */
 void _EDFOverrun(void)
 {
   UINT32 bits = EDF_READ(EDFOVR);
-  UINT32 slot;
+  UINT32 budget = bits >> 16, slot;
   EDF_WRITE(EDFOVR, bits);
+  for (slot = 0; budget != 0; slot++, budget >>= 1) {
+     UINT8 (*hook)(void *) = BudgetHook;
+     if (!(budget & 1))
+        continue;
+     BudgetOverruns += 1;
+     if (hook != NULL && hook(_EDFTasks[slot].Argument) != OS_OVERRUN_CONTINUE)
+        while (TRUE)
+           ;
+  }
+  bits &= 0xFFFF;
   for (slot = 0; bits != 0; slot++, bits >>= 1) {
      UINT8 (*hook)(void *) = OverrunHook;
      if (!(bits & 1))

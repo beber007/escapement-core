@@ -16,7 +16,8 @@ DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
      $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesStrict.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
-     $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf
+     $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf \
+     $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf
 
 $(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
 	mkdir -p $(BUILD)
@@ -86,6 +87,19 @@ $(BUILD)/CheckOverrunW.elf: CheckOverrun.c $(DEPS)
 $(BUILD)/CheckOverrunStop.elf: CheckOverrun.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_STOP -T edf.ld $(KERNEL) $< -o $@
+
+# Budgets (CheckBudget.c): without windows, with, and with windows and early releases.
+$(BUILD)/CheckBudget.elf: CheckBudget.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckBudgetW.elf: CheckBudget.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckBudgetWL.elf: CheckBudget.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
 # stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.

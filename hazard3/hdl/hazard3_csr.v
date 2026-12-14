@@ -358,7 +358,8 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 	localparam EDF_LEVELS = REGFILE_WINDOWS > 1 && REGFILE_WINDOWS - 3 < 16 ?
 		REGFILE_WINDOWS - 3 : 16;
 	if (!EXTENSION_XH3IRQ || NUM_IRQS < EDF_IRQ_BASE + 16 || IRQ_PRIORITY_BITS < 4 ||
-			EDF_SLOTS < 1 || EDF_SLOTS > 16 || EDF_LEVELS < 1) begin: bad_config
+			EDF_SLOTS < 1 || EDF_SLOTS > 16 || EDF_LEVELS < 1 || EDF_BUDGET_BITS < 0 ||
+			EDF_BUDGET_BITS > 32) begin: bad_config
 		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE, 16 levels of priority, and,
 		// with windows, 4 of them at least (docs/edf.md): a module that does not exist
 		// stops the elaboration.
@@ -367,7 +368,8 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 	hazard3_edf #(
 		.EDF_SLOTS  (EDF_SLOTS),
 		.EDF_LEVELS (EDF_LEVELS),
-		.W_DATA     (XLEN)
+		.W_DATA     (XLEN),
+		.EDF_BUDGET_BITS (EDF_BUDGET_BITS)
 	) edf (
 		.clk        (clk),
 		.rst_n      (rst_n),
@@ -378,7 +380,10 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.wdata      (wdata_update),
 		.rdata      (edf_rdata),
 		.irq_req    (edf_req),
-		.irq_overrun (edf_overrun)
+		.irq_overrun (edf_overrun),
+		.trap_push  (trapreg_update_enter),
+		.trap_pop   (trapreg_update_exit),
+		.halted     (debug_mode)
 	);
 	assign irq_all = irq | ({{NUM_IRQS{1'b0}}, edf_req} << EDF_IRQ_BASE);
 end else begin: no_edf
@@ -1239,6 +1244,26 @@ always @ (*) begin
 	end
 
 	EDFSTART: if (EXTENSION_XH3EDF) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFBUD: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFUSED: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFMAX: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
+		decode_match = match_mrw;
+		rdata = edf_rdata;
+	end
+
+	EDFRUN: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw;
 		rdata = edf_rdata;
 	end
