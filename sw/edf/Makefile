@@ -91,7 +91,8 @@ $(BUILD)/CheckOverrunStop.elf: CheckOverrun.c $(DEPS)
 # stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 -DEDF_TICK_CYCLES=125" \
-		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/SoakEDF.elf \
+		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf
 
 # The console, on the SoC's UART: for the SoC only.
 $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
@@ -101,6 +102,27 @@ $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
 $(BUILD)/I2cCheck.elf: I2cCheck.c uart.h $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# The SoC's endurance and its watchdog (SoakEDF.c): a second of 1 s for the board, of
+# 40 ms for the simulation; a task that hangs, interrupts off; a reset through TRIGGER.
+SOAK_DEPS := SoakEDF.c watchdog.h $(DEPS)
+SIM_SECOND := -DSOAK_SECOND=4000
+
+$(BUILD)/SoakEDF.elf: $(SOAK_DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/SoakEDFSim.elf: $(SOAK_DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS $(SIM_SECOND) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/SoakEDFHang.elf: $(SOAK_DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS $(SIM_SECOND) -DSOAK_HANG -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/SoakEDFForce.elf: $(SOAK_DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS $(SIM_SECOND) -DSOAK_FORCE -T edf.ld $(KERNEL) $< -o $@
 
 clean:
 	rm -rf build build-fpga

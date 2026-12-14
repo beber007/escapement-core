@@ -4,8 +4,9 @@
 // soc_sram at 0x20000000, Hazard3's debug module, and on the data port, at the
 // RP2350's addresses so that Escapement Forth's I2C examples run unchanged, two I2C
 // controllers (soc_i2c) and the registers of the chip they need (soc_chip), with a
-// UART for a console, at the RP2350's UART0 but not its PL011 (soc_uart). OpenOCD loads an image and reads its results through the
-// debug module (BOARD/BOARD.cfg). The interrupt inputs of the RP2350 are tied off:
+// UART for a console, at the RP2350's UART0 but not its PL011 (soc_uart), and the
+// RP2350's watchdog (soc_watchdog). OpenOCD loads an image and reads its results through
+// the debug module (BOARD/BOARD.cfg). The interrupt inputs of the RP2350 are tied off:
 // only Xh3edf's lines, inside the core, are used.
 //
 // DTM "ECP5" reaches the debug module through the ECP5's own JTAG port (Hazard3's
@@ -133,9 +134,21 @@ hazard3_dm #(
 	.sbus_rdata                  (32'h0)
 );
 
-hazard3_reset_sync cpu_reset_sync (
+// The watchdog resets the core and the peripherals, as the RP2350's resets all but its
+// oscillators once software sets PSM_WDSEL, but not itself nor the debug module. The
+// debugger's resets reset it too: an image it loads finds it as at power on.
+wire wd_reset_req;
+wire rst_n_wd;
+
+hazard3_reset_sync wd_reset_sync (
 	.clk       (clk),
 	.rst_n_in  (rst_n && !sys_reset_req && !hart_reset_req),
+	.rst_n_out (rst_n_wd)
+);
+
+hazard3_reset_sync cpu_reset_sync (
+	.clk       (clk),
+	.rst_n_in  (rst_n && !sys_reset_req && !hart_reset_req && !wd_reset_req),
 	.rst_n_out (rst_n_cpu)
 );
 
@@ -231,6 +244,7 @@ hazard3_cpu_2port #(
 //   0x40000000-0x4003ffff the chip's registers (soc_chip)
 //   0x40070000           the UART
 //   0x40090000, 0x40098000 I2C0 and I2C1
+//   0x400d8000, 0x40108000 the watchdog and its TICKS generator
 // All answer without waiting, so the data phase's slave is the one of the address
 // phase before. The peripherals read 0 outside their own data phase, so their reads
 // are ORed; an address of none reads 0.
@@ -239,6 +253,7 @@ wire d_sel_chip = d_haddr[31:18] == 14'h1000;
 wire d_sel_uart = d_haddr[31:12] == 20'h40070;
 wire d_sel_i2c0 = d_haddr[31:12] == 20'h40090;
 wire d_sel_i2c1 = d_haddr[31:12] == 20'h40098;
+wire d_sel_wd   = d_haddr[31:14] == 18'h10036 || d_haddr[31:14] == 18'h10042;
 reg  d_dphase_sram;
 always @ (posedge clk or negedge rst_n_cpu)
 	if (!rst_n_cpu)
@@ -246,14 +261,15 @@ always @ (posedge clk or negedge rst_n_cpu)
 	else if (d_hready)
 		d_dphase_sram <= d_htrans[1] && d_sel_sram;
 
-wire [31:0] sram_hrdata, chip_hrdata, uart_hrdata, i2c0_hrdata, i2c1_hrdata;
-wire        sram_hready, chip_hready, uart_hready, i2c0_hready, i2c1_hready;
-wire        sram_hresp, chip_hresp, uart_hresp, i2c0_hresp, i2c1_hresp;
-assign d_hready = sram_hready && chip_hready && uart_hready && i2c0_hready && i2c1_hready;
+wire [31:0] sram_hrdata, chip_hrdata, uart_hrdata, i2c0_hrdata, i2c1_hrdata, wd_hrdata;
+wire        sram_hready, chip_hready, uart_hready, i2c0_hready, i2c1_hready, wd_hready;
+wire        sram_hresp, chip_hresp, uart_hresp, i2c0_hresp, i2c1_hresp, wd_hresp;
+assign d_hready = sram_hready && chip_hready && uart_hready && i2c0_hready && i2c1_hready &&
+                  wd_hready;
 assign d_hresp = d_dphase_sram ? sram_hresp : chip_hresp || uart_hresp || i2c0_hresp ||
-                 i2c1_hresp;
+                 i2c1_hresp || wd_hresp;
 assign d_hrdata = d_dphase_sram ? sram_hrdata : chip_hrdata | uart_hrdata | i2c0_hrdata |
-                  i2c1_hrdata;
+                  i2c1_hrdata | wd_hrdata;
 
 wire [1:0] i2c_held;
 
@@ -324,6 +340,22 @@ soc_i2c i2c1 (
 	.sda_low     (i2c_sda_low[1]),
 	.scl_in      (i2c_scl_in[1]),
 	.sda_in      (i2c_sda_in[1])
+);
+
+soc_watchdog wd (
+	.clk         (clk),
+	.rst_n       (rst_n_wd),
+	.hsel        (d_sel_wd),
+	.haddr       (d_haddr),
+	.hwrite      (d_hwrite),
+	.htrans      (d_htrans),
+	.hready      (d_hready),
+	.hwdata      (d_hwdata),
+	.hready_resp (wd_hready),
+	.hresp       (wd_hresp),
+	.hrdata      (wd_hrdata),
+	.halted      (hart_halted),
+	.reset_req   (wd_reset_req)
 );
 
 soc_sram sram (

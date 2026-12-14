@@ -354,8 +354,9 @@ nothing is optimised away and every path runs from register to register.
   RP2350's silicon, not for an FPGA. A configuration suited to an FPGA has not been
   tried.
 - The largest variant uses 22,070 of the LFE5U-85F's 83,640 logic cells, about a
-  quarter. The board's SoC around it fits an LFE5U-25F only with 48 KiB of SRAM and 90 %
-  of its logic, which would leave no room to extend the core.
+  quarter. The board's SoC around it fitted an LFE5U-25F only with 48 KiB of SRAM and 90 %
+  of its logic, before its I2C controllers and watchdog; with them it takes 26,250 cells
+  (`fpga/README.md`), more than the 25F's 24,288.
 
 ## Measured
 

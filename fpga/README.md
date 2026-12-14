@@ -23,6 +23,8 @@ through place and route only.
 - `soc_chip.v`: the other registers of the RP2350 the examples reach: its chip id,
   RESETS, which holds the I2C controllers in reset as the RP2350 does, and IO_BANK0 and
   PADS_BANK0, which do nothing here.
+- `soc_watchdog.v`: the RP2350's watchdog at 0x400D8000, with its microsecond from the
+  TICKS block at 0x40108000, so that it is armed as on a Pico 2 (see below).
 - `top.v`: the board's 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and an
   LED that blinks once the PLL locks.
 - `soc_sim.cpp`: the same SoC simulated by CXXRTL, the debug module idle, the UART's
@@ -93,6 +95,55 @@ period, 100 us, and was cut. Since escapement-forth's pull request #64 it runs i
 10 ms on every chip. With `oled.fs` the display is then written, but a run took up to
 1,011 us, and 36 of 479 went over the budget of 1 ms and were cut (soc_sim,
 2026-12-14). The clock, 12.5 MHz, is twelve times slower than a Pico 2's.
+
+## The watchdog
+
+`soc_watchdog.v` has the RP2350's registers: CTRL with ENABLE, TRIGGER, the pauses and
+the time left, LOAD, REASON and the eight SCRATCH registers, and in TICKS its 1 us tick
+generator, which software starts as on a Pico 2. 12 cycles of the SoC's 12.5 MHz make
+0.96 us, so the watchdog runs out 4 % early. When it fires it resets the core and the
+peripherals, not the debug module nor itself: REASON and SCRATCH keep their values for
+the image that starts again, and ENABLE is cleared. On the RP2350 what it resets is
+chosen in PSM_WDSEL, nothing at reset; here PSM_WDSEL is not there, a write to it is
+dropped, and the watchdog always resets as if every bit were set. The debugger's resets
+reset the watchdog too, but for SCRATCH, which has no reset. PAUSE_DBG0, set at reset,
+holds it while the debugger halts the core, as `tools/fpga_run.py` does to read the
+results; PAUSE_DBG1 and PAUSE_JTAG do nothing here.
+
+An image restarts from the SRAM as the run left it: `_start` does not set `.data` again
+nor clear `.bss`. `sw/edf/SoakEDF.c`, the SoC's endurance test, reads REASON first and
+stops if it is set, for the host to read why. It runs five periodic tasks and an
+event-driven one, checks each deadline and a buffer, and a heartbeat feeds the
+watchdog once a second; `tools/check_soak.py` checks what it leaves. Escapement's
+`SoakPico2.c` does not run here: it needs the RP2350's timer, its second core and parts
+of Escapement this kernel does not have.
+
+In the simulation a second of the test is 40 ms (`SoakEDFSim.elf` and the two below).
+The commands are in `SoakEDF.c`. On 2026-12-14:
+
+| Image | What it does | Result |
+|---|---|---|
+| `SoakEDFSim.elf`, 3.8 million cycles | runs, the watchdog armed | 8 seconds without error |
+| `SoakEDFHang.elf`, 2.4 million cycles | a task hangs at second 3, interrupts off | not reset yet |
+| `SoakEDFHang.elf`, 2.7 million cycles | the same | reset by the time out, REASON TIMER |
+| `SoakEDFForce.elf` | the heartbeat writes TRIGGER at second 3 | reset at once, REASON FORCE |
+
+In both resets SCRATCH0 held the seconds of the run. Neither the pause nor the
+debugger's resets are seen in the simulation, where the debug module is idle: they are
+to be checked on the board, with the same images:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/SoakEDF.elf --seconds 3600 --symbol SoakMarker \
+    --symbol SoakSeconds --symbol SoakReason --symbol SoakScratch --symbol SoakLate \
+    --symbol SoakOverruns --symbol SoakStalled --symbol SoakMemory --symbol SoakUnarmed \
+    --symbol SoakSecond --dump SoakActivity 8 | tools/check_soak.py --seconds 3600
+```
+
+The block alone takes 327 LUT4, 67 flip-flops and 8 RAM cells. The whole SoC went
+from 24,855 to 26,250 logic cells, 31 % of the LFE5U-85F, and from 15.46 to 15.81 MHz.
+The thousand cells beyond the block are probably the synthesis's noise (`docs/edf.md`,
+"Cost"), at the edge of the few percent seen there. `LatencyEDFW.elf` and
+`LatencyTickWL.elf` give the same cycles on `soc_sim` with and without it.
 
 ## What should match
 
