@@ -449,6 +449,9 @@ nothing is optimised away and every path runs from register to register.
 - The budgets took the SoC from 26,250 cells to 27,707, 33 % of the 85F, and from
   15.81 to 15.73 MHz, within the noise above (2026-12-14). Their four arrays of eight
   24-bit counts are 768 flip-flops.
+- What Escapement's port needs of the RP2350, TIMER0, the clocks, SIO and the GPIO
+  (`fpga/README.md`, "Escapement's port"), took it to 29,021 cells, 35 % of the 85F,
+  and 15.66 MHz (2026-12-14).
 
 ## Measured
 

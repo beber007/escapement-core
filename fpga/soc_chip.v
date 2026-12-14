@@ -9,11 +9,24 @@
 //   0x40028000 IO_BANK0 and 0x40038000 PADS_BANK0: written and read back, a word each;
 //              the SoC's pins are fixed, so they do nothing
 //
+// and those Escapement's port to the RP2350 waits on as it sets its clocks up, so that
+// it runs unchanged. The SoC has one clock, 12.5 MHz from the board's PLL: these change
+// nothing, and say ready at once.
+//
+//   0x40010000 CLOCKS: its first 32 words written and read back, but CLK_REF_SELECTED
+//              (0x38), 1 << CLK_REF_CTRL.SRC (0x30), and CLK_SYS_SELECTED (0x44),
+//              1 << CLK_SYS_CTRL.SRC (0x3c)
+//   0x40048000 XOSC: CTRL (0x00) and STARTUP (0x0c) written and read back; STATUS
+//              (0x04) STABLE and ENABLED once CTRL.ENABLE is 0xfab
+//   0x40050000 PLL_SYS: CS (0x00), PWR, FBDIV_INT and PRIM written and read back, CS
+//              with LOCK set
+//
 // Each block takes the RP2350's atomic aliases: its address plus 0x1000 XORs the value
 // written into the register, plus 0x2000 sets its bits, plus 0x3000 clears them. Any
 // other address of the range reads 0 and drops what is written.
 //
-// AHB-Lite slave, zero wait states; hsel covers 0x40000000 to 0x4003ffff.
+// AHB-Lite slave, zero wait states; hsel covers 0x40000000 to 0x4007ffff, but for the
+// UART at 0x40070000.
 
 `default_nettype none
 
@@ -42,29 +55,35 @@ localparam RESET_ALL = 32'h1fffffff;
 
 reg        dp_valid;
 reg        dp_write;
-reg [17:0] dp_addr;
+reg [18:0] dp_addr;
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		dp_valid <= 1'b0;
 		dp_write <= 1'b0;
-		dp_addr <= 18'h0;
+		dp_addr <= 19'h0;
 	end else if (hready) begin
 		dp_valid <= hsel && htrans[1];
 		dp_write <= hwrite;
-		dp_addr <= haddr[17:0];
+		dp_addr <= haddr[18:0];
 	end
 end
 
-wire [3:0]  block = dp_addr[17:14];     // 0x4000_0000 + block * 0x4000
+wire [4:0]  block = dp_addr[18:14];     // 0x4000_0000 + block * 0x4000
 wire [1:0]  alias = dp_addr[13:12];
 wire [11:0] reg_off = dp_addr[11:0];
 
-wire is_sysinfo = block == 4'h0 && dp_addr[13:0] == 14'h0;
-wire is_reset   = block == 4'h8 && reg_off == 12'h000;
-wire is_done    = block == 4'h8 && reg_off == 12'h008;
-wire is_io      = block == 4'ha && reg_off[11:8] == 4'h0;
-wire is_pads    = block == 4'he && reg_off[11:7] == 5'h0;
+wire is_sysinfo = block == 5'h00 && dp_addr[13:0] == 14'h0;
+wire is_reset   = block == 5'h08 && reg_off == 12'h000;
+wire is_done    = block == 5'h08 && reg_off == 12'h008;
+wire is_io      = block == 5'h0a && reg_off[11:8] == 4'h0;
+wire is_pads    = block == 5'h0e && reg_off[11:7] == 5'h0;
+wire is_clocks  = block == 5'h04 && reg_off[11:7] == 5'h0;
+wire is_ref_sel = block == 5'h04 && reg_off == 12'h038;
+wire is_sys_sel = block == 5'h04 && reg_off == 12'h044;
+wire is_xosc    = block == 5'h12 && (reg_off == 12'h000 || reg_off == 12'h00c);
+wire is_xstatus = block == 5'h12 && reg_off == 12'h004;
+wire is_pll     = block == 5'h14 && reg_off[11:4] == 8'h0;
 
 wire wen = dp_valid && dp_write;
 
@@ -80,6 +99,9 @@ endfunction
 reg [31:0] reset;
 reg [31:0] io [0:63];
 reg [31:0] pads [0:31];
+reg [31:0] clocks [0:31];
+reg [31:0] xosc [0:3];
+reg [31:0] pll [0:3];
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n)
@@ -93,7 +115,17 @@ always @ (posedge clk) begin
 		io[reg_off[7:2]] <= aliased(io[reg_off[7:2]], hwdata, alias);
 	if (wen && is_pads)
 		pads[reg_off[6:2]] <= aliased(pads[reg_off[6:2]], hwdata, alias);
+	if (wen && is_clocks)
+		clocks[reg_off[6:2]] <= aliased(clocks[reg_off[6:2]], hwdata, alias);
+	if (wen && is_xosc)
+		xosc[reg_off[3:2]] <= aliased(xosc[reg_off[3:2]], hwdata, alias);
+	if (wen && is_pll)
+		pll[reg_off[3:2]] <= aliased(pll[reg_off[3:2]], hwdata, alias);
 end
+
+wire [31:0] clk_ref_ctrl = clocks[12];   // 0x30
+wire [31:0] clk_sys_ctrl = clocks[15];   // 0x3c
+wire        xosc_on = xosc[0][23:12] == 12'hfab;
 
 assign i2c_held = reset[5:4];
 
@@ -110,6 +142,18 @@ always @ (*) begin
 			hrdata = io[reg_off[7:2]];
 		else if (is_pads)
 			hrdata = pads[reg_off[6:2]];
+		else if (is_ref_sel)
+			hrdata = 32'h1 << clk_ref_ctrl[1:0];
+		else if (is_sys_sel)
+			hrdata = 32'h1 << clk_sys_ctrl[0];
+		else if (is_clocks)
+			hrdata = clocks[reg_off[6:2]];
+		else if (is_xstatus)
+			hrdata = {xosc_on, 18'h0, xosc_on, 10'h0, xosc[0][1:0]};
+		else if (is_xosc)
+			hrdata = xosc[reg_off[3:2]];
+		else if (is_pll)
+			hrdata = reg_off[3:2] == 2'd0 ? pll[0] | 32'h80000000 : pll[reg_off[3:2]];
 	end
 end
 

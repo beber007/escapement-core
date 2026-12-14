@@ -6,6 +6,10 @@
 // not change. The LED blinks at about 1.5 Hz once the PLL locks, to show the bitstream
 // runs; LED_ON is the level that lights it. The I2C buses are open drain, the pins
 // pulled up inside the FPGA; a Grove hub's own pull-ups do better at 100 kHz.
+//
+// GPIO 25, 2, 3 and 4, those Escapement's examples drive on a Pico 2 (the LED, two
+// flags and the probe), light leds 1 to 4 and come out on gp[2] to gp[5] of the header
+// J1, for a logic analyser.
 
 `default_nettype none
 
@@ -14,6 +18,8 @@ module top #(
 ) (
 	input  wire clk25,
 	output wire led,
+	output wire [3:0] leds,  // led[1] to led[4]: GPIO 25, 2, 3 and 4
+	output wire [3:0] gp,    // gp[2] to gp[5]: the same
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
 	input  wire ftdi_txd,    // from its TX: the console's input
 	inout  wire i2c0_sda,
@@ -40,7 +46,9 @@ always @ (posedge clk)
 		por <= por + 5'd1;
 wire rst_n = por[4];
 
-wire [1:0] scl_low, sda_low;
+wire [1:0]  scl_low, sda_low;
+wire [31:0] gpio;
+wire [3:0]  shown = {gpio[4], gpio[3], gpio[2], gpio[25]};
 
 soc #(
 	.DTM ("ECP5")
@@ -49,6 +57,7 @@ soc #(
 	.rst_n   (rst_n),
 	.uart_tx     (ftdi_rxd),
 	.uart_rx     (ftdi_txd),
+	.gpio        (gpio),
 	.i2c_scl_low (scl_low),
 	.i2c_sda_low (sda_low),
 	.i2c_scl_in  ({i2c1_scl, i2c0_scl}),
@@ -64,5 +73,7 @@ reg [22:0] blink = 23'd0;
 always @ (posedge clk)
 	blink <= blink + 23'd1;
 assign led = (blink[22] && rst_n) == (LED_ON != 0);
+assign leds = LED_ON != 0 ? shown : ~shown;
+assign gp = shown;
 
 endmodule

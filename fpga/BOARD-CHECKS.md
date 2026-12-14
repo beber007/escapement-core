@@ -110,6 +110,15 @@ It must find the devices actually on the bus. Then type `i2c.fs` and `sht4x.fs` 
 the Forth's console, as `tools/check_forth.py --i2c` does in the simulation. The
 measures should read the room's temperature and humidity.
 
+## 8. Escapement's port
+
+`make -C sw/edf port`, then load `sw/edf/build-port/LatencyPico2.elf` as in step 3. The
+simulation gives a mean of 460.0 cycles. `IPCPico2.elf`, read with `--dump Results 10`
+after 5 s, must pass the criteria of Escapement's `tools/pico2_check.py` (README.md,
+"Escapement's port"). `TaskLEDPico2.elf` drives leds 1 to 4, GPIO 25, 2 and 3 once every
+10, 20 and 60 ms and the probe, GPIO 4, at 500 Hz: too fast to see. On gp[2] to gp[5] a
+logic analyser should find the periods the simulation gives.
+
 ## Afterwards
 
 Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and

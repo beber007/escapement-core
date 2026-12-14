@@ -417,11 +417,14 @@ bool in_sram(uint32_t a, uint64_t n) {
 void usage() {
 	fprintf(stderr,
 		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
-		"               [--input FILE [--paced]] [--console] [--i2c-log]\n"
+		"               [--set NAME VALUE]... [--gpio-log FILE] [--input FILE [--paced]]\n"
+		"               [--console] [--i2c-log]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With an image that has Results, stops once it counts N instances (default 100)\n"
 		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
-		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\".\n"
+		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\". --set NAME\n"
+		"  VALUE: the word at NAME written before the core starts. --gpio-log FILE: each\n"
+		"  change of the GPIO, as \"CYCLE VALUE\", VALUE in hex (tools/check_gpio.py).\n"
 		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
 		"  --paced: after each CR, waits for the SoC to end a line before sending more.\n"
 		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n");
@@ -435,8 +438,9 @@ int main(int argc, char **argv) {
 	uint64_t max_cycles = 200000000;
 	unsigned instances = 100;
 	std::vector<std::string> symbols;
-	std::vector<std::pair<std::string, uint32_t>> dumps;
+	std::vector<std::pair<std::string, uint32_t>> dumps, sets;
 	const char *input = nullptr;
+	const char *gpio_log = nullptr;
 	bool console = false;
 	bool i2c_log = false;
 	bool paced = false;
@@ -452,6 +456,12 @@ int main(int argc, char **argv) {
 			std::string name = argv[++i];
 			dumps.emplace_back(name, strtoul(argv[++i], nullptr, 0));
 		}
+		else if (a == "--set" && i + 2 < argc) {
+			std::string name = argv[++i];
+			sets.emplace_back(name, strtoul(argv[++i], nullptr, 0));
+		}
+		else if (a == "--gpio-log" && i + 1 < argc)
+			gpio_log = argv[++i];
 		else if (a == "--input" && i + 1 < argc)
 			input = argv[++i];
 		else if (a == "--console")
@@ -479,6 +489,15 @@ int main(int argc, char **argv) {
 	Elf elf;
 	if (!elf.load(path, mem))
 		return 2;
+	for (auto &s : sets) {
+		auto it = elf.symbols.find(s.first);
+		if (it == elf.symbols.end() || !in_sram(it->second, 4)) {
+			fprintf(stderr, "soc_sim: %s: not a symbol in SRAM\n", s.first.c_str());
+			return 2;
+		}
+		for (int k = 0; k < 4; k++)
+			mem.write_byte(it->second - SRAM_BASE + k, s.second >> 8 * k);
+	}
 	Serial serial;
 	serial.paced = paced;
 	auto div = items.table.find("uart div");
@@ -529,6 +548,13 @@ int main(int argc, char **argv) {
 	top.p_rst__n.set<bool>(true);
 	top.step();
 
+	FILE *gpio_file = nullptr;
+	if (gpio_log && !(gpio_file = fopen(gpio_log, "w"))) {
+		fprintf(stderr, "soc_sim: %s: cannot write it\n", gpio_log);
+		return 2;
+	}
+	uint32_t gpio = 0;
+
 	Bus buses[2] = {Bus(0), Bus(1)};
 	buses[0].log = buses[1].log = i2c_log;
 	uint64_t cycle = 0;
@@ -555,6 +581,10 @@ int main(int argc, char **argv) {
 		top.step();
 		top.p_clk.set<bool>(false);
 		top.step();
+		if (gpio_file && top.p_gpio.get<uint32_t>() != gpio) {
+			gpio = top.p_gpio.get<uint32_t>();
+			fprintf(gpio_file, "%llu %08x\n", (unsigned long long)cycle, gpio);
+		}
 		int byte = serial.tx(top.p_uart__tx.get<bool>());
 		if (byte >= 0)
 			putchar(byte);
@@ -573,6 +603,8 @@ int main(int argc, char **argv) {
 	}
 
 	restore_terminal();
+	if (gpio_file)
+		fclose(gpio_file);
 	if (console)
 		printf("\n");
 	printf("%llu cycles\n", (unsigned long long)cycle);
