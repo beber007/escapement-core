@@ -84,7 +84,14 @@ up weakly; the hub's own pull-ups are what make 100 kHz work.
 
 `sw/edf/I2cCheck.elf` scans both buses and reads the SHT4x and the ADXL345 from C, and
 `tools/check_forth.py --i2c` types `i2c.fs` and `sht4x.fs`, unchanged, at the Forth's
-console. Both pass in the simulation.
+console. Both pass in the simulation, and `adxl345.fs` does too, typed after
+`i2c.fs`: 0, 0 and 998 mg, the device flat.
+
+`hub.fs`, which serves both sensors and the display on one bus, compiles but does not
+keep its pace: it takes the chip for an RP2350 and runs its word every millisecond, as
+on a Pico 2, and at 12.5 MHz a run took up to 133 us, past the trial's budget of a tenth
+of the period, so every run was cut (soc_sim, 2026-12-14). The core runs it 12 times
+slower than a Pico 2's 150 MHz.
 
 ## What should match
 
