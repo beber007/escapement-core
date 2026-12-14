@@ -326,6 +326,17 @@ nothing is optimised away and every path runs from register to register.
   taken from registers instead, the unit made 16.45, 15.71 and 15.52 MHz, no faster.
   The longest paths run through the multiplier and the CSR unit's interrupt logic.
   Probably the extra logic spreads the rest of the design out.
+- Where it goes (2026-12-14, the unit with windows, seeds 1 and 2: 15.34 and 15.77 MHz
+  as it is). A flip-flop on the unit's interrupt lines, between the test that the best
+  slot preempts and Hazard3's interrupt controller, gave 18.06 and 17.02 MHz, as much as
+  the lines cut off altogether (17.71 and 16.89). That path is the comparison of the
+  best deadline with that of the task on top, then the priority of 80 interrupts, which
+  Hazard3 takes unregistered here (`IRQ_INPUT_BYPASS`), then the trap. The flip-flop
+  would cost every preemption a cycle, and is not in. Beyond it nothing single stood
+  out: taking `EDFNEXT`, `EDFSTART` or the claim out of the unit, on top of the
+  flip-flop, left 16.6 to 18.4 MHz. 4 slots instead of 8 made no difference, and 2
+  slots gave 17.2 and 17.3. Nor did a slower multiplier, no branch predictor or the
+  slower branch comparison help: Hazard3's options gave 15.3 to 16.4 MHz.
 - The synthesis itself moves these figures. Adding a wire tied to 0 to the CSR unit,
   for the overrun line, took the plain core from 13,282 cells and 19.3 MHz on average
   to 12,818 and 20.2, with the same logic: yosys and abc depend on the order of the
