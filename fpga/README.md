@@ -87,11 +87,12 @@ up weakly; the hub's own pull-ups are what make 100 kHz work.
 console. Both pass in the simulation, and `adxl345.fs` does too, typed after
 `i2c.fs`: 0, 0 and 998 mg, the device flat.
 
-`hub.fs`, which serves both sensors and the display on one bus, compiles but does not
-keep its pace: it takes the chip for an RP2350 and runs its word every millisecond, as
-on a Pico 2, and at 12.5 MHz a run took up to 133 us, past the trial's budget of a tenth
-of the period, so every run was cut (soc_sim, 2026-12-14). The core runs it 12 times
-slower than a Pico 2's 150 MHz.
+`hub.fs` serves both sensors and the display on one bus. When it ran its word every
+millisecond on an RP2350, every run here went over the trial's budget of a tenth of the
+period, 100 us, and was cut. Since escapement-forth's pull request #64 it runs it every
+10 ms on every chip. With `oled.fs` the display is then written, but a run took up to
+1,011 us, and 36 of 479 went over the budget of 1 ms and were cut (soc_sim,
+2026-12-14). The clock, 12.5 MHz, is twelve times slower than a Pico 2's.
 
 ## What should match
 
