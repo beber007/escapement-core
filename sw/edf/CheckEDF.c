@@ -59,14 +59,15 @@ const UINT32 CheckTasks[8][3] = {
 const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 #endif
 
-/* What the checker must know of the kernel: EDF_LEAD, and bit 8 for EDF_TIES_PREEMPT. */
+/* What the checker must know of the kernel: EDF_LEAD, bit 8 for EDF_TIES_PREEMPT, and
+** from bit 16 the cycles of a tick. */
 #ifndef EDF_LEAD
 #define EDF_LEAD 0
 #endif
 #ifdef EDF_TIES_PREEMPT
-volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8;
+volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
 #else
-volatile UINT32 CheckConfig = EDF_LEAD;
+volatile UINT32 CheckConfig = EDF_LEAD | (UINT32)EDF_TICK_CYCLES << 16;
 #endif
 
 volatile UINT32 TraceCount;
@@ -240,10 +241,11 @@ static void Log(UINT32 type, UINT32 slot)
      __asm volatile ("csrsi mstatus, 8");
 }
 
-/* Spin: Some 150 cycles a tick of the task's execution, preemptions aside. */
+/* Spin: About a tick's cycles for each tick of the task's execution, preemptions
+** aside. */
 static void Spin(UINT32 ticks)
 {
-  for (volatile UINT32 i = 0; i < ticks * 150 / 7; i++)
+  for (volatile UINT32 i = 0; i < ticks * EDF_TICK_CYCLES / 7; i++)
      ;
 }
 

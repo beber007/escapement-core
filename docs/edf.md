@@ -382,14 +382,19 @@ new logic, checked only in simulation.
 ## On a board
 
 `fpga/` puts the core of `tb-edfw` on a ULX3S 85F (LFE5U-85F) at 12.5 MHz, with 64 KiB
-of SRAM that neither port waits for, and Hazard3's debug module on the FPGA's JTAG
-port. Its README says how to build it and run an image.
+of SRAM that neither port waits for, Hazard3's debug module on the FPGA's JTAG port, a
+UART for a console and two I2C controllers with the RP2350's registers. Its README says
+how to build it and run an image. There a tick is 125 cycles, 10 us.
 
 Without wait states or contention, its figures are not the table's: the same sources,
 built for its memory, give 43.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
-8.0 for `LatencyTickWL`. The SoC, simulated whole, and `tb-edfw --no-contention` agree
-on these to the cycle. The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the
-overrun handler moved the code, which shows how much placement matters without wait
-states. `CheckEDFW` passes on the SoC too. Placed and routed, the SoC reaches
-18.2 MHz and uses a quarter of the logic cells and 66 of the 208 block RAMs, 64 of them
-for its SRAM.
+7.0 for `LatencyTickWL`, which the shorter tick moves from 8.0. The SoC, simulated
+whole, and `tb-edfw --no-contention` agreed on these to the cycle at a tick of 150.
+The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler moved
+the code, which shows how much placement matters without wait states. `CheckEDFW`
+passes on the SoC too. Placed and routed, the SoC reaches 15.5 MHz and uses 29 % of the
+logic cells and 66 of the 208 block RAMs, 64 of them for its SRAM.
+
+Escapement Forth runs on the SoC, its console the idle loop and its slots the kernel's
+tasks (`sw/forth`), and its I2C examples run there unchanged; `tools/check_forth.py`
+checks both in the simulation.

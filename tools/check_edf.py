@@ -41,7 +41,7 @@ import sys
 
 LATENCY = 2          # ticks from when an instance should run to its start
 LATENCY_CYCLES = 120 # cycles from when an instance should run to its logged start
-TICK = 150           # cycles a tick, EDF_TICK_CYCLES in sw/edf/edf.h
+TICK = 150           # cycles a tick, EDF_TICK_CYCLES, unless the image's CheckConfig gives it
 RELEASE = 2          # cycles from a tick's edge to a release the unit can select
 CLAIM = 25           # cycles a start is logged after its claim, at the least
 START, END, PEND, DL = 0, 1, 2, 3
@@ -71,6 +71,8 @@ def main():
             sys.exit(f"check_edf.py: no dump of {name} on the input")
     config = symbols.get("CheckConfig", 0)
     lead, ties = config & 0xff, bool(config >> 8 & 1)
+    global TICK
+    TICK = config >> 16 or TICK
 
     def preempts(dl, top_dl):
         return before(dl, top_dl) or (ties and dl == top_dl)

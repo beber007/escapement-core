@@ -88,9 +88,10 @@ $(BUILD)/CheckOverrunStop.elf: CheckOverrun.c $(DEPS)
 	$(CC) $(CFLAGS) -DCHECK_STOP -T edf.ld $(KERNEL) $< -o $@
 
 # The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
-# stack starts at its top.
+# stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.
 fpga:
-	$(MAKE) BUILD=build-fpga EXTRA=-Wl,--defsym=__sram_size=0x10000 all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf
+	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 -DEDF_TICK_CYCLES=125" \
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf
 
 # The console, on the SoC's UART: for the SoC only.
 $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
