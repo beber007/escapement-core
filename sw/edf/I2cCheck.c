@@ -3,7 +3,8 @@
 ** The SoC's I2C controllers, checked from C as Escapement Forth's examples/i2c.fs drives
 ** them: each port taken out of reset and set for 100 kHz with a Pico 2's counts, its bus
 ** scanned, then a measure of the SHT4x at $44 read and its CRCs checked, and the ADXL345's
-** id read at $53. Prints one line a port. For the SoC only (make -C sw/edf fpga):
+** id read at $53, then two of its registers, a restart between. Prints one line a
+** port. For the SoC only (make -C sw/edf fpga):
 ** fpga/build-sim/soc_sim build-fpga/I2cCheck.elf.
 */
 #include "Escapement.h"
@@ -152,6 +153,18 @@ int main(void)
      while (REG(i2c + IC_RXFLR) < 1 && Cycles() - start < 125000);
      Text(", adxl345 id ");
      Hex(REG(i2c + IC_RXFLR) ? REG(i2c + IC_DATA_CMD) & 0xff : 0, 2);
+     /* A read, then a restart and another: the first byte not acknowledged, so that the
+     ** device lets SDA go for the restart. Registers $00 and $01: E5 and 00. */
+     REG(i2c + IC_DATA_CMD) = 0x00;
+     REG(i2c + IC_DATA_CMD) = 0x100;
+     REG(i2c + IC_DATA_CMD) = 0x700;
+     start = Cycles();
+     while (REG(i2c + IC_RXFLR) < 2 && Cycles() - start < 125000);
+     Text(", restart");
+     while (REG(i2c + IC_RXFLR) > 0) {
+        UartPut(' ');
+        Hex(REG(i2c + IC_DATA_CMD) & 0xff, 2);
+     }
      Text("\r\n");
   }
   Text("done\r\n");

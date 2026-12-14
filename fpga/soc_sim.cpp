@@ -401,10 +401,13 @@ struct Serial {
 
 struct termios saved_terminal;
 bool raw_terminal = false;
+int saved_flags = -1;   // stdin's, which the shell shares: O_NONBLOCK taken off again
 
 void restore_terminal() {
 	if (raw_terminal)
 		tcsetattr(0, TCSANOW, &saved_terminal);
+	if (saved_flags >= 0)
+		fcntl(0, F_SETFL, saved_flags);
 }
 
 bool in_sram(uint32_t a, uint64_t n) {
@@ -498,9 +501,10 @@ int main(int argc, char **argv) {
 			raw.c_cc[VTIME] = 0;
 			tcsetattr(0, TCSANOW, &raw);
 			raw_terminal = true;
-			atexit(restore_terminal);
 		}
-		fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
+		saved_flags = fcntl(0, F_GETFL);
+		fcntl(0, F_SETFL, saved_flags | O_NONBLOCK);
+		atexit(restore_terminal);
 	}
 	setvbuf(stdout, nullptr, _IONBF, 0);
 	bool latency = elf.symbols.count("Results");

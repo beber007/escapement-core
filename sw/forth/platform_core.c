@@ -59,12 +59,12 @@ void *memcpy(void *d, const void *s, size_t n)
 static void Pump(void)
 {
   INT32 c;
-  while ((c = UartGet()) >= 0) {
-     if (c == BREAK_CHAR)
-        Breaks += 1;
-     if (InputHead - InputTail < INPUT)
+  while ((c = UartGet()) >= 0)
+     if (InputHead - InputTail < INPUT) {   /* else lost, a Ctrl-C too, uncounted */
+        if (c == BREAK_CHAR)
+           Breaks += 1;
         Input[InputHead++ % INPUT] = (uint8_t)c;
-  }
+     }
 }
 
 static void Send(char c)

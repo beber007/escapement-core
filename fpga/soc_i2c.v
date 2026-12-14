@@ -97,7 +97,7 @@ localparam TX_ABRT   = 6;
 localparam ACTIVITY  = 8;
 localparam STOP_DET  = 9;
 localparam START_DET = 10;
-localparam RAW_KEPT  = 13'h070b;
+localparam RAW_KEPT  = 13'h074b;   // what IC_CLR_INTR clears
 
 localparam CMD_READ    = 8;
 localparam CMD_STOP    = 9;
@@ -204,6 +204,7 @@ reg [8:0]  out;         // the bits to send, the first at 8; 1 lets SDA go
 reg [8:0]  in;          // the bits read
 reg [3:0]  bits;
 reg [16:0] tc;          // time in the state, in cycles of 150 MHz
+reg        abort_stop;  // an abort asked: a stop once SCL is next low
 
 reg [2:0]  scl_sync, sda_sync;
 wire       scl = scl_sync[2];
@@ -212,6 +213,11 @@ wire       sda = sda_sync[2];
 wire       busy = state != E_IDLE;
 wire       stopping = state == E_STOP_LOW || state == E_STOP_RISE ||
                       state == E_STOP_HIGH || state == E_BUF;
+
+// A read's last byte before a stop, a restart or a write is not acknowledged. With the
+// TX FIFO empty, the byte is acknowledged and the bus held: an entry written then must
+// be another read.
+wire read_nack = stop_after || (!tx_empty && (!tx_head[CMD_READ] || tx_head[CMD_RESTART]));
 
 // Register accesses that change the engine's state
 wire wr_data   = wen && dp_addr == IC_DATA_CMD && !off && !flushed;
@@ -297,6 +303,7 @@ always @ (posedge clk or negedge rst_n) begin
 		in <= 9'h0;
 		bits <= 4'd0;
 		tc <= 17'h0;
+		abort_stop <= 1'b0;
 		scl_low <= 1'b0;
 		sda_low <= 1'b0;
 	end else if (held) begin
@@ -329,6 +336,7 @@ always @ (posedge clk or negedge rst_n) begin
 		stop_after <= 1'b0;
 		bits <= 4'd0;
 		tc <= 17'h0;
+		abort_stop <= 1'b0;
 		scl_low <= 1'b0;
 		sda_low <= 1'b0;
 	end else begin
@@ -394,9 +402,14 @@ always @ (posedge clk or negedge rst_n) begin
 			tc <= 17'h0;
 			state <= E_LOW;
 		end
-		E_LOW: begin
+		E_LOW: if (abort_stop) begin
+			tc <= 17'h0;
+			state <= E_STOP_LOW;
+		end else begin
+			// A read's acknowledge, decided as it goes out: none for its last byte, before
+			// a stop, a restart or a write, which must find SDA free.
 			if (tc >= t_hold)
-				sda_low <= !out[8];
+				sda_low <= mode == M_READ && bits == 4'd8 ? !read_nack : !out[8];
 			if (tc >= {1'b0, lcnt} && tc >= t_hold) begin
 				scl_low <= 1'b0;
 				state <= E_RISE;
@@ -417,7 +430,9 @@ always @ (posedge clk or negedge rst_n) begin
 		end
 		E_BYTE: begin
 			tc <= 17'h0;
-			if (mode == M_ADDR) begin
+			if (abort_stop) begin
+				state <= E_STOP_LOW;
+			end else if (mode == M_ADDR) begin
 				if (in[0]) begin
 					abrt_source <= (32'h1 << ADDR_NOACK) | {4'h0, tx_count, 23'h0};
 					tx_flush = 1'b1;
@@ -443,7 +458,9 @@ always @ (posedge clk or negedge rst_n) begin
 		end
 		E_NEXT: begin
 			tc <= 17'h0;
-			if (!tx_empty && !flushed) begin
+			if (abort_stop) begin
+				state <= E_STOP_LOW;
+			end else if (!tx_empty && !flushed) begin
 				if (!fresh && (tx_head[CMD_READ] != reading || tx_head[CMD_RESTART])) begin
 					reading <= tx_head[CMD_READ];
 					state <= E_RS_LOW;
@@ -459,7 +476,10 @@ always @ (posedge clk or negedge rst_n) begin
 				end
 			end
 		end
-		E_RS_LOW: begin
+		E_RS_LOW: if (abort_stop) begin
+			tc <= 17'h0;
+			state <= E_STOP_LOW;
+		end else begin
 			if (tc >= t_hold)
 				sda_low <= 1'b0;
 			if (tc >= {1'b0, lcnt} && tc >= t_hold) begin
@@ -478,6 +498,7 @@ always @ (posedge clk or negedge rst_n) begin
 			state <= E_START;
 		end
 		E_STOP_LOW: begin
+			abort_stop <= 1'b0;
 			if (tc >= t_hold)
 				sda_low <= 1'b1;
 			if (tc >= {1'b0, lcnt} && tc >= t_hold) begin
@@ -532,10 +553,10 @@ always @ (posedge clk or negedge rst_n) begin
 				tx_flush = 1'b1;
 				raw[TX_ABRT] <= 1'b1;
 				flushed <= 1'b1;
-				if (busy && !stopping) begin
-					tc <= 17'h0;
-					state <= E_STOP_LOW;
-				end
+				// The stop waits for SCL to be low: pulling SDA down while it is high would
+				// be a start.
+				if (busy && !stopping)
+					abort_stop <= 1'b1;
 			end
 		end
 
