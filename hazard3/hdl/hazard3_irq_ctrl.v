@@ -3,6 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-15): IRQ_IMPLEMENTED, the lines that exist;
+// otherwise Hazard3 v1.0-rc1.
+
 `default_nettype none
 
 // Hazard3 interrupt controller. Support for up to 512 external interrupt
@@ -60,7 +63,9 @@ wire [NUM_IRQS-1:0] irq_r;
 genvar g;
 generate
 for (g = 0; g < NUM_IRQS; g = g + 1) begin: irq_reg_loop
-	if (IRQ_INPUT_BYPASS[g]) begin: no_reg
+	if (!IRQ_IMPLEMENTED[g]) begin: none
+		assign irq_r[g] = 1'b0;
+	end else if (IRQ_INPUT_BYPASS[g]) begin: no_reg
 		assign irq_r[g] = irq[g];
 	end else begin: have_reg
 		reg q;
@@ -101,7 +106,7 @@ always @ (posedge clk or negedge rst_n) begin: update_irq_reg_arrays
 		meifa <= {NUM_IRQS{1'b0}};
 		meipra <= {4*NUM_IRQS{1'b0}};
 	end else begin
-		for (i = 0; i < NUM_IRQS; i = i + 1) begin
+		for (i = 0; i < NUM_IRQS; i = i + 1) if (IRQ_IMPLEMENTED[i]) begin
 			// CSR write update. Note raw wdata is used for array indexing --
 			// necessary for correctness, and also avoid a loop with rdata.
 			if (wen_m_mode && addr == MEIEA && wdata_raw[4:0] == i / 16) begin

@@ -4,7 +4,7 @@
 \*****************************************************************************/
 
 // Changed in escapement-core (2026-12-13): EXTENSION_XH3EDF, EDF_SLOTS, EDF_IRQ_BASE and REGFILE_WINDOWS
-// (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+// (docs/edf.md), and IRQ_IMPLEMENTED (2026-12-15); otherwise Hazard3 v1.0-rc1.
 
 // Hazard3 CPU configuration parameters
 
@@ -167,6 +167,11 @@ parameter IRQ_PRIORITY_BITS   = 0,
 // to reduce latency by one cycle. Can be applied on an IRQ-by-IRQ basis.
 // Ignored if EXTENSION_XH3IRQ is disabled.
 parameter IRQ_INPUT_BYPASS    = {NUM_IRQS{1'b0}},
+
+// IRQ_IMPLEMENTED: the external interrupts that exist, a bit each. The others
+// have no line, and their bits of meiea, meifa and meipra read 0 and ignore
+// writes, so that their logic goes; their numbers are kept. All by default.
+parameter IRQ_IMPLEMENTED     = {NUM_IRQS{1'b1}},
 
 // EXTENSION_XH3EDF: escapement-core's scheduler of tasks (hazard3_edf.v). It
 // drives the 16 external interrupts from EDF_IRQ_BASE, one a level of preemption,

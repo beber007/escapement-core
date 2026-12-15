@@ -455,6 +455,22 @@ nothing is optimised away and every path runs from register to register.
 - The second core and what the two share, a striped SRAM with a port for each, an
   arbiter in front of the peripherals and an exclusive monitor, took it to 55,733
   cells, 66 % of the 85F, and 14.49 MHz (2026-12-15, one seed).
+- Three changes then took the SoC to 17.16, 16.35 and 16.83 MHz on seeds 1 to 3, from
+  14.49, 14.65 and 14.91, and to 46,019 cells, 55 % of the 85F, with no cycle added
+  (2026-12-15). The critical path read in the netlist ran from the stack through the
+  test that the best preempts, the priority of 80 interrupts and `MEINEXT`'s read into
+  the merge of a CSR write with the read, and from there into the unit's write of
+  `EDFREL`: a path no instruction takes, an address being `MEINEXT` or `EDFREL`, not
+  both. The unit now merges its writes with its own read, which is the CSR unit's
+  whenever it is written; yosys proves the CSR unit's registers and outputs the same
+  before and after.
+  `absdl[top]` is kept in a register, which follows every write of `absdl`, so that the
+  test that the best preempts no longer reads it through the stack; a bounded proof
+  finds it equal for 16 cycles from reset. On the FPGA only, `IRQ_IMPLEMENTED` keeps
+  the lines the SoC has, 0 to 3, the spare 46 to 51 that software forces, and the
+  scheduler's 16; the others' bits of `meiea`, `meifa` and `meipra` read 0. The
+  flip-flop on the unit's interrupt lines above, tried on top, gave 16.79, 16.87 and
+  16.20 MHz: nothing more, and it is not in.
 
 ## Measured
 

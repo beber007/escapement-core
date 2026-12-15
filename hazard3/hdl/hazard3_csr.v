@@ -5,7 +5,8 @@
 
 // Changed in escapement-core (2026-12-13): Xh3edf's CSRs and its requests joined to the external interrupts
 // (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
-// registers move (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+// registers move (docs/edf.md); Xh3edf's writes merged with its own read (2026-12-15);
+// otherwise Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -365,6 +366,12 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		// stops the elaboration.
 		hazard3_edf_needs_xh3irq_16_irqs_and_4_priority_bits error ();
 	end
+	// The write merged with the unit's own read, which is rdata whenever the unit is
+	// written: the same value as wdata_update, without the path from every other CSR
+	// read, MEINEXT's above all, into the unit.
+	wire [XLEN-1:0] edf_wdata =
+		wtype == CSR_WTYPE_C ? edf_rdata & ~wdata :
+		wtype == CSR_WTYPE_S ? edf_rdata |  wdata : wdata;
 	hazard3_edf #(
 		.EDF_SLOTS  (EDF_SLOTS),
 		.EDF_LEVELS (EDF_LEVELS),
@@ -377,7 +384,7 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.wen_m_mode (wen_m_mode),
 		// A debugger's read must not claim a slot (EDFNEXT).
 		.ren_m_mode (ren_m_mode && !debug_mode),
-		.wdata      (wdata_update),
+		.wdata      (edf_wdata),
 		.rdata      (edf_rdata),
 		.irq_req    (edf_req),
 		.irq_overrun (edf_overrun),

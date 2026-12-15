@@ -263,6 +263,12 @@ exclusive monitor took it to 55,733 logic cells, 66 % of the 85F, 10,287 flip-fl
 164 RAM cells, and to 14.49 MHz (2026-12-15, one seed): it still meets 12.5 MHz, by
 16 %. The SRAM's 16 copies take 128 of the 208 block RAMs, the register files 4.
 
+Three changes to the scheduler's unit and the interrupt controller (`docs/edf.md`,
+"Cost") then took it to 46,019 cells, 55 % of the 85F, and to 17.16, 16.35 and 16.83
+MHz on seeds 1 to 3, with no cycle added (2026-12-15): 31 % above 12.5 MHz at the
+least. The interrupt lines the SoC does not have are gone: of the RP2350's 52, it keeps
+TIMER0's 0 to 3 and the spare 46 to 51, which software forces.
+
 ## What should match
 
 The board, `soc_sim` and `tb-edfw --no-contention` should give the same cycle counts

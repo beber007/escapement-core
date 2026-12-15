@@ -4,7 +4,7 @@
 \*****************************************************************************/
 
 // Changed in escapement-core (2026-12-13): the parameters EXTENSION_XH3EDF, EDF_SLOTS, EDF_IRQ_BASE and
-// REGFILE_WINDOWS passed on (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+// REGFILE_WINDOWS passed on (docs/edf.md), and IRQ_IMPLEMENTED (2026-12-15); otherwise Hazard3 v1.0-rc1.
 
 // Pass-through of parameters defined in hazard3_config.vh, so that these can
 // be set at instantiation rather than editing the config file, and will flow
@@ -46,6 +46,7 @@
 .NUM_IRQS            (NUM_IRQS),
 .IRQ_PRIORITY_BITS   (IRQ_PRIORITY_BITS),
 .IRQ_INPUT_BYPASS    (IRQ_INPUT_BYPASS),
+.IRQ_IMPLEMENTED     (IRQ_IMPLEMENTED),
 .EXTENSION_XH3EDF    (EXTENSION_XH3EDF),
 .EDF_SLOTS           (EDF_SLOTS),
 .EDF_BUDGET_BITS     (EDF_BUDGET_BITS),

@@ -139,6 +139,9 @@ reg                 sel_ok;      // EDFSEL was written a slot number below EDF_S
 reg [W_DEPTH-1:0]   depth;
 reg [W_SLOT-1:0]    stack [0:EDF_LEVELS-1];
 wire [W_SLOT-1:0]   top = stack[depth - 1'b1];
+// absdl[top], kept as a copy that every write of absdl follows, so that the test that
+// the best preempts does not read absdl through the stack.
+reg  [31:0]         top_dl;
 
 // The ready slot of the earliest deadline, the lowest index among equals, registered.
 reg [W_SLOT-1:0]    best_c;
@@ -181,9 +184,11 @@ end
 // A strictly earlier deadline preempts; with EDFCTRL[1] an equal one too, as
 // Escapement 0.2's ready queue puts a task arriving before those of its deadline.
 wire preempts = best_valid && ready[best] && depth < EDF_LEVELS && (depth == 0 ||
-	before(best_dl, absdl[top]) || (ties && best_dl == absdl[top]));
+	before(best_dl, top_dl) || (ties && best_dl == top_dl));
 wire claim = ren_m_mode && addr == EDFNEXT && preempts;
 wire done = wen_m_mode && addr == EDFDONE && depth != 0;
+// The slot on top after this cycle, whose absdl top_dl copies.
+wire [W_SLOT-1:0] top_next = claim ? best : done ? stack[depth - 2'd2] : top;
 
 genvar g;
 generate
@@ -256,6 +261,7 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		signal <= {EDF_SLOTS{1'b0}};
 		tbs <= 32'h0;
 		depth <= {W_DEPTH{1'b0}};
+		top_dl <= 32'h0;
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin
 			arrival[s] <= 32'h0;
 			period[s] <= 32'h0;
@@ -270,8 +276,10 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			ready[best] <= 1'b0;
 			stack[depth] <= best;
 			depth <= depth + 1'b1;
+			top_dl <= absdl[best];
 		end else if (done) begin
 			depth <= depth - 1'b1;
+			top_dl <= absdl[stack[depth - 2'd2]];
 			active[top] <= 1'b0;
 		end
 		for (s = 0; s < EDF_SLOTS; s = s + 1)
@@ -292,6 +300,8 @@ always @ (posedge clk or negedge rst_n) begin: slots
 				ready[s] <= 1'b1;
 				active[s] <= 1'b1;
 				absdl[s] <= arrival[s] + reldl[s];
+				if (s == top_next)
+					top_dl <= arrival[s] + reldl[s];
 				past[s] <= 1'b0;
 			end else if (periodic[s] && act && !before(now, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];   // the release skipped
@@ -305,6 +315,8 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			past[rel_slot] <= 1'b0;
 			arrival[rel_slot] <= now;
 			absdl[rel_slot] <= rel_dl;
+			if (rel_slot == top_next)
+				top_dl <= rel_dl;
 		end
 		if (rel_defer)
 			pending[sw_slot] <= 1'b1;
