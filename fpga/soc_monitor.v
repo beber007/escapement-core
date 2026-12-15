@@ -25,7 +25,9 @@
 
 `default_nettype none
 
-module soc_monitor (
+module soc_monitor #(
+	parameter W_SRAM = 16      // the SRAM's bytes, 2^W_SRAM, mirrored over its range
+) (
 	input  wire        clk,
 	input  wire        rst_n0,     // core 0's reset
 	input  wire        rst_n1,     // core 1's
@@ -51,12 +53,15 @@ module soc_monitor (
 
 wire take0 = hready0 && htrans0[1];
 wire take1 = hready1 && htrans1[1];
-wire [28:0] g0 = haddr0[31:3];
-wire [28:0] g1 = haddr1[31:3];
+// A granule by its place in the SRAM alone: a write through a mirror of an address
+// clears the reservation of the address.
+localparam W_G = W_SRAM - 3;
+wire [W_G-1:0] g0 = haddr0[W_SRAM-1:3];
+wire [W_G-1:0] g1 = haddr1[W_SRAM-1:3];
 wire same = g0 == g1;
 
 reg        res_v0, res_v1;
-reg [28:0] res_a0, res_a1;
+reg [W_G-1:0] res_a0, res_a1;
 
 wire xw0 = take0 && sel0 && hwrite0 && hexcl0;
 wire xw1 = take1 && sel1 && hwrite1 && hexcl1;
@@ -76,12 +81,12 @@ wire w1 = take1 && sel1 && hwrite1 && pass1;
 // that phase, which the SRAM may stretch by a cycle when both cores write one stripe.
 // A read taken before then does not see it.
 reg        pend0, pend1;
-reg [28:0] pend_g0, pend_g1;
+reg [W_G-1:0] pend_g0, pend_g1;
 
 always @ (posedge clk or negedge rst_n0) begin
 	if (!rst_n0) begin
 		pend0 <= 1'b0;
-		pend_g0 <= 29'h0;
+		pend_g0 <= {W_G{1'b0}};
 	end else if (hready0) begin
 		pend0 <= w0;
 		pend_g0 <= g0;
@@ -91,7 +96,7 @@ end
 always @ (posedge clk or negedge rst_n1) begin
 	if (!rst_n1) begin
 		pend1 <= 1'b0;
-		pend_g1 <= 29'h0;
+		pend_g1 <= {W_G{1'b0}};
 	end else if (hready1) begin
 		pend1 <= w1;
 		pend_g1 <= g1;
@@ -101,7 +106,7 @@ end
 always @ (posedge clk or negedge rst_n0) begin
 	if (!rst_n0) begin
 		res_v0 <= 1'b0;
-		res_a0 <= 29'h0;
+		res_a0 <= {W_G{1'b0}};
 		hexokay0 <= 1'b1;
 	end else begin
 		if (xr0) begin
@@ -121,7 +126,7 @@ end
 always @ (posedge clk or negedge rst_n1) begin
 	if (!rst_n1) begin
 		res_v1 <= 1'b0;
-		res_a1 <= 29'h0;
+		res_a1 <= {W_G{1'b0}};
 		hexokay1 <= 1'b1;
 	end else begin
 		if (xr1) begin

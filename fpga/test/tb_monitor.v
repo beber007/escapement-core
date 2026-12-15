@@ -7,7 +7,9 @@
 // by default), then each counter must equal the sc.w that held on it, all cores
 // together: one more means two increments read the same value, one fewer a write lost.
 // Between the lr.w and its sc.w, 0 to 7 cycles, where the other core may write.
-// The sc.w that failed are counted, and must occur.
+// The sc.w that failed are counted, and must occur. Core 1 reaches the counters through
+// the SRAM's mirror at +64 KiB, core 0 at their own addresses, and the plain writes
+// through either: a write must clear a reservation made through the other address.
 //
 //   iverilog -g2005 -o tb_monitor fpga/test/tb_monitor.v fpga/soc_monitor.v \
 //       fpga/soc_sram.v && vvp tb_monitor
@@ -140,7 +142,7 @@ initial begin
 				if (st[c] == 5) begin
 					if (gap[c] == 0) begin
 						htrans[c] = 2'b10; hexcl[c] = 1; hwrite[c] = 1;
-						haddr[c] = 4 * ctr[c];
+						haddr[c] = 4 * ctr[c] | c << 16;
 						st[c] = 2;
 					end else
 						gap[c] = gap[c] - 1;
@@ -152,13 +154,13 @@ initial begin
 						if (st[c] != 4)
 							ctr[c] = r[3:2] % N_CTR;
 						htrans[c] = 2'b10; hexcl[c] = 1; hwrite[c] = 0;
-						haddr[c] = 4 * ctr[c];
+						haddr[c] = 4 * ctr[c] | c << 16;
 						st[c] = 1;
 					end else if (r[4]) begin
 						// A plain access: a read anywhere, a write off the counters.
 						htrans[c] = 2'b10; hwrite[c] = r[5];
-						haddr[c] = r[5] ? (r[8:6] == 0 ? 12 : 16 + 4 * r[11:9]) :
-						           4 * r[11:8];
+						haddr[c] = (r[5] ? (r[8:6] == 0 ? 12 : 16 + 4 * r[11:9]) :
+						            4 * r[11:8]) | r[12] << 16;
 						st[c] = 3;
 					end
 				end
