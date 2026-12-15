@@ -105,7 +105,7 @@ $(BUILD)/CheckBudgetWL.elf: CheckBudget.c $(DEPS)
 # stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 -DEDF_TICK_CYCLES=125" \
-		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/SoakEDF.elf \
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/PmpCheck.elf build-fpga/SoakEDF.elf \
 		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf
 
 # The console, on the SoC's UART: for the SoC only.
@@ -114,6 +114,11 @@ $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 $(BUILD)/I2cCheck.elf: I2cCheck.c uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# The PMP's refusals, as Escapement's stack guard makes them: for the SoC only.
+$(BUILD)/PmpCheck.elf: PmpCheck.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 

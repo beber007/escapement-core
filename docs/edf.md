@@ -82,7 +82,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFOVR` | 0xbc8 | one overrun bit per slot, raising `mip.MTIP`; write 1 to clear |
 | `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
 | `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth, and the slot on top in bits 11:8 |
-| `EDFREL` | 0xbcb | write: release this event-driven slot; read: the time, so that `csrrw` gives the time of the release |
+| `EDFREL` | 0xbcb | write: release this event-driven slot, `csrrs` and `csrrc` taking their operand as `csrrw` does; read: the time, so that `csrrw` gives the time of the release |
 | `MWINDOWS` | 0xbcc | bit 0: traps switch register windows; off at reset |
 | `EDFLEAD` | 0xbcd | how many ticks early periodic tasks are released |
 | `EDFPHASE` | 0xbce | cycles since the last tick (read only) |
@@ -471,6 +471,20 @@ nothing is optimised away and every path runs from register to register.
   scheduler's 16; the others' bits of `meiea`, `meifa` and `meipra` read 0. The
   flip-flop on the unit's interrupt lines above, tried on top, gave 16.79, 16.87 and
   16.20 MHz: nothing more, and it is not in.
+- Four more took it to 20.88, 21.53 and 21.73 MHz, with 46,032 cells and no cycle added
+  (2026-12-15). The critical path had become Hazard3's own: the instruction decoded,
+  the load or store's address added, the PMP's 11 regions checked, and the result
+  stalling the pipeline. The stall now waits on whether the bus is free, not on the
+  PMP: an access the PMP refuses traps once the bus is free rather than at once, and
+  `sw/edf/PmpCheck.c` checks such refusals, alone and behind a store to the bus.
+  On the FPGA only regions 0 to 3 are dynamic; Escapement's stack guard takes region 0,
+  and 4 to 7 are off for good. Regions 8 to 10, the RP2350's hardwired ones, took
+  writes to their `pmpaddr` all the same, so their comparators were whole; they are
+  read only now, as on the chip. `EDFREL` takes the value written as it is, not
+  merged with its read, the time: `csrrs` and `csrrc` on it now write their operand,
+  which cuts a path through the unit's read. Xh3irq merges its writes with its own read
+  too, and the other CSRs' merge no longer reads either unit; yosys proves the CSR
+  unit's registers and outputs the same as before, `EDFREL` set apart.
 
 ## Measured
 

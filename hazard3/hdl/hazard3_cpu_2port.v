@@ -3,6 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
+// Changed in escapement-core (2026-12-15): core_aph_free_d, for the core's stall;
+// otherwise Hazard3 v1.0-rc1.
+
 // Dual-ported top level file for Hazard3 CPU. This file instantiates the
 // Hazard3 core, and interfaces its instruction fetch and load/store signals
 // to a pair of AHB5 master ports.
@@ -109,6 +112,7 @@ wire [W_DATA-1:0] core_rdata_i;
 wire              core_aph_req_d;
 wire              core_aph_excl_d;
 wire              core_aph_ready_d;
+wire              core_aph_free_d;
 wire              core_dph_ready_d;
 wire              core_dph_err_d;
 wire              core_dph_exokay_d;
@@ -150,6 +154,7 @@ hazard3_core #(
 	.bus_aph_req_d              (core_aph_req_d),
 	.bus_aph_excl_d             (core_aph_excl_d),
 	.bus_aph_ready_d            (core_aph_ready_d),
+	.bus_aph_free_d             (core_aph_free_d),
 	.bus_dph_ready_d            (core_dph_ready_d),
 	.bus_dph_err_d              (core_dph_err_d),
 	.bus_dph_exokay_d           (core_dph_exokay_d),
@@ -276,6 +281,7 @@ assign d_hwdata = bus_active_dph_s ? dbg_sbus_wdata : core_wdata_d;
 // use of the two-phase error response to cleanly squash a second load/store
 // chasing the faulting one down the pipeline.
 assign core_aph_ready_d  = d_hready && bus_gnt_d;
+assign core_aph_free_d   = d_hready && (!bus_hold_aph || bus_gnt_ds_prev[1]);
 assign core_dph_ready_d  = bus_active_dph_d && d_hready;
 assign core_dph_err_d    = bus_active_dph_d && d_hresp;
 assign core_dph_exokay_d = bus_active_dph_d && d_hexokay;

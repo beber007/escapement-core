@@ -5,8 +5,8 @@
 
 // Changed in escapement-core (2026-12-13): Xh3edf's CSRs and its requests joined to the external interrupts
 // (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
-// registers move (docs/edf.md); Xh3edf's writes merged with its own read (2026-12-15);
-// otherwise Hazard3 v1.0-rc1.
+// registers move (docs/edf.md); Xh3edf's and Xh3irq's writes merged with their own read
+// (2026-12-15); otherwise Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -145,10 +145,14 @@ localparam X0 = {XLEN{1'b0}};
 // ----------------------------------------------------------------------------
 // Names are (reg)_(field)
 
-// Generic update logic for write/set/clear of an entire CSR:
+// Generic update logic for write/set/clear of an entire CSR. The read of the interrupt
+// controller's and the scheduler's CSRs, rdata_ext, is left out: each merges its writes
+// with its own read, so that no path runs from MEINEXT's read into another CSR.
+reg [XLEN-1:0] rdata_local;
+reg [XLEN-1:0] rdata_ext;
 wire [XLEN-1:0] wdata_update =
-		wtype == CSR_WTYPE_C ? rdata & ~wdata :
-		wtype == CSR_WTYPE_S ? rdata |  wdata : wdata;
+		wtype == CSR_WTYPE_C ? rdata_local & ~wdata :
+		wtype == CSR_WTYPE_S ? rdata_local |  wdata : wdata;
 
 function [XLEN-1:0] update_nonconst;
 	input [XLEN-1:0] prev;
@@ -344,6 +348,9 @@ end
 // Custom external IRQ controller
 
 wire [XLEN-1:0] irq_ctrl_rdata;
+wire [XLEN-1:0] irq_ctrl_wdata =
+		wtype == CSR_WTYPE_C ? irq_ctrl_rdata & ~wdata :
+		wtype == CSR_WTYPE_S ? irq_ctrl_rdata |  wdata : wdata;
 wire            external_irq_pending;
 
 // Xh3edf: the scheduler's requests join the external interrupts (hazard3_edf.v).
@@ -385,6 +392,7 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		// A debugger's read must not claim a slot (EDFNEXT).
 		.ren_m_mode (ren_m_mode && !debug_mode),
 		.wdata      (edf_wdata),
+		.wdata_raw  (wdata),
 		.rdata      (edf_rdata),
 		.irq_req    (edf_req),
 		.irq_overrun (edf_overrun),
@@ -415,7 +423,7 @@ if (|EXTENSION_XH3IRQ) begin: have_irq_ctrl
 		.wen_m_mode           (wen_m_mode),
 		.ren_m_mode           (ren_m_mode),
 		.wdata_raw            (wdata),
-		.wdata                (wdata_update),
+		.wdata                (irq_ctrl_wdata),
 		.rdata                (irq_ctrl_rdata),
 
 		.trapreg_update_enter (trapreg_update_enter),
@@ -642,6 +650,7 @@ wire match_uro = U_MODE && !wen_soon;
 always @ (*) begin
 	decode_match = 1'b0;
 	rdata = {XLEN{1'b0}};
+	rdata_ext = {XLEN{1'b0}};
 	pmp_cfg_wen = 1'b0;
 	trig_cfg_wen = 1'b0;
 	case (addr)
@@ -1157,32 +1166,32 @@ always @ (*) begin
 
 	MEIEA: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MEIPA: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MEIFA: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MEIPRA: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MEINEXT: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MEICONTEXT: if (CSR_M_TRAP && EXTENSION_XH3IRQ) begin
 		decode_match = match_mrw;
-		rdata = irq_ctrl_rdata;
+		rdata_ext = irq_ctrl_rdata;
 	end
 
 	MWINDOWS: if (REGFILE_WINDOWS > 1) begin
@@ -1192,97 +1201,97 @@ always @ (*) begin
 
 	EDFCTRL: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFTIME: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFSEL: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFARR: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFPER: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFDL: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFABS: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFCFG: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFOVR: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFNEXT: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFLEAD: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFPHASE: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFSTART: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFBUD: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFUSED: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFMAX: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFRUN: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFREL: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	EDFDONE: if (EXTENSION_XH3EDF) begin
 		decode_match = match_mrw;
-		rdata = edf_rdata;
+		rdata_ext = edf_rdata;
 	end
 
 	MSLEEP: if (EXTENSION_XH3POWER) begin
@@ -1297,6 +1306,8 @@ always @ (*) begin
 
 	default: begin end
 	endcase
+	rdata_local = rdata;
+	rdata = rdata | rdata_ext;
 end
 
 assign illegal = (wen_soon || ren_soon) && !decode_match;

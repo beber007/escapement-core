@@ -27,8 +27,9 @@ through place and route only.
 - `soc_arbiter.v`: the peripherals' bus, shared by the two cores. When both reach a
   peripheral in the same cycle, core 1 waits a cycle; the one held then goes out before
   any new one, so core 0 may wait a cycle after it. SIO has a port for each core
-  instead. Core 1 reset during a write drops it, but for one already in its data phase
-  on a peripheral, which gets 0.
+  instead. Core 1 is reset a cycle after it is asked to be, starting no transfer in
+  that cycle: a write in its data phase completes, one still waiting for the SRAM or
+  the arbiter is dropped.
 - `soc_monitor.v`: the SRAM's global exclusive monitor, as the RP2350's bus has one, for
   `lr.w`, `sc.w` and the AMOs between the cores. Hazard3 keeps only a local monitor,
   and takes from the bus whether an exclusive access held. An `sc.w` holds only if no
@@ -268,6 +269,11 @@ Three changes to the scheduler's unit and the interrupt controller (`docs/edf.md
 MHz on seeds 1 to 3, with no cycle added (2026-12-15): 31 % above 12.5 MHz at the
 least. The interrupt lines the SoC does not have are gone: of the RP2350's 52, it keeps
 TIMER0's 0 to 3 and the spare 46 to 51, which software forces.
+
+Four more, in the core's stall and its PMP (`docs/edf.md`, "Cost"), took it to 20.88,
+21.53 and 21.73 MHz with as many cells (2026-12-15): 67 % above 12.5 MHz at the least.
+Of the PMP's eight dynamic regions the SoC keeps four, 0 to 3; Escapement's stack guard
+takes region 0.
 
 ## What should match
 

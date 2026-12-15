@@ -7,6 +7,9 @@
 
 // Physical memory protection unit
 
+// Changed in escapement-core (2026-12-15): a hardwired region's pmpaddr is read only, as
+// its pmpcfg already was; otherwise Hazard3 v1.0-rc1.
+
 module hazard3_pmp #(
 `include "hazard3_config.vh"
 ) (
@@ -108,7 +111,7 @@ always @ (posedge clk or negedge rst_n) begin: cfg_update
 						cfg_wdata[i % 4 * 8 + 3 +: 2];
 				end
 			end
-			if (cfg_addr == PMPADDR0 + i && !pmpcfg_l[i]) begin
+			if (cfg_addr == PMPADDR0 + i && !pmpcfg_l[i] && !PMP_HARDWIRED[i]) begin
 				if (PMP_GRAIN > 1) begin
 					pmpaddr[i] <= cfg_wdata[W_ADDR-3:0] | ~(~30'h0 << (PMP_GRAIN - 1));
 				end else begin

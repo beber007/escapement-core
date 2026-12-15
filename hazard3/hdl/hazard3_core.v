@@ -3,7 +3,9 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
-// Changed in escapement-core (2026-12-13): the windows of registers, REGFILE_WINDOWS (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+// Changed in escapement-core (2026-12-13): the windows of registers, REGFILE_WINDOWS (docs/edf.md); and
+// (2026-12-15) the load/store stall taken without the PMP's check, bus_aph_free_d; otherwise
+// Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -44,6 +46,9 @@ module hazard3_core #(
 	output reg                 bus_aph_req_d,
 	output wire                bus_aph_excl_d,
 	input  wire                bus_aph_ready_d,
+	// The load/store address phase would be taken now, were one requested: the stall
+	// needs no request, which waits for the PMP's check.
+	input  wire                bus_aph_free_d,
 	input  wire                bus_dph_ready_d,
 	input  wire                bus_dph_err_d,
 	input  wire                bus_dph_exokay_d,
@@ -443,6 +448,7 @@ end
 
 wire x_stall_muldiv;
 wire x_jump_req;
+reg  x_aph_req_nopmp_d;
 
 assign x_stall =
 	m_stall ||
@@ -451,7 +457,7 @@ assign x_stall =
 	x_stall_on_amo ||
 	x_stall_on_raw ||
 	x_stall_muldiv ||
-	bus_aph_req_d && !bus_aph_ready_d ||
+	x_aph_req_nopmp_d && !bus_aph_free_d ||
 	x_jump_req && !f_jump_rdy;
 
 wire m_sleep_stall_release;
@@ -686,10 +692,15 @@ always @ (*) begin
 		MEMOP_SB:  bus_hsize_d = HSIZE_BYTE;
 		default:   bus_hsize_d = HSIZE_WORD;
 	endcase
-	bus_aph_req_d = x_memop_vld && !(
+	bus_aph_req_d = x_aph_req_nopmp_d && !x_loadstore_pmp_fail;
+end
+
+// The request but for the PMP's check of the address, which comes late. The stall waits
+// on this one: an access the PMP refuses then traps once the bus is free, not at once.
+always @ (*) begin
+	x_aph_req_nopmp_d = x_memop_vld && !(
 		x_stall_on_raw ||
 		x_stall_on_exclusive_overlap ||
-		x_loadstore_pmp_fail ||
 		x_exec_pmp_fail ||
 		x_trig_break ||
 		x_unaligned_addr ||

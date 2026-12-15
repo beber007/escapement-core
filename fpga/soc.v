@@ -173,9 +173,20 @@ hazard3_reset_sync cpu_reset_sync (
 
 assign rst_n_cpu0 = rst_n_cpu;
 
+// Core 1 is reset a cycle after it is asked to be, by the PSM or the debugger, and
+// starts no transfer in that cycle: a write in its data phase then completes with its
+// data, where the reset would have zeroed it. Asked for one cycle, it is still reset.
+wire core1_stop = proc1_off || hart_reset_req[1];
+reg  core1_stop_r;
+always @ (posedge clk or negedge rst_n_cpu)
+	if (!rst_n_cpu)
+		core1_stop_r <= 1'b1;
+	else
+		core1_stop_r <= core1_stop;
+
 hazard3_reset_sync cpu1_reset_sync (
 	.clk       (clk),
-	.rst_n_in  (rst_n_cpu && !proc1_off && !hart_reset_req[1]),
+	.rst_n_in  (rst_n_cpu && !core1_stop_r),
 	.rst_n_out (rst_n_cpu1)
 );
 
@@ -407,9 +418,11 @@ assign d1_hresp = !d1_dphase_sram && arb_hresp1;
 assign d0_hrdata = d0_dphase_sram ? sram_d0_hrdata : sio_hrdata0 | arb_hrdata0;
 assign d1_hrdata = d1_dphase_sram ? sram_d1_hrdata : sio_hrdata1 | arb_hrdata1;
 
-// Core 1's ports idle while it is held in reset, whatever its outputs then.
-wire [1:0] d1_htrans_live = rst_n_cpu1 ? d1_htrans : 2'b00;
-wire [1:0] i1_htrans_live = rst_n_cpu1 ? i1_htrans : 2'b00;
+// Core 1's ports idle while it is held in reset, whatever its outputs then, and in the
+// cycle before.
+wire       core1_live = rst_n_cpu1 && !core1_stop;
+wire [1:0] d1_htrans_live = core1_live ? d1_htrans : 2'b00;
+wire [1:0] i1_htrans_live = core1_live ? i1_htrans : 2'b00;
 
 soc_sram sram (
 	.clk            (clk),

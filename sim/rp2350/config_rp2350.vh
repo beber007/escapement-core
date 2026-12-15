@@ -31,7 +31,13 @@ localparam CSR_COUNTER         = 1;
 localparam U_MODE              = 1;
 localparam PMP_REGIONS         = 11;
 localparam PMP_GRAIN           = 3;
+`ifdef ESCAPEMENT_FPGA
+// On the FPGA regions 4 to 7 are off for good, their checks gone: Escapement's stack
+// guard takes region 0 (fpga/README.md).
+localparam PMP_HARDWIRED       = 11'h7f0;
+`else
 localparam PMP_HARDWIRED       = 11'h700;
+`endif
 // 3.8.8.1: regions 8 to 10, NAPOT, U-mode RWX, unlocked: the ROM, 0x00000000 to
 // 0x0fffffff, the peripherals, 0x40000000 to 0x5fffffff, and SIO, 0xd0000000 to
 // 0xdfffffff (PMPADDR8, 9 and 10 read 0x01ffffff, 0x13ffffff and 0x35ffffff).

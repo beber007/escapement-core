@@ -111,9 +111,19 @@ the FT231X goes back to serial once OpenOCD lets it go is the open question. Typ
 With a Grove hub on J1 (README.md, "The I2C buses"), load `sw/edf/build-fpga/I2cCheck.elf`.
 It must find the devices actually on the bus. Then type `i2c.fs` and `sht4x.fs` at
 the Forth's console, as `tools/check_forth.py --i2c` does in the simulation. The
-measures should read the room's temperature and humidity.
+measures should read the room's temperature and humidity. With an ADXL345 on the hub,
+`i2c.fs` and `adxl345.fs` (`--accel`) should read about 1,000 mg on the axis that
+points up. With the display too, `i2c.fs`, `hub.fs` and `oled.fs` (`--display`) should
+show both on it; at 12.5 MHz `hub.fs` needs the Pico's period, so type
+`: chip ( pico2 pico -- x ) nip ;` before it, as the simulation does.
 
-## 8. Escapement's port
+## 8. The PMP
+
+Load `sw/edf/build-fpga/PmpCheck.elf` and read `--dump Results 3` after a second:
+`0x504D5043`, 6 faults, 0. It traps a load and a store in a guarded block, alone and
+behind a store to the bus, as Escapement's stack guard would.
+
+## 9. Escapement's port
 
 `make -C sw/edf port`, then load `sw/edf/build-port/LatencyPico2.elf` as in step 3. The
 simulation gives a mean of 460.0 cycles. `IPCPico2.elf`, read with `--dump Results 10`
@@ -133,3 +143,7 @@ not run.
 
 Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and
 drop "Not yet tried on a board" from the top of README.md.
+
+Only then raise the clock. The SoC meets 12.5 MHz with some 30 % to spare; going to
+15 MHz needs more than a PLL: the scheduler's tick (`EDF_TICK_CYCLES`), TIMER0's tick
+generator, the UART's divisor and the I2C's counts are all written for 12.5 MHz.

@@ -53,6 +53,9 @@ module hazard3_edf #(
 	input  wire                  wen_m_mode,
 	input  wire                  ren_m_mode,
 	input  wire [W_DATA-1:0]     wdata,
+	// The value written, not merged with the read: EDFREL's slot, whose read is the
+	// time and means nothing to a set or a clear.
+	input  wire [W_DATA-1:0]     wdata_raw,
 	output reg  [W_DATA-1:0]     rdata,
 
 	output wire [15:0]           irq_req,
@@ -200,8 +203,8 @@ endgenerate
 wire [W_SLOT-1:0] wsel = sel;
 // A slot number beyond EDF_SLOTS addresses nothing: its writes are dropped, its reads 0.
 wire              wsel_ok = sel_ok;
-wire [W_SLOT-1:0] wrel = wdata[W_SLOT-1:0];
-wire              wrel_ok = wdata < EDF_SLOTS;
+wire [W_SLOT-1:0] wrel = wdata_raw[W_SLOT-1:0];
+wire              wrel_ok = wdata_raw < EDF_SLOTS;
 
 // The slot an EDFDONE ends this cycle: an arrival in the same cycle releases it.
 wire [EDF_SLOTS-1:0] ending = done ? {{EDF_SLOTS-1{1'b0}}, 1'b1} << top : {EDF_SLOTS{1'b0}};
