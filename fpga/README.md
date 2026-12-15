@@ -6,12 +6,34 @@ through place and route only.
 
 ## What is in it
 
-- `soc.v`: the core, configured as `sim/rp2350`'s `tb-edfw` (Xh3edf and 16 register
-  windows), with Hazard3's debug module, reached through the ECP5's own JTAG port.
-- `soc_sram.v`: 64 KiB at 0x20000000 with no wait states on either port. Each port
-  reads its own copy of the memory, so the two never wait for each other, as
-  `tb-edfw --no-contention`. The RP2350 has wait states and port contention; the board
+- `soc.v`: two cores, each configured as `sim/rp2350`'s `tb-edfw` (Xh3edf and 16
+  register windows), with Hazard3's debug module for both, reached through the ECP5's
+  own JTAG port. Core 0 starts at 0x20000000; core 1 in its ROM, held in reset while
+  the PSM's FRCE_OFF says so. Each core's `h3.unblock` wakes both.
+- `soc_rom.v` and `core1_rom.S`: core 1's ROM at 0, on its instruction port. It does
+  what the RP2350's bootrom does on core 1: it waits for core 0's launch sequence
+  through the SIO FIFOs, then sets `mtvec` and `sp` and jumps to the entry point
+  core 0 gave. `make -C fpga rom` assembles it into `core1_rom.vh`, kept in the
+  repository so that the bitstream needs no RISC-V toolchain. Core 1's parameters are
+  Hazard3's own, but for its reset vector: the Makefile copies
+  `hazard3_config_inst.vh` and checks that the copy differs on that line alone.
+- `soc_sram.v`: 64 KiB at 0x20000000 with four ports, the two cores' instruction and
+  data ports, and no wait states on reads. The words are striped four ways, as the
+  RP2350's banks, and each stripe has a copy for each port to read. A write lands in
+  all four copies of its stripe; when both cores write the same stripe in the same
+  cycle, one of them waits a cycle, each in turn. A read sees a write that lands in its
+  own cycle. The RP2350 has wait states on its bus; the board
   does not.
+- `soc_arbiter.v`: the peripherals' bus, shared by the two cores. When both reach a
+  peripheral in the same cycle, core 1 waits a cycle; the one held then goes out before
+  any new one, so core 0 may wait a cycle after it. SIO has a port for each core
+  instead. Core 1 reset during a write drops it, but for one already in its data phase
+  on a peripheral, which gets 0.
+- `soc_monitor.v`: the SRAM's global exclusive monitor, as the RP2350's bus has one, for
+  `lr.w`, `sc.w` and the AMOs between the cores. Hazard3 keeps only a local monitor,
+  and takes from the bus whether an exclusive access held. An `sc.w` holds only if no
+  write of the other core reached its 8-byte granule since the `lr.w`; one that fails
+  does not write. An exclusive access or an AMO anywhere but the SRAM faults.
 - `soc_uart.v`: a UART at 0x40070000 on the data port, 115,200 baud by default, for
   a console; software polls it. It keeps 256 bytes received, as the board's serial
   link has no flow control. Its registers are in its header and in `sw/edf/uart.h`.
@@ -23,12 +45,13 @@ through place and route only.
 - `soc_chip.v`: the other registers of the RP2350 the examples reach: its chip id,
   RESETS, which holds the I2C controllers in reset as the RP2350 does, and IO_BANK0 and
   PADS_BANK0, which do nothing here. For Escapement's port, CLOCKS, XOSC and PLL_SYS,
-  which say ready at once and change nothing: the SoC has one clock.
+  which say ready at once and change nothing: the SoC has one clock. Of the PSM, the
+  PROC1 bit of FRCE_OFF, which holds core 1 in reset.
 - `soc_timer.v`: the RP2350's TIMER0 at 0x400B0000, its four alarms on the IRQs 0 to
   3, with its microsecond from TICKS, as Escapement's port uses it.
-- `soc_sio.v`: of the RP2350's SIO at 0xD0000000, what Escapement's port reaches on one
-  core: CPUID, GPIO_OUT and GPIO_OE, the FIFO's status, and RISCV_SOFTIRQ on the core's
-  soft interrupt.
+- `soc_sio.v`: of the RP2350's SIO at 0xD0000000, what Escapement's port reaches, a
+  port for each core: CPUID, GPIO_OUT and GPIO_OE, the two FIFOs between the cores, 4
+  words each, and RISCV_SOFTIRQ on each core's soft interrupt.
 - `soc_watchdog.v`: the RP2350's watchdog at 0x400D8000, with its microsecond from the
   TICKS block at 0x40108000, so that it is armed as on a Pico 2 (see below).
 - `top.v`: the board's 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and an
@@ -40,7 +63,9 @@ through place and route only.
   of the lines.
 - `ulx3s/`: the board's pins (`ulx3s.lpf`, from emard/ulx3s's `ulx3s_v20.lpf`), its
   OpenOCD configuration through the FT231X of its USB port (`ulx3s.cfg`), and its
-  FPGA, an LFE5U-85F (`board.mk`). Another board would be another such directory.
+  FPGA, an LFE5U-85F (`board.mk`). OpenOCD sees the two cores as two targets; core
+  0's is the one `tools/fpga_run.py` loads and resumes. Another board would be another
+  such directory.
 
 The register file has no reset here (`ESCAPEMENT_FPGA`), so it fits in block RAM.
 
@@ -68,6 +93,13 @@ To run the same image on the simulated SoC:
 make -C fpga sim
 fpga/build-sim/soc_sim sw/edf/build-fpga/LatencyEDFW.elf
 ```
+
+The blocks the two cores share have benches of their own in `test/`, under Icarus
+Verilog: random traffic from both cores against a model, each read checked. `tb_monitor`
+has the cores increment shared counters with `lr.w` and `sc.w`, and each counter must
+end equal to the `sc.w` that held on it. `tb_live1` resets core 1 while its write waits
+in the SRAM or the arbiter, and checks that it does not land. `make -C fpga test` runs
+the five.
 
 ## The console
 
@@ -157,28 +189,48 @@ The thousand cells beyond the block are probably the synthesis's noise (`docs/ed
 
 Escapement's port to the RP2350's Hazard3 runs here unchanged: its kernel, its examples,
 built by its own Makefile. Only the linker script differs, its SRAM cut from 520 KiB to
-the SoC's 64. The SoC answers what the port reaches of the RP2350 on one core: TIMER0,
-the clocks' setup, SIO, the GPIO.
+the SoC's 64. The SoC answers what the port reaches of the RP2350: TIMER0, the clocks'
+setup, SIO, the GPIO, and core 1's launch.
 
 ```sh
 make -C sw/edf port ESCAPEMENT=<a checkout of Escapement>   # into sw/edf/build-port/
 fpga/build-sim/soc_sim sw/edf/build-port/LatencyPico2.elf
 ```
 
-On `soc_sim`, 2026-12-14, Escapement at aeea68f:
+On `soc_sim`, 2026-12-15, Escapement at aeea68f, the two cores running:
 
 | Image | What is checked | Result |
 |---|---|---|
 | `LatencyPico2` | from the alarm to the task, mean of 40 | 460.0 cycles |
 | `IPCPico2`, 8 million cycles | the criteria of Escapement's `tools/pico2_check.py` | 1,198 and 667 records taken, none out of order; 484 slot buffer reads, none repeated nor torn; no register changed |
-| `SoakPico2`, 32 million cycles, `--set SoakLaunchCore1 0` | the same | 3 s, the eight parts active, no error |
+| `SoakPico2`, 40 million cycles | the same | 4 s, the eight parts active, no error |
+| `FIFOCoresPico2`, 30 million cycles | the same | each core's 500 records taken once, their sums right, none torn nor out of order |
+| `FourSlotCoresPico2`, 40 million cycles, `--tick-cycles 150` | the same | 8,544 reads, none torn nor backwards; the plain array torn 303 times |
+| `ThreeSlotCoresPico2`, 40 million cycles, `--tick-cycles 150` | the same | 8,544 reads, none torn nor backwards; the plain array torn 291 times |
+| `LitmusPico2`, 45 million cycles | `tools/check_litmus.py` | 53,390 rounds or more of each test, none weak, each with rounds where the cores overlapped |
 | `TaskLEDPico2`, 3.5 million cycles | `tools/check_gpio.py` | below |
 | `TestTimerEventPico2`, 1.6 million cycles | `tools/check_gpio.py` | below |
 
+On 2026-12-14, with one core, `SoakPico2` ran with `--set SoakLaunchCore1 0`, which
+skips its part between the cores, and gave 3 s, no error.
+
+`FourSlotCoresPico2` and `ThreeSlotCoresPico2` read the buffer 32 times a millisecond
+from a task whose deadline is the next millisecond. At 12 cycles a microsecond the reads
+take longer than that, the task overruns and the kernel stops: 14 reads, then nothing.
+`--tick-cycles 150` gives the timers' microsecond the 150 cycles of a Pico 2's, so the
+code has the time it has there; the same for `FIFOCoresPico2`, which passes both ways.
+`pico2_check.py` wants 100,000 rounds of each litmus test and 5,000 reads of each
+buffer from the board's runs of 10 to 20 s; the simulation, at some 16,000 cycles a
+second for the two cores, gives what fits in under an hour. `tools/check_litmus.py`
+takes the same criteria, its threshold of rounds an option.
+
+`FIFOCoresPico2` found the SoC's one fault of the two cores' memory. Its first runs
+lost a record of each core, and with `--tick-cycles 150` took 502 of one core's 500:
+the SoC had no global exclusive monitor, every `sc.w` held, and both cores' operations
+on one queue went through. With `soc_monitor.v` they pass.
+
 `LatencyPico2` counts 460.9 cycles on `tb --no-contention --apb-waits 0 0`, the bench
 without its wait states, and 491.9 with them. Its 480.9 of the README was v0.2.0-rc1's.
-The other images that count in memory need the second core: `SoakPico2` skips its part
-between the cores when `SoakLaunchCore1` is 0.
 
 The GPIO show the schedule right and the clock slow. The periods of
 `TestTimerEventPico2` hold, 4,990 to 5,010 us of 5,000 and exactly 10,000; its high
@@ -205,6 +257,11 @@ simulated time: not run. The UART examples need the RP2350's PL011, which is not
 TIMER0, the clocks, SIO and the GPIO took the SoC from 27,707 logic cells to 29,021,
 from 5,263 flip-flops to 5,595 and from 102 RAM cells to 148, and from 15.73 to 15.66
 MHz, within the synthesis's noise (2026-12-14, one seed). It still meets its 12.5 MHz.
+
+The second core, its ROM, the striped SRAM, the arbiter, SIO's second port and the
+exclusive monitor took it to 55,733 logic cells, 66 % of the 85F, 10,287 flip-flops and
+164 RAM cells, and to 14.49 MHz (2026-12-15, one seed): it still meets 12.5 MHz, by
+16 %. The SRAM's 16 copies take 128 of the 208 block RAMs, the register files 4.
 
 ## What should match
 

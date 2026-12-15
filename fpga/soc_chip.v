@@ -21,6 +21,16 @@
 //   0x40050000 PLL_SYS: CS (0x00), PWR, FBDIV_INT and PRIM written and read back, CS
 //              with LOCK set
 //
+// and the one register of the PSM that Escapement's OSLaunchCore1 uses:
+//
+//   0x40018000 PSM: FRCE_OFF (0x04), its bit 24, PROC1, alone kept; set, it holds
+//              core 1 in reset (proc1_off). Set at reset, where the RP2350's is 0: its
+//              core 1 waits in the bootrom and leaves the image no word in the FIFO.
+//              Running its ROM at power on, the SoC's core 1 would push its 0 there,
+//              and the launch, which resets core 1 and waits for that 0, would read
+//              the stale one and see every echo a word late. Held in reset, core 1
+//              starts when core 0 first launches it.
+//
 // Each block takes the RP2350's atomic aliases: its address plus 0x1000 XORs the value
 // written into the register, plus 0x2000 sets its bits, plus 0x3000 clears them. Any
 // other address of the range reads 0 and drops what is written.
@@ -44,7 +54,8 @@ module soc_chip (
 	output wire        hresp,
 	output reg  [31:0] hrdata,
 
-	output wire [1:0]  i2c_held
+	output wire [1:0]  i2c_held,
+	output wire        proc1_off
 );
 
 assign hready_resp = 1'b1;
@@ -84,6 +95,7 @@ wire is_sys_sel = block == 5'h04 && reg_off == 12'h044;
 wire is_xosc    = block == 5'h12 && (reg_off == 12'h000 || reg_off == 12'h00c);
 wire is_xstatus = block == 5'h12 && reg_off == 12'h004;
 wire is_pll     = block == 5'h14 && reg_off[11:4] == 8'h0;
+wire is_frce    = block == 5'h06 && reg_off == 12'h004;
 
 wire wen = dp_valid && dp_write;
 
@@ -129,6 +141,15 @@ wire        xosc_on = xosc[0][23:12] == 12'hfab;
 
 assign i2c_held = reset[5:4];
 
+reg frce_proc1;
+always @ (posedge clk or negedge rst_n) begin
+	if (!rst_n)
+		frce_proc1 <= 1'b1;
+	else if (wen && is_frce)
+		frce_proc1 <= aliased({7'h0, frce_proc1, 24'h0}, hwdata, alias) >> 24;
+end
+assign proc1_off = frce_proc1;
+
 always @ (*) begin
 	hrdata = 32'h0;
 	if (dp_valid && !dp_write) begin
@@ -152,6 +173,8 @@ always @ (*) begin
 			hrdata = {xosc_on, 18'h0, xosc_on, 10'h0, xosc[0][1:0]};
 		else if (is_xosc)
 			hrdata = xosc[reg_off[3:2]];
+		else if (is_frce)
+			hrdata = {7'h0, frce_proc1, 24'h0};
 		else if (is_pll)
 			hrdata = reg_off[3:2] == 2'd0 ? pll[0] | 32'h80000000 : pll[reg_off[3:2]];
 	end

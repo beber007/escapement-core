@@ -22,17 +22,37 @@ OUT     := $(HERE)/build-$(BOARD)
 include $(BRD)/board.mk
 
 DEFINES := -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_FPGA
-INCLUDE := -I $(HERE) -I $(SIM) -I $(HDL)
+GEN     := $(HERE)/build-gen
+INCLUDE := -I $(HERE) -I $(GEN) -I $(SIM) -I $(HDL)
 # A marker in place of .SHELLSTATUS, which macOS's make 3.81 does not have.
 TOP_SRC := $(shell cd $(HERE) && HDL=$(HDL) $(ROOT)/tools/listfiles top.f || echo LISTFILES-FAILED)
 SOC_SRC := $(shell cd $(HERE) && HDL=$(HDL) $(ROOT)/tools/listfiles soc.f || echo LISTFILES-FAILED)
 ifneq ($(filter LISTFILES-FAILED,$(TOP_SRC) $(SOC_SRC)),)
 $(error tools/listfiles failed on $(HERE)/top.f or soc.f)
 endif
-HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh
+HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh $(HERE)/core1_rom.vh \
+           $(GEN)/core1_config_inst.vh
 CXXRTL  := $(shell yosys-config --datdir)/include/backends/cxxrtl/runtime
 
 all: $(OUT)/top.bit
+
+# Core 1's parameters: Hazard3's own, but for its reset vector, its ROM's at 0. The
+# substitution must take, and change that one line.
+$(GEN)/core1_config_inst.vh: $(HDL)/hazard3_config_inst.vh Makefile
+	mkdir -p $(GEN)
+	sed 's/^\.RESET_VECTOR *(RESET_VECTOR),$$/.RESET_VECTOR        (32'"'"'h00000000),/' $< > $@
+	test "$$(diff $< $@ | grep -c '^[<>]')" = 2 || \
+		{ rm -f $@; echo "$<: its RESET_VECTOR line is not the one expected" >&2; exit 1; }
+
+# Core 1's ROM, from core1_rom.S. core1_rom.vh is kept in the repository, so that the
+# bitstream needs no RISC-V toolchain; make rom makes it again.
+RV      ?= riscv64-elf-
+rom:
+	mkdir -p $(GEN)
+	$(RV)as -march=rv32i_zicsr -mabi=ilp32 -o $(GEN)/core1_rom.o $(HERE)/core1_rom.S
+	$(RV)ld -m elf32lriscv -Ttext=0 -o $(GEN)/core1_rom.elf $(GEN)/core1_rom.o
+	$(RV)objcopy -O binary $(GEN)/core1_rom.elf $(GEN)/core1_rom.bin
+	$(ROOT)/tools/rom_vh.py $(GEN)/core1_rom.bin 64 > $(HERE)/core1_rom.vh
 
 $(OUT)/top.json: $(TOP_SRC) $(HEADERS) $(HERE)/top.f $(HERE)/soc.f $(BRD)/board.mk
 	mkdir -p $(OUT)
@@ -63,4 +83,17 @@ sim: $(HERE)/build-sim/soc_sim
 clean:
 	rm -rf $(HERE)/build-*
 
-.PHONY: all prog sim clean
+# The benches of the blocks the two cores share, under Icarus Verilog: each prints "ok"
+# or its first differences, and fails on one.
+test:
+	mkdir -p $(HERE)/build-test
+	set -e; for b in sram sio arbiter monitor live1; do \
+		case $$b in monitor) v="monitor sram";; live1) v="sram arbiter";; *) v=$$b;; esac; \
+		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v \
+			$$(for m in $$v; do echo $(HERE)/soc_$$m.v; done); \
+		$(BIN)/vvp -n $(HERE)/build-test/tb_$$b > $(HERE)/build-test/tb_$$b.log; \
+		echo "tb_$$b: $$(tail -1 $(HERE)/build-test/tb_$$b.log)"; \
+		tail -1 $(HERE)/build-test/tb_$$b.log | grep -qx ok; \
+	done
+
+.PHONY: all prog sim rom test clean

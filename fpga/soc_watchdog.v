@@ -18,9 +18,9 @@
 // TIME counts down once a tick, while ENABLE is set and no pause holds it; at 0 the
 // watchdog fires: reset_req goes high for a cycle, REASON says why, and ENABLE is
 // cleared, so that an image that starts again is not reset before it arms the watchdog
-// itself. PAUSE_DBG0 holds TIME while the core is halted by the debugger (halted);
-// PAUSE_DBG1 and PAUSE_JTAG are kept and do nothing, as the SoC has no second core and
-// its debug module no access to the bus. The SoC's clock is 12.5 MHz: 12 cycles a tick
+// itself. PAUSE_DBG0 holds TIME while core 0 is halted by the debugger (halted),
+// PAUSE_DBG1 while core 1 is (halted1); PAUSE_JTAG is kept and does nothing, as the
+// debug module has no access to the bus. The SoC's clock is 12.5 MHz: 12 cycles a tick
 // give 0.96 us, and TIME runs out 4 % early.
 //
 // Its own reset, rst_n, must not be the one it requests: REASON and SCRATCH0 to 7 keep
@@ -46,7 +46,8 @@ module soc_watchdog (
 	output wire        hresp,
 	output reg  [31:0] hrdata,
 
-	input  wire        halted,
+	input  wire        halted,    // core 0, by the debugger
+	input  wire        halted1,   // core 1
 	output reg         reset_req
 );
 
@@ -111,7 +112,7 @@ wire        trigger = wen && is_ctrl && ctrl_new[31];
 
 // The microsecond: a tick each time count, reloaded from cycles, gets down to 1.
 wire tick = ticks_en && cycles != 9'd0 && count <= 9'd1;
-wire held = pause[1] && halted;
+wire held = pause[1] && halted || pause[2] && halted1;
 wire fire = enable && !held && time_left == 24'd0;
 
 always @ (posedge clk or negedge rst_n) begin

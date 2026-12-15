@@ -452,6 +452,9 @@ nothing is optimised away and every path runs from register to register.
 - What Escapement's port needs of the RP2350, TIMER0, the clocks, SIO and the GPIO
   (`fpga/README.md`, "Escapement's port"), took it to 29,021 cells, 35 % of the 85F,
   and 15.66 MHz (2026-12-14).
+- The second core and what the two share, a striped SRAM with a port for each, an
+  arbiter in front of the peripherals and an exclusive monitor, took it to 55,733
+  cells, 66 % of the 85F, and 14.49 MHz (2026-12-15, one seed).
 
 ## Measured
 

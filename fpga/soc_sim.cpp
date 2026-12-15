@@ -37,39 +37,47 @@ namespace {
 const uint32_t SRAM_BASE = 0x20000000, SRAM_SIZE = 64 * 1024;
 
 struct Memories {
-	// The four byte lanes of each copy, as CXXRTL's debug items give them.
-	std::vector<cxxrtl::debug_item> lanes[2][4];
+	// The four byte lanes of the four copies of each of the four stripes (soc_sram.v),
+	// as CXXRTL's debug items give them: [stripe][copy][lane].
+	std::vector<cxxrtl::debug_item> lanes[4][4][4];
+
+	static int index_after(const std::string &name, const char *what) {
+		size_t at = name.find(what);
+		if (at == std::string::npos)
+			return -1;
+		int n = name[at + strlen(what)] - '0';
+		return n >= 0 && n < 4 ? n : -1;
+	}
 
 	bool find(cxxrtl::debug_items &items) {
 		for (auto &entry : items.table) {
 			const std::string &name = entry.first;
 			if (entry.second.at(0).type != cxxrtl::debug_item::MEMORY)
 				continue;
-			int copy = name.find("copy_i") != std::string::npos ? 0 :
-				name.find("copy_d") != std::string::npos ? 1 : -1;
-			size_t lane = name.find("lane[");
-			if (copy < 0 || lane == std::string::npos)
-				continue;
-			int b = name[lane + 5] - '0';
-			if (b >= 0 && b < 4)
-				lanes[copy][b] = entry.second;
+			int t = index_after(name, "stripe["), p = index_after(name, "copy["),
+			    b = index_after(name, "lane[");
+			if (t >= 0 && p >= 0 && b >= 0)
+				lanes[t][p][b] = entry.second;
 		}
-		for (auto &copy : lanes)
-			for (auto &lane : copy)
-				if (lane.size() != 1 || lane[0].depth * 4 != SRAM_SIZE)
-					return false;
+		for (auto &stripe : lanes)
+			for (auto &copy : stripe)
+				for (auto &lane : copy)
+					if (lane.size() != 1 || lane[0].depth * 16 != SRAM_SIZE)
+						return false;
 		return true;
 	}
 
+	// The word at off >> 2 is in stripe (off >> 2) & 3, at row off >> 4 of it.
 	void write_byte(uint32_t off, uint8_t v) {
-		for (auto &copy : lanes)
-			copy[off & 3][0].curr[off >> 2] = v;
+		for (auto &copy : lanes[off >> 2 & 3])
+			copy[off & 3][0].curr[off >> 4] = v;
 	}
 
+	// As core 0's data port reads it, copy 1.
 	uint32_t word(uint32_t off) {
 		uint32_t v = 0;
 		for (int b = 0; b < 4; b++)
-			v |= (lanes[1][b][0].curr[off >> 2] & 0xff) << 8 * b;
+			v |= (lanes[off >> 2 & 3][1][b][0].curr[off >> 4] & 0xff) << 8 * b;
 		return v;
 	}
 };
@@ -418,7 +426,8 @@ void usage() {
 	fprintf(stderr,
 		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
 		"               [--set NAME VALUE]... [--gpio-log FILE] [--input FILE [--paced]]\n"
-		"               [--console] [--i2c-log]\n"
+		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
+		"               [--tick-cycles N]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With an image that has Results, stops once it counts N instances (default 100)\n"
 		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
@@ -427,7 +436,11 @@ void usage() {
 		"  change of the GPIO, as \"CYCLE VALUE\", VALUE in hex (tools/check_gpio.py).\n"
 		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
 		"  --paced: after each CR, waits for the SoC to end a line before sending more.\n"
-		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n");
+		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n"
+		"  --peek NAME: a signal, by CXXRTL's name (\"cpu1 core d_pc\"), printed\n"
+		"  at the end as \"peek CYCLE NAME VALUE\", and every N cycles with\n"
+		"  --peek-every N. --tick-cycles N: the timers' microsecond N cycles,\n"
+		"  whatever the image sets; 150 as a Pico 2's.\n");
 	exit(2);
 }
 
@@ -444,6 +457,9 @@ int main(int argc, char **argv) {
 	bool console = false;
 	bool i2c_log = false;
 	bool paced = false;
+	std::vector<std::string> peeks;
+	uint64_t peek_every = 0;
+	uint32_t tick_cycles = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -470,6 +486,12 @@ int main(int argc, char **argv) {
 			i2c_log = true;
 		else if (a == "--paced")
 			paced = true;
+		else if (a == "--peek" && i + 1 < argc)
+			peeks.push_back(argv[++i]);
+		else if (a == "--peek-every" && i + 1 < argc)
+			peek_every = strtoull(argv[++i], nullptr, 0);
+		else if (a == "--tick-cycles" && i + 1 < argc)
+			tick_cycles = strtoul(argv[++i], nullptr, 0);
 		else if (a[0] != '-' && !path)
 			path = argv[i];
 		else
@@ -555,6 +577,45 @@ int main(int argc, char **argv) {
 	}
 	uint32_t gpio = 0;
 
+	// --peek NAME: a signal of the design, by CXXRTL's name for it ("cpu1 core d_pc"),
+	// printed at the end, and every --peek-every cycles if given.
+	std::vector<std::pair<std::string, cxxrtl::debug_item *>> peeked;
+	for (auto &name : peeks) {
+		auto it = items.table.find(name);
+		if (it == items.table.end()) {
+			fprintf(stderr, "soc_sim: %s: no such signal\n", name.c_str());
+			return 2;
+		}
+		peeked.emplace_back(name, &it->second.at(0));
+	}
+	auto print_peeks = [&](uint64_t at) {
+		for (auto &pk : peeked) {
+			printf("peek %llu %s", (unsigned long long)at, pk.first.c_str());
+			for (size_t c = (pk.second->width + 31) / 32; c-- > 0;)
+				printf(" %08x", pk.second->curr[c]);
+			printf("\n");
+		}
+	};
+
+	// --tick-cycles N: the microsecond of TIMER0 and of the watchdog N cycles, whatever
+	// the image writes in their TICKS generators: 150, the cycles of a Pico 2's
+	// microsecond, gives an image the time its code has there.
+	std::vector<cxxrtl::debug_item *> ticks;
+	if (tick_cycles) {
+		if (tick_cycles > 511) {
+			fprintf(stderr, "soc_sim: --tick-cycles: 511 at most\n");
+			return 2;
+		}
+		for (const char *name : {"timer0 cycles", "wd cycles"}) {
+			auto it = items.table.find(name);
+			if (it == items.table.end() || !it->second.at(0).next) {
+				fprintf(stderr, "soc_sim: %s: not a register of the design\n", name);
+				return 2;
+			}
+			ticks.push_back(&it->second.at(0));
+		}
+	}
+
 	Bus buses[2] = {Bus(0), Bus(1)};
 	buses[0].log = buses[1].log = i2c_log;
 	uint64_t cycle = 0;
@@ -598,6 +659,11 @@ int main(int argc, char **argv) {
 					serial.to_soc.push_back(keys[k]);
 			}
 		}
+		for (auto *t : ticks)
+			if (t->curr[0] != 0 && t->curr[0] != tick_cycles)
+				t->curr[0] = t->next[0] = tick_cycles;
+		if (peek_every && cycle % peek_every == 0)
+			print_peeks(cycle);
 		if (latency && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) >= instances)
 			break;
 	}
@@ -608,6 +674,7 @@ int main(int argc, char **argv) {
 	if (console)
 		printf("\n");
 	printf("%llu cycles\n", (unsigned long long)cycle);
+	print_peeks(cycle);
 	for (auto &name : symbols) {
 		auto it = elf.symbols.find(name);
 		if (it == elf.symbols.end() || !in_sram(it->second, 4))

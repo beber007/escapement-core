@@ -45,7 +45,8 @@ module soc_timer (
 	output wire        hresp,
 	output reg  [31:0] hrdata,
 
-	input  wire        halted,
+	input  wire        halted,    // core 0, by the debugger
+	input  wire        halted1,   // core 1
 	output wire [3:0]  irq
 );
 
@@ -115,9 +116,9 @@ reg [3:0]  inte;
 reg [3:0]  intf;
 
 // The microsecond, as the watchdog's: a tick each time count, reloaded from cycles,
-// gets down to 1. The SoC has one core: DBG0 holds the time while it is halted, DBG1
-// nothing.
-wire tick = ticks_en && cycles != 9'd0 && count <= 9'd1 && !(dbgpause[0] && halted);
+// gets down to 1. DBG0 holds the time while core 0 is halted, DBG1 while core 1 is.
+wire tick = ticks_en && cycles != 9'd0 && count <= 9'd1 &&
+            !(dbgpause[0] && halted) && !(dbgpause[1] && halted1);
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin

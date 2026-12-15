@@ -28,8 +28,11 @@ not, check `ulx3s/ulx3s.lpf` against the board's revision before anything else.
 $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c halt -c "reg pc" -c shutdown
 ```
 
-OpenOCD finds the TAP of the LFE5U-85F (IDCODE 0x41113043) and halts the core. If the
-IDCODE differs, the board has another FPGA: change `ulx3s.cfg` and `board.mk`.
+OpenOCD finds the TAP of the LFE5U-85F (IDCODE 0x41113043) and halts core 0. If the
+IDCODE differs, the board has another FPGA: change `ulx3s.cfg` and `board.mk`. Core 1
+is held in reset until an image launches it, so OpenOCD does not examine it at init
+(`-defer-examine` in `ulx3s.cfg`); whether it reaches it once it runs, with
+`lfe5u85.hazard3.cpu1 arp_examine`, is to be seen.
 
 ## 3. Latency
 
@@ -118,6 +121,13 @@ after 5 s, must pass the criteria of Escapement's `tools/pico2_check.py` (README
 "Escapement's port"). `TaskLEDPico2.elf` drives leds 1 to 4, GPIO 25, 2 and 3 once every
 10, 20 and 60 ms and the probe, GPIO 4, at 500 Hz: too fast to see. On gp[2] to gp[5] a
 logic analyser should find the periods the simulation gives.
+
+The images of the two cores launch core 1 through the SoC's ROM. `FIFOCoresPico2.elf`,
+read with `--dump Results 18` after 3 s, and `LitmusPico2.elf`, with `--dump Results 33`
+after 20 s, must pass the same criteria; `tools/check_litmus.py --rounds 100000` reads
+the second as the board check of Escapement does. `FourSlotCoresPico2.elf` and
+`ThreeSlotCoresPico2.elf` overrun at 12.5 MHz (README.md, "Escapement's port") and are
+not run.
 
 ## Afterwards
 
