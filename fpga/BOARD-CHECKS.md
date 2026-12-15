@@ -139,6 +139,12 @@ the second as the board check of Escapement does. `FourSlotCoresPico2.elf` and
 `ThreeSlotCoresPico2.elf` overrun at 12.5 MHz (README.md, "Escapement's port") and are
 not run.
 
+`UARTEchoPico2.elf` and `UARTSendersPico2.elf` use the PL011 as on the Pico 2, set for
+a 12 MHz clock: open the serial port at 120,000 baud, not 115,200. Escapement's
+`tools/pico2_uart.py` holds them to the criteria `tools/check_uart.py` applies in the
+simulation; its overrun check halts the core through OpenOCD, which takes the same
+FT231X: whether the port can stay open meanwhile is to be seen.
+
 ## Afterwards
 
 Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and

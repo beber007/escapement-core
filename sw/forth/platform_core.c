@@ -133,7 +133,8 @@ int ForthMemory(uintptr_t address, size_t size, int write)
      return 1;
   if (address % 4 != 0 || size != 4)
      return 0;
-  return Within(address,size,0x40000000u,0x40000u) || Within(address,size,UART_BASE,12) ||
+  return Within(address,size,0x40000000u,0x40000u) ||
+         Within(address,size,UART_BASE,UART_SIZE) ||
          Within(address,size,0x40090000u,0x100) || Within(address,size,0x40098000u,0x100);
 }
 

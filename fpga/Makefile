@@ -83,11 +83,11 @@ sim: $(HERE)/build-sim/soc_sim
 clean:
 	rm -rf $(HERE)/build-*
 
-# The benches of the blocks the two cores share, under Icarus Verilog: each prints "ok"
-# or its first differences, and fails on one.
+# The benches of the blocks the two cores share, and of the UART, under Icarus Verilog:
+# each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
-	set -e; for b in sram sio arbiter monitor live1; do \
+	set -e; for b in sram sio arbiter monitor live1 uart; do \
 		case $$b in monitor) v="monitor sram";; live1) v="sram arbiter";; *) v=$$b;; esac; \
 		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v \
 			$$(for m in $$v; do echo $(HERE)/soc_$$m.v; done); \

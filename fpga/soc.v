@@ -13,9 +13,9 @@
 // Core 0 starts at 0x20000000. Core 1 starts in its ROM at 0x00000000 (soc_rom), and
 // waits there for core 0 to launch it through SIO's FIFOs, as on the RP2350; FRCE_OFF's
 // PROC1 holds it in reset. TIMER0's alarms drive core 0's IRQs 0 to 3, as on the RP2350,
-// and SIO's RISCV_SOFTIRQ each core's soft_irq; the other interrupt inputs are tied
-// off, and the timer_irq too: the RP2350's RISC-V timer is not here. Each core's
-// h3.unblock wakes both.
+// UART0 its IRQ 33, and SIO's RISCV_SOFTIRQ each core's soft_irq; the other interrupt
+// inputs are tied off, and the timer_irq too: the RP2350's RISC-V timer is not here.
+// Each core's h3.unblock wakes both.
 //
 // The peripherals are shared through soc_arbiter, which makes a core wait a cycle when
 // both reach them at once; the SRAM makes one wait a cycle when both write one of its
@@ -209,6 +209,7 @@ wire        pwrup_req0, pwrup_req1;
 wire [1:0]  unblock_out;
 
 wire [3:0] timer_irq;
+wire       uart_irq;   // UART0_IRQ, line 33, to core 0 only
 wire [1:0] sio_soft_irq;
 
 hazard3_cpu_2port #(
@@ -274,7 +275,7 @@ hazard3_cpu_2port #(
 	.dbg_sbus_wdata             (32'h0),
 	.dbg_sbus_rdata             (),
 
-	.irq                        ({{NUM_IRQS-4{1'b0}}, timer_irq}),
+	.irq                        ({{NUM_IRQS-34{1'b0}}, uart_irq, 29'h0, timer_irq}),
 	.soft_irq                   (sio_soft_irq[0]),
 	.timer_irq                  (1'b0)
 );
@@ -587,6 +588,7 @@ soc_uart uart (
 	.hready_resp (uart_hready),
 	.hresp       (uart_hresp),
 	.hrdata      (uart_hrdata),
+	.irq         (uart_irq),
 	.tx          (uart_tx),
 	.rx          (uart_rx)
 );

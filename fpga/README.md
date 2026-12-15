@@ -35,9 +35,12 @@ through place and route only.
   and takes from the bus whether an exclusive access held. An `sc.w` holds only if no
   write of the other core reached its 8-byte granule since the `lr.w`; one that fails
   does not write. An exclusive access or an AMO anywhere but the SRAM faults.
-- `soc_uart.v`: a UART at 0x40070000 on the data port, 115,200 baud by default, for
-  a console; software polls it. It keeps 256 bytes received, as the board's serial
-  link has no flow control. Its registers are in its header and in `sw/edf/uart.h`.
+- `soc_uart.v`: UART0 of the RP2350 at 0x40070000, an Arm PL011 with its registers,
+  FIFOs and interrupts, on line 33 of core 0, as much of it as Escapement's driver and a
+  polled console use; it leaves reset set for 115,200 baud at 12.5 MHz, so that the
+  console works unset. Its receive FIFO keeps 256 bytes, not 32, as the board's serial
+  link has no flow control. What it leaves out is in its header; `sw/edf/uart.h` polls
+  it.
 - `soc_i2c.v`: two I2C controllers, I2C0 at 0x40090000 and I2C1 at 0x40098000, with
   the registers of the RP2350's, so that Escapement Forth's I2C examples run here as
   they are. A master of 7-bit addresses; software polls it. Its SCL counts are in
@@ -100,7 +103,9 @@ Verilog: random traffic from both cores against a model, each read checked. `tb_
 has the cores increment shared counters with `lr.w` and `sc.w`, and each counter must
 end equal to the `sc.w` that held on it. `tb_live1` resets core 1 while its write waits
 in the SRAM or the arbiter, and checks that it does not land. `make -C fpga test` runs
-the five.
+the five, and `tb_uart` the UART looped on itself: its bit time, FIFOs and
+interrupts. A write through the SRAM's mirror at +64 KiB must clear a reservation of
+the address below it: `tb_monitor` has core 1 reach the counters that way.
 
 ## The console
 
@@ -253,7 +258,12 @@ tools/check_gpio.py tte.log --chip-mhz 150 --skip 20000 --blink 2:1000:4000 \
 ```
 
 `TaskWrapPico2` waits for the kernel clock's wrap, 2^30 us, some 18 minutes of
-simulated time: not run. The UART examples need the RP2350's PL011, which is not here.
+simulated time: not run. `tools/check_uart.py` runs the two UART examples:
+`UARTEchoPico2` must send back the 1,675 bytes of the board check of Escapement, every
+byte value among them, with no overrun, and every line `UARTSendersPico2` sends in 2 s
+must come whole. The port's driver sets the PL011 for 115,200 baud from the RP2350's
+12 MHz peripheral clock: at the SoC's 12.5 MHz the line runs at 120,000 baud, which
+the FT231X of the board can take, 3 MHz divided by 25.
 
 TIMER0, the clocks, SIO and the GPIO took the SoC from 27,707 logic cells to 29,021,
 from 5,263 flip-flops to 5,595 and from 102 RAM cells to 148, and from 15.73 to 15.66

@@ -8,7 +8,7 @@
 //
 // The UART's lines (soc_uart.v) are those of a terminal: what the SoC sends is printed,
 // and what --input gives, or with --console what is typed, is sent to it, at the bit
-// time its DIV register sets. With --console the terminal is raw: each key is sent as it
+// time its IBRD and FBRD set. With --console the terminal is raw: each key is sent as it
 // is typed, Ctrl-C included, and Ctrl-] ends the simulation.
 //
 // On each of the two I2C buses (soc_i2c.v) are the three devices of Escapement Forth's
@@ -335,10 +335,11 @@ struct Bus {
 	}
 };
 
-// The far end of the UART's lines: a byte at a time, each bit for the cycles the DIV
-// register gives, read from the design each time a byte starts.
+// The far end of the UART's lines: a byte at a time, each bit for the cycles IBRD and
+// FBRD give, 16 times IBRD + FBRD / 64 rounded, read from the design each time a byte
+// starts.
 struct Serial {
-	cxxrtl::debug_item *div = nullptr;
+	cxxrtl::debug_item *ibrd = nullptr, *fbrd = nullptr;
 	std::deque<uint8_t> to_soc;
 	// Sending: the frame of the byte under way, its bit, and the cycles left in it.
 	uint16_t frame = 0;
@@ -355,7 +356,10 @@ struct Serial {
 	bool paced = false, wait_line = false;
 
 	uint32_t bit_cycles() {
-		return div ? (div->curr[0] & 0xffff) + 1 : 109;
+		if (!ibrd || !fbrd)
+			return 109;
+		uint32_t d = (ibrd->curr[0] & 0xffff) * 64 + (fbrd->curr[0] & 0x3f);
+		return (d + 2) / 4;
 	}
 
 	// The level to drive on the SoC's rx for this cycle.
@@ -425,7 +429,8 @@ bool in_sram(uint32_t a, uint64_t n) {
 void usage() {
 	fprintf(stderr,
 		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
-		"               [--set NAME VALUE]... [--gpio-log FILE] [--input FILE [--paced]]\n"
+		"               [--set NAME VALUE]... [--gpio-log FILE]\n"
+		"               [--input FILE [--paced] [--input-after N]]\n"
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
 		"               [--tick-cycles N]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
@@ -436,6 +441,7 @@ void usage() {
 		"  change of the GPIO, as \"CYCLE VALUE\", VALUE in hex (tools/check_gpio.py).\n"
 		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
 		"  --paced: after each CR, waits for the SoC to end a line before sending more.\n"
+		"  --input-after N: nothing sent before cycle N, while the image sets the UART up.\n"
 		"  --console: the keys typed are, the terminal raw; Ctrl-] ends.\n"
 		"  --peek NAME: a signal, by CXXRTL's name (\"cpu1 core d_pc\"), printed\n"
 		"  at the end as \"peek CYCLE NAME VALUE\", and every N cycles with\n"
@@ -457,6 +463,7 @@ int main(int argc, char **argv) {
 	bool console = false;
 	bool i2c_log = false;
 	bool paced = false;
+	uint64_t input_after = 0;
 	std::vector<std::string> peeks;
 	uint64_t peek_every = 0;
 	uint32_t tick_cycles = 0;
@@ -486,6 +493,8 @@ int main(int argc, char **argv) {
 			i2c_log = true;
 		else if (a == "--paced")
 			paced = true;
+		else if (a == "--input-after" && i + 1 < argc)
+			input_after = strtoull(argv[++i], nullptr, 0);
 		else if (a == "--peek" && i + 1 < argc)
 			peeks.push_back(argv[++i]);
 		else if (a == "--peek-every" && i + 1 < argc)
@@ -522,9 +531,11 @@ int main(int argc, char **argv) {
 	}
 	Serial serial;
 	serial.paced = paced;
-	auto div = items.table.find("uart div");
-	if (div != items.table.end())
-		serial.div = &div->second.at(0);
+	auto ibrd = items.table.find("uart ibrd"), fbrd = items.table.find("uart fbrd");
+	if (ibrd != items.table.end() && fbrd != items.table.end()) {
+		serial.ibrd = &ibrd->second.at(0);
+		serial.fbrd = &fbrd->second.at(0);
+	}
 	if (input) {
 		std::ifstream f(input, std::ios::binary);
 		if (!f) {
@@ -621,7 +632,7 @@ int main(int argc, char **argv) {
 	uint64_t cycle = 0;
 	bool quit = false;
 	for (; cycle < max_cycles && !quit; ++cycle) {
-		top.p_uart__rx.set<bool>(serial.rx());
+		top.p_uart__rx.set<bool>(cycle < input_after || serial.rx());
 		{
 			uint32_t scl_low = top.p_i2c__scl__low.get<uint32_t>();
 			uint32_t sda_low = top.p_i2c__sda__low.get<uint32_t>();
