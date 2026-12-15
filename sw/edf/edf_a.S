@@ -37,14 +37,11 @@ _EDFVectors:
 external:                           /* +0x2c: machine external interrupt */
 #ifdef EDF_WINDOWS
     /* The core gave the handler a window of registers of its own (REGFILE_WINDOWS):
-    ** only the trap's CSRs are saved. */
-    addi sp, sp, -16
-    csrr a0, mepc
-    csrr a1, mstatus
-    csrr a2, MEICONTEXT
-    sw   a0, 0(sp)
-    sw   a1, 4(sp)
-    sw   a2, 8(sp)
+    ** the trap's CSRs are kept in its s0 to s2, which the tasks it calls keep, and a
+    ** trap above it takes another window. */
+    csrr s0, mepc
+    csrr s1, mstatus
+    csrr s2, MEICONTEXT
 #else
     addi sp, sp, -FRAME
     sw   ra, 0(sp)
@@ -95,13 +92,9 @@ claim:
     j    claim
 done:
 #ifdef EDF_WINDOWS
-    lw   a0, 0(sp)
-    lw   a1, 4(sp)
-    lw   a2, 8(sp)
-    csrw mepc, a0
-    csrw mstatus, a1
-    csrw MEICONTEXT, a2
-    addi sp, sp, 16
+    csrw mepc, s0
+    csrw mstatus, s1
+    csrw MEICONTEXT, s2
     mret
 #else
     lw   a0, 64(sp)

@@ -28,19 +28,19 @@ Step 1, on the bench: the core schedules the tasks (`docs/edf.md`). Xh3edf, an
 earliest-deadline-first scheduler in the core, releases the tasks, picks the one to run
 and preempts, and each task runs as the handler of an interrupt. With register
 windows, the handler no longer saves the interrupted code's registers. With an early
-release, a task starts within 9 cycles of its arrival. From the arrival to the task, on the bench, 2026-12-13:
+release, a task starts within 9 cycles of its arrival. From the arrival to the task, on the bench, 2026-12-15:
 
 | | Cycles |
 |---|---:|
 | Escapement v0.2.0-rc1, hard kernel, EDF, the core as on the RP2350 | 480.9 |
 | Cortex-M33 of the same chip, measured on the Pico 2 | 371 |
-| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 41.0 |
-| Xh3edf and register windows | 25.8 |
-| the same, released one tick early | 8.0 |
+| Xh3edf, with `sw/edf`, Escapement's `LatencyPico2.c` unchanged | 43.9 |
+| Xh3edf and register windows | 22.0 |
+| the same, released one tick early | 8.3 |
 
 The first two Xh3edf rows count from the idle loop's last timestamp, as Escapement's
 `LatencyPico2` does; the last counts from the arrival tick, on which basis the two
-above are 40.5 and 24.6. All three shift by up to about 2.5 cycles depending on where
+above are 40.0 and 20.0. All three shift by up to about 2.5 cycles depending on where
 the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf lowers
 the core's maximum frequency by 20 % on the mean of three placements
 (`docs/edf.md`, "Cost").

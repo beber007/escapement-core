@@ -79,7 +79,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFDL` | 0xbc5 | its relative deadline |
 | `EDFABS` | 0xbc6 | its absolute deadline (read only) |
 | `EDFCFG` | 0xbc7 | bit 0: periodic; read only: bit 1 ready, bit 2 active, bit 3 a release waiting, bit 4 a release kept |
-| `EDFOVR` | 0xbc8 | one overrun bit per slot, raising `mip.MTIP`; write 1 to clear |
+| `EDFOVR` | 0xbc8 | one overrun bit per slot, raising `mip.MTIP`; write 1 to clear, with `csrw`: `csrs` and `csrc` write back the bits they read, and clear them |
 | `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
 | `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth, and the slot on top in bits 11:8 |
 | `EDFREL` | 0xbcb | write: release this event-driven slot, `csrrs` and `csrrc` taking their operand as `csrrw` does; read: the time, so that `csrrw` gives the time of the release |
@@ -483,14 +483,15 @@ nothing is optimised away and every path runs from register to register.
   read only now, as on the chip. `EDFREL` takes the value written as it is, not
   merged with its read, the time: `csrrs` and `csrrc` on it now write their operand,
   which cuts a path through the unit's read. Xh3irq merges its writes with its own read
-  too, and the other CSRs' merge no longer reads either unit; yosys proves the CSR
-  unit's registers and outputs the same as before, `EDFREL` set apart.
+  too, and the other CSRs' merge no longer reads either unit. yosys's equivalence
+  check of the CSR unit against the one before did not conclude in five hours and was
+  stopped; the benches' images give the same cycles as before, each one.
 
 ## Measured
 
-On the bench (`sim/rp2350`) on 2026-12-13, 150 cycles per tick, from the arrival to
-the task's first instruction. Each figure is the mean of 30 instances, the first 10
-discarded.
+On the bench (`sim/rp2350`) on 2026-12-15 (the first rows on 2026-12-13), 150 cycles
+per tick, from the arrival to the task's first instruction. Each Xh3edf figure is the
+mean of 90 instances, the first 10 discarded.
 
 | Kernel and core | Bench | Cycles | Range |
 |---|---|---:|---:|
@@ -498,16 +499,23 @@ discarded.
 | the same, built with the core's extensions (Zba, Zbb, ...) and data in SRAM4-7 (`docs/ideas.md`) | `tb` | 471.1 | 471-473 |
 | Cortex-M33 of the same chip, on the Pico 2 (Escapement, 2026-11-06) | | 371 | |
 | no kernel: the task is the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
-| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **41.0** | 40-43 |
-| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **25.8** | 25-28 |
-| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.0** | 7-9 |
+| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **43.9** | 42-45 |
+| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **22.0** | 21-24 |
+| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.3** | 8-9 |
 
 `LatencyEDF` and `LatencyEDFW` are Escapement's own `LatencyPico2.c`, unchanged, built
 against `sw/edf/Escapement.h`. They measure from the idle loop's last timestamp.
-`LatencyTick.c` measures from the tick of the arrival instead: 40.5 cycles without
-windows, 24.6 with. The early-release figure is a `LatencyTick` one too: the handler is
-already waiting at the arrival tick, so the 8.0 cycles cover leaving the wait loop and
+`LatencyTick.c` measures from the tick of the arrival instead: 40.0 cycles without
+windows, 20.0 with. The early-release figure is a `LatencyTick` one too: the handler is
+already waiting at the arrival tick, so the 8.3 cycles cover leaving the wait loop and
 calling the task.
+
+With windows the handler keeps `mepc`, `mstatus` and `MEICONTEXT` in its own `s0` to
+`s2`, which the tasks it calls keep, rather than on the stack (2026-12-15): eight
+instructions fewer each time, which took `LatencyEDFW` from 26.9 to 22.0 and
+`LatencyTickW` from 24.3 to 20.0. `LatencyTickWL` went from 7.5 to 8.3: its path runs
+none of those instructions, and the wait loop, three instructions, now meets the tick
+at another phase.
 
 These figures shift by up to about 2.5 cycles, either way, with where the code sits in
 memory: a 32-bit instruction that is not aligned on 4 bytes takes a cycle more to
@@ -532,9 +540,11 @@ UART for a console and two I2C controllers with the RP2350's registers. Its READ
 how to build it and run an image. There a tick is 125 cycles, 10 us.
 
 Without wait states or contention, its figures are not the table's: the same sources,
-built for its memory, give 43.0 cycles for `LatencyEDF`, 24.4 for `LatencyEDFW` and
-7.0 for `LatencyTickWL`, which the shorter tick moves from 8.0. The SoC, simulated
-whole, and `tb-edfw --no-contention` agreed on these to the cycle at a tick of 150.
+built for its memory, give 43.0 cycles for `LatencyEDF`, 23.0 for `LatencyEDFW` and
+9.0 for `LatencyTickWL` (2026-12-15, the handler keeping the trap's CSRs in `s0` to
+`s2`; 24.4 and 7.0 before, the last moved as on `tb-edfw` by the phase of the wait).
+The SoC, simulated whole, and `tb-edfw --no-contention` agreed on the earlier figures
+to the cycle at a tick of 150 (2026-12-14).
 The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler moved
 the code, which shows how much placement matters without wait states. `CheckEDFW`
 passes on the SoC too. Placed and routed, the SoC reaches 15.5 MHz and uses 29 % of the

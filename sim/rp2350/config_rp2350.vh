@@ -44,7 +44,12 @@ localparam PMP_HARDWIRED       = 11'h700;
 localparam PMP_HARDWIRED_ADDR  = {32'h35ffffff, 32'h13ffffff, 32'h01ffffff, {8{32'h0}}};
 localparam PMP_HARDWIRED_CFG   = {8'h1f, 8'h1f, 8'h1f, {8{8'h00}}};
 localparam DEBUG_SUPPORT       = 1;
+`ifdef ESCAPEMENT_FPGA
+// Two on the FPGA, its code all in SRAM, where the debugger's breakpoints are software's.
+localparam BREAKPOINT_TRIGGERS = 2;
+`else
 localparam BREAKPOINT_TRIGGERS = 4;
+`endif
 `ifdef ESCAPEMENT_EDF
 // escapement-core's scheduler (hazard3_edf.v, docs/edf.md), in tb-edf only: 16 more
 // interrupts, 64 to 79, for its levels of preemption.

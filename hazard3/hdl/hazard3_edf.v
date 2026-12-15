@@ -85,17 +85,17 @@ endfunction
 // ----------------------------------------------------------------------------
 // Time base
 
-reg [31:0] prescale;    // EDFCTRL[31:16] + 1 cycles a tick
+reg [15:0] prescale;    // EDFCTRL[31:16] + 1 cycles a tick
 reg [15:0] prescale_div;
 reg        enable;
 reg        ties;        // EDFCTRL[1]: an equal deadline preempts too, as in Escapement 0.2
 reg [31:0] now;
 reg [15:0] lead;        // EDFLEAD: ticks by which a periodic release comes early
-wire       tick = enable && prescale == {16'h0, prescale_div};
+wire       tick = enable && prescale == prescale_div;
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
-		prescale <= 32'h0;
+		prescale <= 16'h0;
 		prescale_div <= 16'h0;
 		lead <= 16'h0;
 		enable <= 1'b0;
@@ -108,9 +108,9 @@ always @ (posedge clk or negedge rst_n) begin
 			enable <= wdata[0];
 			ties <= wdata[1];
 			prescale_div <= wdata[31:16];
-			prescale <= 32'h0;
+			prescale <= 16'h0;
 		end else if (enable) begin
-			prescale <= tick ? 32'h0 : prescale + 32'h1;
+			prescale <= tick ? 16'h0 : prescale + 16'h1;
 		end
 		if (wen_m_mode && addr == EDFTIME) begin
 			now <= wdata;
@@ -455,7 +455,7 @@ always @ (*) begin
 		EDFOVR:  rdata = budget_ovr << 16 | overrun;
 		EDFLEAD: rdata = {16'h0, lead};
 		// Cycles since the last tick, to time an instant within a tick.
-		EDFPHASE: rdata = prescale;
+		EDFPHASE: rdata = {16'h0, prescale};
 		EDFSTART: rdata = depth == 0 ? 32'h0 : start_top;
 		EDFBUD:  rdata = HAVE_BUDGET && wsel_ok ? budget[wsel] : 32'h0;
 		EDFUSED: rdata = HAVE_BUDGET && wsel_ok ? (depth != 0 && wsel == top ? cur : used[wsel]) : 32'h0;
