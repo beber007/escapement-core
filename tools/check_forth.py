@@ -2,7 +2,7 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 """Check Escapement Forth on the SoC, simulated (sw/forth, fpga/soc_sim.cpp).
 
-    tools/check_forth.py [--i2c] [SOC_SIM [ELF]]
+    tools/check_forth.py [--i2c | --accel | --display] [SOC_SIM [ELF]]
 
 Types a session at the console through the UART and checks what comes back:
 
@@ -20,8 +20,16 @@ RP2350's registers (fpga/soc_i2c.v), and soc_sim puts the bench's devices on the
 the scans must find $3C, $44 and $53, and the measures read 21.5 C and about 45 %,
 none bad. FORTH gives the checkout of escapement-forth (~/projects/escapement-forth).
 
+--accel and --display are the other two steps of escapement-forth's web page, typed as
+it types them: i2c.fs then adxl345.fs, whose measure must read 0, 0 and 998 mg, the
+device flat, none bad; and i2c.fs, hub.fs and oled.fs, one word serving the SHT4x, the
+ADXL345 and the display at $3C on one bus, whose values must read the same, with no
+write of the display lost. hub.fs serves the bus every 1 ms on a Pico 2, within a
+tenth of it; at 12.5 MHz a turn takes some 130 us, cut at each run by that budget, so
+the session redefines chip before hub.fs to take the Pico's period, 10 ms.
+
 The SoC runs at about 32,000 cycles a second simulated: this takes some ten minutes,
-twenty with --i2c.
+twenty with --i2c or --accel, forty with --display.
 """
 
 import os
@@ -51,6 +59,7 @@ SESSION = [
 
 FORTH = os.environ.get("FORTH", os.path.expanduser("~/projects/escapement-forth"))
 I2C_CYCLES = 40_000_000
+DISPLAY_CYCLES = 80_000_000
 
 
 def run(sim, elf, lines, cycles):
@@ -85,10 +94,34 @@ def check_i2c(out, errors, expect):
     expect(r"^overruns \. dropped \. 0 0  ok$", "no overrun, nothing dropped")
 
 
+def check_accel(out, errors):
+    shows = re.findall(r"^(-?\d+) (-?\d+) (-?\d+) mg  (\d+) bad$", out, re.M)
+    if len(shows) < 2:
+        errors.append(f"adxl345: {len(shows)} measures shown, not 2 or more")
+    for x, y, z, bad in shows:
+        if (int(x), int(y), int(z), int(bad)) != (0, 0, 998, 0):
+            errors.append(f"adxl345: {x} {y} {z} mg, {bad} bad; not 0 0 998, 0 bad")
+
+
+def check_display(out, errors):
+    m = re.search(r"^temp @ \. humid @ \. ax @ \. ay @ \. az @ \. bad @ \. lost @ \. "
+                  r"(-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) (\d+) (\d+)  ok$", out, re.M)
+    if not m:
+        errors.append("hub: the values were not printed")
+        return
+    temp, humid, x, y, z, bad, lost = map(int, m.groups())
+    if not 2145 <= temp <= 2150 or not 4450 <= humid <= 4600:
+        errors.append(f"hub: {temp} and {humid} hundredths, not 21.5 C and about 45 %")
+    if (x, y, z) != (0, 0, 998) or bad or lost:
+        errors.append(f"hub: {x} {y} {z} mg, {bad} bad, {lost} writes lost")
+
+
 def main():
     args = sys.argv[1:]
     i2c = "--i2c" in args
-    args = [a for a in args if a != "--i2c"]
+    accel = "--accel" in args
+    display = "--display" in args
+    args = [a for a in args if a not in ("--i2c", "--accel", "--display")]
     sim = args[0] if len(args) > 0 else os.path.join(ROOT, "fpga/build-sim/soc_sim")
     elf = args[1] if len(args) > 1 else os.path.join(ROOT, "sw/forth/build/forth.elf")
     errors = []
@@ -99,6 +132,24 @@ def main():
             errors.append(f"{what}: no line matches {pattern!r}")
         return m
 
+    if accel or display:
+        if accel:
+            lines = example("i2c.fs") + example("adxl345.fs") + ["2500 ms", "overruns . dropped ."]
+        else:
+            lines = example("i2c.fs") + [": chip ( pico2 pico -- x ) nip ;"] + \
+                    example("hub.fs") + example("oled.fs") + \
+                    ["2500 ms", "temp @ . humid @ . ax @ . ay @ . az @ . bad @ . lost @ .",
+                     "overruns . dropped ."]
+        out = run(sim, elf, lines, DISPLAY_CYCLES if display else I2C_CYCLES)
+        (check_accel if accel else check_display)(out, errors)
+        expect(r"^overruns \. dropped \. 0 0  ok$", "no overrun, nothing dropped")
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print("ok: " + ("i2c.fs and adxl345.fs" if accel else "i2c.fs, hub.fs and oled.fs") +
+              ", unchanged, on the SoC's I2C")
+        return
     if i2c:
         lines = example("i2c.fs") + ["0 i2c-scan", "1 i2c-scan"] + example("sht4x.fs") + \
                 ["2500 ms", "overruns . dropped ."]
