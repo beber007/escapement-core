@@ -157,9 +157,9 @@ review by Fable of a first draft:
    once OpenOCD lets it go.
 2. **A faster clock, set in one place.** At 12.5 MHz `hub.fs` has some runs cut and
    `FourSlotCoresPico2` overruns without `--tick-cycles 150`. 20 MHz would leave a few
-   percent of margin over the worst seed; 16.67 or 18.75 MHz keeps the margin the
-   SoC has had. The clock is now written in `soc_timer.v`, `soc_uart.v`,
-   `soc_watchdog.v` and `sw/forth/platform_core.c`.
+   percent of margin over the worst seed, 21.07 MHz (`fpga/README.md`); 16.67 or 18.75
+   MHz keeps the margin the SoC has had. The clock is now written in `soc_timer.v`,
+   `soc_uart.v`, `soc_watchdog.v` and `sw/forth/platform_core.c`.
 3. **A first version of the core**, v0.1, with the board's results.
 4. **Starting from the flash**, with a SPI controller, so that the board boots alone;
    then the Forth's `SAVE` on the same controller. Today an image is loaded by

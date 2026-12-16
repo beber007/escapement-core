@@ -161,9 +161,9 @@ period, 100 us, and was cut. Since escapement-forth's pull request #64 it runs i
 the time left, LOAD, REASON and the eight SCRATCH registers, and in TICKS its 1 us tick
 generator, which software starts as on a Pico 2. 12 cycles of the SoC's 12.5 MHz make
 0.96 us, so the watchdog runs out 4 % early; TIMER0's ticks, 12 and 13 cycles in turn,
-keep the microsecond on average (`soc_timer.v`). When it fires it resets the core and the
-peripherals, not the debug module nor itself: REASON and SCRATCH keep their values for
-the image that starts again, and ENABLE is cleared. On the RP2350 what it resets is
+keep the microsecond on average (`soc_timer.v`). When it fires it resets the core and
+the peripherals, not the debug module nor itself: REASON and SCRATCH keep their values
+for the image that starts again, and ENABLE is cleared. On the RP2350 what it resets is
 chosen in PSM_WDSEL, nothing at reset; here PSM_WDSEL is not there, a write to it is
 dropped, and the watchdog always resets as if every bit were set. The debugger's resets
 reset the watchdog too, but for SCRATCH, which has no reset. PAUSE_DBG0, set at reset,
@@ -234,11 +234,11 @@ On 2026-12-14, with one core, `SoakPico2` ran with `--set SoakLaunchCore1 0`, wh
 skips its part between the cores, and gave 3 s, no error.
 
 `FourSlotCoresPico2` and `ThreeSlotCoresPico2` read the buffer 32 times a millisecond
-from a task whose deadline is the next millisecond. At 12.5 cycles a microsecond the reads
-take longer than that, the task overruns and the kernel stops: 14 reads, then nothing.
-`--tick-cycles 150` gives the timers' microsecond the 150 cycles of a Pico 2's, so the
-code has the time it has there; the same for `FIFOCoresPico2`, which passes both ways.
-`pico2_check.py` wants 100,000 rounds of each litmus test and 5,000 reads of each
+from a task whose deadline is the next millisecond. At 12.5 cycles a microsecond the
+reads take longer than that, the task overruns and the kernel stops: 14 reads, then
+nothing. `--tick-cycles 150` gives the timers' microsecond the 150 cycles of a Pico 2's,
+so the code has the time it has there; the same for `FIFOCoresPico2`, which passes both
+ways. `pico2_check.py` wants 100,000 rounds of each litmus test and 5,000 reads of each
 buffer from the board's runs of 10 to 20 s; the simulation, at some 16,000 cycles a
 second for the two cores, gives what fits in under an hour. `tools/check_litmus.py`
 takes the same criteria, its threshold of rounds an option.
@@ -298,6 +298,13 @@ Four more, in the core's stall and its PMP (`docs/edf.md`, "Cost"), took it to 2
 21.53 and 21.73 MHz with as many cells (2026-12-15): 67 % above 12.5 MHz at the least.
 Of the PMP's eight dynamic regions the SoC keeps four, 0 to 3; Escapement's stack guard
 takes region 0.
+
+U-mode (`docs/umode.md`), with the cuts that came with it (the scheduler's prescaler on
+16 bits, two breakpoints a core, the PMP's regions 8 to 10 off), then the bus's error,
+HREADY and TIMER0's half cycle, leave it at 45,980 cells, 9,214 flip-flops and 132 RAM
+cells, and at 22.96, 21.31 and 21.07 MHz on seeds 1 to 3 (2026-12-16, at 24967e4): 69 %
+above 12.5 MHz at the least. With `--router router2`, U-mode alone gave 16.81 to 17.47
+MHz: router1 stays, though one of its seeds once ran for hours without converging.
 
 ## What should match
 
