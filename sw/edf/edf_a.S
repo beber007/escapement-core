@@ -16,6 +16,40 @@
 ** the handler pushes its trap's CSRs and mscratch on its own stack, enters the task by
 ** an mret with MWINDOWS.KEEP, and the task's return, an ecall, pops them. In M-mode
 ** mscratch holds the top of the U-mode stack, in U-mode the M-mode one's.
+**
+** Escapement's external handler is in turn derived from the pico-sdk's (NOTICE). Its
+** original source, of raspberrypi/pico-sdk: src/rp2_common/pico_crt0/crt0_riscv.S,
+** isr_riscv_machine_external_irq, under its notice (the file's) and the pico-sdk's
+** license text (its LICENSE.TXT):
+**
+** Copyright (c) 2020 Raspberry Pi (Trading) Ltd.
+**
+** SPDX-License-Identifier: BSD-3-Clause
+**
+** Redistribution and use in source and binary forms, with or without modification, are
+** permitted provided that the following conditions are met:
+**
+** 1. Redistributions of source code must retain the above copyright notice, this list
+**    of conditions and the following disclaimer.
+**
+** 2. Redistributions in binary form must reproduce the above copyright notice, this list
+**    of conditions and the following disclaimer in the documentation and/or other
+**    materials provided with the distribution.
+**
+** 3. Neither the name of the copyright holder nor the names of its contributors may be
+**    used to endorse or promote products derived from this software without specific
+**    prior written permission.
+**
+** THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+** EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+** OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+** SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+** INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+** TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+** BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+** CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+** WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+** DAMAGE.
 */
 #include "edf.h"
 #define FRAME 80

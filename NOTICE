@@ -10,3 +10,13 @@ This repository includes Hazard3, under hazard3/:
     (hazard3/LICENSE). From https://github.com/Wren6991/Hazard3, tag v1.0-rc1,
     commit 86fc4e3f2dbe457ba289921b9985c76bf16d9b8f, the version of the
     RP2350's Hazard3 cores. Each file changed since says so in its header.
+
+This repository also derives code from third parties, under their own licenses and
+copyright notices, which are kept in the files concerned:
+
+  * pico-sdk, BSD-3-Clause, Copyright (c) 2020 Raspberry Pi (Trading) Ltd.: the
+    handler of sw/edf/edf_a.S is derived from Escapement's external interrupt
+    handler (Escapement/RISC-V/Escapement_RISCV_a.S, v0.2.0-rc1), itself derived
+    from isr_riscv_machine_external_irq of src/rp2_common/pico_crt0/crt0_riscv.S of
+    raspberrypi/pico-sdk. Its notice and license text are kept in that file's header,
+    after the project's own.
