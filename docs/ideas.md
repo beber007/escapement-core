@@ -280,10 +280,9 @@ for the tile or a chip.
 With U-mode built (`docs/umode.md`), the order chosen for what comes next, after a
 review by Fable of a first draft:
 
-0. **Settle what is built.** Commit the bus's error and HREADY, measure the SoC's
-   frequency again on that, and bring `fpga/BOARD-CHECKS.md` up to date: its step 3
-   still expects 24.5 cycles, and it has no step for `UmodeCheck`, `UpmpCheck`,
-   `CheckUser` or the Forth's faults.
+0. **Settle what is built.** Done: the bus's error and HREADY are committed, the
+   frequency measured again on them (f8b9a19), and `fpga/BOARD-CHECKS.md` expects 23.0
+   cycles and has steps for U-mode and the Forth's faults.
 1. **The board.** Everything since the PMP has run only in simulation. The debugger's
    halt and step across a KEEP `mret`, and the budgets while the debugger halts a
    task, can only be checked there. So can whether the FT231X gives the console back
@@ -347,3 +346,47 @@ cheap and stays a candidate. Core 1 in U-mode: the four PMP regions are all used
 Two limits to keep in mind on that road: the Forth in U-mode has 1.6 KiB to spare in its
 half of the 64 KiB SRAM until step 5, and region 3 lets a word reach the watchdog, so a
 soak of the U-mode Forth does not by itself show that the watchdog cannot be stopped.
+## The three projects together (planned 2026-12-16)
+
+Escapement, this core and escapement-forth depend on each other, and nothing pins
+them. `make port` builds Escapement from whatever `~/projects/escapement` holds, and
+`sw/forth` the Forth from its own checkout. The Forth pins Escapement as a submodule at
+v0.1.0-17, 139 commits before v0.2.0. So three versions of the API live side by side:
+the Forth on the Pico and the web on v0.1.0-17, the Forth here on `sw/edf/Escapement.h`,
+a rewrite taken from v0.2.0-rc1, and Escapement at 0.2. The risk is escapement-forth#65,
+its event-driven tasks, written twice with two meanings. A study by Fable gave this
+order; the user decided the five points below.
+
+Decided:
+- **The target for this core** (step 9) lives on a branch of Escapement. It is tested
+  by this core's runner, and merged only once this core is public, as Escapement's CI
+  cannot run it.
+- **The SoC's 8 slots**: 4 for the Forth's periods, 3 for events, 1 for a live task.
+- **A new, clean repository** when this core goes public, after its v0.1 and the
+  licence's notices.
+- **The Forth moves to Escapement v0.2 before #65**, not only before live tasks.
+- **This core follows Escapement's tag v0.2.0** for every figure it publishes, and a
+  job of the CI builds against Escapement's main too, to see drift without failing.
+
+The order:
+1. Now. Bring the Forth's checkout to its main, note the three commits each board run
+   used, and keep the pico-sdk's notice in `sw/edf/edf_a.S` and `NOTICE` (be9ae79).
+2. The board. `fpga/BOARD-CHECKS.md` at 12.5 MHz, its figures dated with the three
+   commits; then 18.75 MHz; the CI on home's runner, pinned, then with the board; `make
+   port KERNEL=SOFT` as the soft kernel's reference in software; then v0.1 of this core.
+3. Soon after. The GPIO's inputs; the masking measured, then the `EDFSEL` rule and the
+   Forth's ring by `amoadd`; the Forth on Escapement v0.2; #65 on the SoC then the web,
+   through a platform interface of the Forth that hides which API is below; the target
+   for the hard kernel under EDF; the `EDFCFG` bit that clears a release, then v0.2 of
+   this core. Escapement's small issues (#202, #195, #194, #179) fit in between.
+4. Medium term. The Forth here on the target, then `sw/edf/Escapement.h` removed; #65
+   on the Pico and the timeline's rows for events; booting from the flash; the console
+   over Bluetooth; the SDRAM; DMS, then the soft kernel in hardware; Escapement's #23 on
+   the Hazard3; live tasks and `wfi` in the Forth.
+5. Long term. Publication; EDF* and the speeds; the Tiny Tapeout tile; DRA in hardware;
+   SPI and PWM.
+
+Not to do: add to `sw/edf/Escapement.h` (it is frozen, to be removed); new hardware
+before the board and the masking measured; GPIO, SPI or Bluetooth before v0.1; the soft,
+power-aware or DMS kernels in the Forth; merge into Escapement code its CI cannot run;
+publish a figure of the board without the three commits beside it.
