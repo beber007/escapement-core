@@ -14,7 +14,9 @@
 **   mstatus.TW: illegal (2, 2, 2, 2, 2);
 **   a load from the low half: no trap; a store there (7); a store and a load in the
 **   high half: no trap; a jump into the high half (1); the UART's FR read: no trap;
-**   SIO's CPUID read, outside every region (5); the ecall that ends it (8).
+**   a load and a store at 0x40071000, in region 3 but no peripheral's, the UART's
+**   atomic aliases the SoC does not have: the bus's error (5, 7); SIO's CPUID read,
+**   outside every region (5); the ecall that ends it (8).
 **
 ** Results: the marker 0x55504D50, the traps counted, the index of the first that
 ** differs plus one or 0, the value read back from the high half.
@@ -42,8 +44,8 @@ Count:     .space 4
     .section .rodata
     .p2align 2
 Expected:
-    .word 2, 2, 8, 2, 2, 2, 2, 2, 7, 1, 5, 8
-    .equ  N_EXPECTED, 12
+    .word 2, 2, 8, 2, 2, 2, 2, 2, 7, 1, 5, 7, 5, 8
+    .equ  N_EXPECTED, 14
 
     .text
 .option norvc
@@ -123,6 +125,9 @@ ucode:
     jalr ra, t0                     /* returns to the next instruction through ra */
     li   t0, 0x40070018
     lw   a0, 0(t0)
+    li   t0, 0x40071000
+    lw   a0, 0(t0)
+    sw   a0, 0(t0)
     li   t0, 0xd0000000
     lw   a0, 0(t0)
     li   a0, 0

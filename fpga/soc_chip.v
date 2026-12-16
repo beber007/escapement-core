@@ -97,7 +97,7 @@ wire is_xstatus = block == 5'h12 && reg_off == 12'h004;
 wire is_pll     = block == 5'h14 && reg_off[11:4] == 8'h0;
 wire is_frce    = block == 5'h06 && reg_off == 12'h004;
 
-wire wen = dp_valid && dp_write;
+wire wen = dp_valid && dp_write && hready;   // once, at a stretched phase's end
 
 function [31:0] aliased(input [31:0] old, input [31:0] value, input [1:0] how);
 	case (how)

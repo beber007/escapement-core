@@ -86,7 +86,7 @@ wire is_cycles  = dp_ticks && reg_off == 12'h034;
 wire is_count   = dp_ticks && reg_off == 12'h038;
 
 // Not in the cycle of a reset it requests: the write's data would be a core's in reset.
-wire wen = dp_valid && dp_write && !reset_req;
+wire wen = dp_valid && dp_write && hready && !reset_req;
 
 function [31:0] aliased(input [31:0] old, input [31:0] value, input [1:0] how);
 	case (how)

@@ -126,8 +126,8 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-wire wen = dp_valid && dp_write && !held;
-wire ren = dp_valid && !dp_write && !held;
+wire wen = dp_valid && dp_write && hready && !held;
+wire ren = dp_valid && !dp_write && hready && !held;
 
 // ----------------------------------------------------------------------------
 // Settings

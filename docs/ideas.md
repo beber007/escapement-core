@@ -141,3 +141,44 @@ as it is; the Pico 2 has not run these images.
 40. **The task set itself compiled into hardware** by high-level synthesis, for a system
     whose tasks never change.
 41. **Clockless logic** for the idle task and the wake-up.
+
+## The road from here (2026-12-16)
+
+With U-mode built (`docs/umode.md`), the order chosen for what comes next, after a
+review by Fable of a first draft:
+
+0. **Settle what is built.** Commit the bus's error and HREADY, measure the SoC's
+   frequency again on that, and bring `fpga/BOARD-CHECKS.md` up to date: its step 3
+   still expects 24.5 cycles, and it has no step for `UmodeCheck`, `UpmpCheck`,
+   `CheckUser` or the Forth's faults.
+1. **The board.** Everything since the PMP has run only in simulation. The debugger's
+   halt and step across a KEEP `mret`, and the budgets while the debugger halts a
+   task, can only be checked there. So can whether the FT231X gives the console back
+   once OpenOCD lets it go.
+2. **A faster clock, set in one place.** At 12.5 MHz `hub.fs` has some runs cut and
+   `FourSlotCoresPico2` overruns without `--tick-cycles 150`. 20 MHz would leave a few
+   percent of margin over the worst seed; 16.67 or 18.75 MHz keeps the margin the
+   SoC has had. The clock is now written in `soc_timer.v`, `soc_uart.v`,
+   `soc_watchdog.v` and `sw/forth/platform_core.c`.
+3. **A first version of the core**, v0.1, with the board's results.
+4. **Starting from the flash**, with a SPI controller, so that the board boots alone;
+   then the Forth's `SAVE` on the same controller. Today an image is loaded by
+   OpenOCD and is lost at power-off.
+5. **The board's SDRAM** (32 MiB, 64 on some revisions), unused today, behind a
+   controller of its own and seen where the RP2350 puts its optional PSRAM, at
+   0x11000000, so that the SoC stays the chip's. Too slow for the kernel's code, it
+   would hold the Forth's dictionary and data under a PMP region, and lift the limit
+   of 64 KiB below.
+6. **Inputs**: GPIO_IN reads 0, the SoC's pins outputs only. Then SPI for devices, and
+   PWM.
+
+Set aside for now. A DMA: nothing in Escapement's port or in the Forth asks for one,
+the UART's 256-byte FIFO and its interrupt serve the console, and it would be a third
+master on a SoC at 55 % of the FPGA; it waits for a workload that needs it, and the
+SRAM's read registers would have to honour HREADY first. Zcmp: item 19 measured a few
+cycles of 481, and the windows do most of what it does; `wfi` in the idle loop is
+cheap and stays a candidate. Core 1 in U-mode: the four PMP regions are all used.
+
+Two limits to keep in mind on that road: the Forth in U-mode has 1.6 KiB to spare in its
+half of the 64 KiB SRAM until step 5, and region 3 lets a word reach the watchdog, so a
+soak of the U-mode Forth does not by itself show that the watchdog cannot be stopped.

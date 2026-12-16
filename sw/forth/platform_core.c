@@ -15,7 +15,8 @@
 ** U-mode, the PMP keeping them to the high half of the SRAM for writes (forth_u.ld). A
 ** word that faults stops there: in a slot, the kernel ends the task and the word is
 ** stopped, its error FORTH_STALLED; at the console, the interpreter starts again, its
-** stacks emptied, after a line that says the fault.
+** stacks emptied, after a line that says the fault. A slot's task has a kernel budget
+** too, half its period, which stops a word of C stuck there the same way.
 */
 #include "Escapement.h"
 #include "edf.h"
@@ -288,12 +289,23 @@ static void PCrash(Context *c, const Word *w)
   FORTH_NEED(c,1);
   *(volatile uint32_t *)(uintptr_t)FORTH_POP(c) = 0;
 }
+
+/* HANG ( -- ): Never returns nor reaches NEXT, for --faults to have a slot's task cut
+** at the kernel's budget. */
+static void PHang(Context *c, const Word *w)
+{
+  (void)c;
+  (void)w;
+  for (;;)
+     __asm volatile ("");
+}
 #endif
 
 void ForthPlatformWords(void)
 {
 #ifdef CHECK_FAULTS
   ForthAddWord("crash",PCrash,0);
+  ForthAddWord("hang",PHang,0);
 #endif
   ForthAddWord("overruns",POverruns,0);
   ForthAddWord("dropped",PDropped,0);
@@ -343,10 +355,31 @@ static void Faulted(UINT32 done)
   }
 }
 
-/* Faults: The faults since the console last looked, said. */
+/* Spent: The kernel's budget hook, in M-mode, interrupts off: a slot's task spent the
+** kernel's budget, half its period, so that it ends before its deadline. Its word, stuck
+** where the Forth's own check at NEXT never comes, a loop of C, is stopped as after a
+** fault. */
+static volatile uint32_t Cuts;
+static uint32_t CutsSeen;
+
+static UINT8 Spent(void *argument)
+{
+  (void)argument;
+  Cuts += 1;
+  SlotsRestarted();
+  if (InSlot > 0)
+     InSlot -= 1;
+  return OS_OVERRUN_CONTINUE;
+}
+
+/* Faults: The faults and the cuts since the console last looked, said. */
 static void Faults(void)
 {
   uint32_t count = EDFUserFault.Count;
+  if (Cuts != CutsSeen) {
+     CutsSeen = Cuts;
+     ForthPrintText("\na slot's task spent half its period, its word stopped\n");
+  }
   if (count == FaultsSeen)
      return;
   FaultsSeen = count;
@@ -466,6 +499,10 @@ int main(void)
         for (;;);
   OSSetOverrunHook(Overrun);
 #ifdef EDF_UMODE
+  for (i = 0; i < SLOT_PERIODS; i += 1)
+     if (!OSSetBudget(i,SlotPeriod[i] / 2 / TICK_US))
+        for (;;);
+  OSSetBudgetHook(Spent);
   extern char _ustack_top[];
   Protect();
   EDFSetUserStack(_ustack_top);

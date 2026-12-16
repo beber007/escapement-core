@@ -40,8 +40,8 @@ is held in reset until an image launches it, so OpenOCD does not examine it at i
 tools/fpga_run.py sw/edf/build-fpga/LatencyEDFW.elf
 ```
 
-The simulation gives a mean of 24.5 cycles. This is the first figure measured on
-hardware.
+The simulation gives a mean of 23.0 cycles (2026-12-16). This is the first figure
+measured on hardware.
 
 ## 4. The scheduler
 
@@ -102,9 +102,19 @@ $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
     -c "load_image sw/forth/build/forth.elf" -c "resume 0x20000000" -c shutdown
 ```
 
-Then open the board's serial port at 115,200 baud (README.md, "The console"). Whether
-the FT231X goes back to serial once OpenOCD lets it go is the open question. Type
-`1 2 + .`; it prints `3 ok`.
+The Forth's words run in U-mode (docs/umode.md); `make -C sw/forth machine` builds the
+M-mode one into `build-m/`, to tell a fault of U-mode from one of the board. Then open
+the board's serial port at 115,200 baud (README.md, "The console"). Whether the FT231X
+goes back to serial once OpenOCD lets it go is the open question. Type `1 2 + .`; it
+prints `3 ok`.
+
+Then the faults, with a build that has `CRASH` and `HANG`: `make -C sw/forth
+UEXTRA=-DCHECK_FAULTS`, loaded the same way. Type the lines `tools/check_forth.py
+--faults` types: `536871168 crash` at the console prints a fault, cause 7, and the
+console goes on, its stacks emptied; `: bad 536871168 crash ;` and `' bad 1 every`
+stop the word in its slot; `: stuck hang ;` and `' stuck 10 every` print that a
+slot's task spent half its period, and `slots` shows both words failed. `overruns .
+dropped .` prints `0 0`.
 
 ## 7. I2C
 
@@ -117,11 +127,26 @@ points up. With the display too, `i2c.fs`, `hub.fs` and `oled.fs` (`--display`) 
 show both on it; at 12.5 MHz `hub.fs` needs the Pico's period, so type
 `: chip ( pico2 pico -- x ) nip ;` before it, as the simulation does.
 
-## 8. The PMP
+## 8. The PMP, U-mode and the bus's errors
 
 Load `sw/edf/build-fpga/PmpCheck.elf` and read `--dump Results 3` after a second:
 `0x504D5043`, 6 faults, 0. It traps a load and a store in a guarded block, alone and
 behind a store to the bus, as Escapement's stack guard would.
+
+`UmodeCheck.elf` and `UpmpCheck.elf`, each read with `--dump Results 4` after a second
+and given to `tools/check_umode.py`, must pass as in the simulation: the core's side of
+U-mode, then what U-mode may reach behind the PMP as the Forth sets it, with a load
+and a store at 0x40071000, where no peripheral answers, faulting (cause 5, then 7).
+`UpmpCheck` ends with 14 traps and 0x600dcafe read back.
+
+The debugger across a KEEP `mret`, which only the board can check. Load the Forth, then
+find the `mret` that launches a U-mode task, the one after `csrsi MWINDOWS, 2` in
+`ulaunch` (`riscv64-elf-objdump -d sw/forth/build/forth.elf`). Set a hardware
+breakpoint there with OpenOCD, resume, and when it stops, `step` once: the pc must be
+the entry of a slot's task or of the console, and `dcsr`'s PRV 0, U-mode. Resume: the
+console must still answer `1 2 + .` and `overruns .` print 0. Then halt the core for a
+few seconds while a slot's word runs and resume: the word must not be cut by its
+budget for the time it was halted.
 
 ## 9. Escapement's port
 
@@ -150,6 +175,7 @@ FT231X: whether the port can stay open meanwhile is to be seen.
 Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and
 drop "Not yet tried on a board" from the top of README.md.
 
-Only then raise the clock. The SoC meets 12.5 MHz with some 30 % to spare; going to
-15 MHz needs more than a PLL: the scheduler's tick (`EDF_TICK_CYCLES`), TIMER0's tick
-generator, the UART's divisor and the I2C's counts are all written for 12.5 MHz.
+Only then raise the clock (`docs/ideas.md`, "The road from here"). The SoC meets 12.5
+MHz with some 30 % to spare; going faster needs more than a PLL: the scheduler's tick
+(`EDF_TICK_CYCLES`), TIMER0's tick generator, the UART's divisor and the I2C's counts
+are all written for 12.5 MHz.

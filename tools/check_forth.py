@@ -152,18 +152,24 @@ def main():
               ", unchanged, on the SoC's I2C")
         return
     if faults:
-        # The Forth in U-mode with CRASH (make umode UEXTRA=-DCHECK_FAULTS): a store to the
+        # The Forth in U-mode with CRASH (make UEXTRA=-DCHECK_FAULTS): a store to the
         # low half faults at the console, then in a slot; each time the console goes on.
         low = str(0x20000100)
         lines = ["1 2 + .", low + " crash", "1 2 + .", ": bad " + low + " crash ;",
-                 "' bad 1 every", "20 ms", "slots", "3 4 + .", "overruns . dropped ."]
-        out = run(sim, elf, lines, 6_000_000)
+                 "' bad 1 every", "20 ms", "slots", "3 4 + .",
+                 ": stuck hang ;", "' stuck 10 every", "40 ms", "slots", "5 6 + .",
+                 "overruns . dropped ."]
+        out = run(sim, elf, lines, 9_000_000)
         expect(r"^fault 0x00000007 at 0x[0-9a-f]{8} at the console$", "the console's fault")
         expect(r"abort aborted", "the console started again, its stacks emptied")
         expect(r"^fault 0x00000007 at 0x[0-9a-f]{8} in a slot, its word stopped$",
                "the slot's fault")
         expect(r" bad trial .*failed: stalled$", "the word stopped, its error FORTH_STALLED")
         expect(r"^3 4 \+ \. 7  ok$", "the console after both")
+        expect(r"^a slot's task spent half its period, its word stopped$",
+               "the slot's task stuck in HANG, cut at the kernel's budget")
+        expect(r" stuck trial .*failed: stalled$", "the stuck word stopped")
+        expect(r"^5 6 \+ \. 11  ok$", "the console after the cut")
         final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
         if final and final.groups() != ("0", "0"):
             errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
@@ -173,7 +179,8 @@ def main():
             print("error:", e)
         if errors:
             sys.exit(1)
-        print("ok: U-mode, a fault at the console and one in a slot, each stopped there")
+        print("ok: U-mode, a fault at the console and one in a slot, each stopped there, "
+              "and a slot's word stuck, cut at the kernel's budget")
         return
     if i2c:
         lines = example("i2c.fs") + ["0 i2c-scan", "1 i2c-scan"] + example("sht4x.fs") + \

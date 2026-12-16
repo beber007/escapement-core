@@ -29,7 +29,11 @@ through place and route only.
   any new one, so core 0 may wait a cycle after it. SIO has a port for each core
   instead. Core 1 is reset a cycle after it is asked to be, starting no transfer in
   that cycle: a write in its data phase completes, one still waiting for the SRAM or
-  the arbiter is dropped.
+  the arbiter is dropped. An address no peripheral answers gets AHB's error, so a load
+  or a store there faults (cause 5 or 7) instead of reading 0 or vanishing; the SRAM
+  and SIO still answer at their mirrors. The peripherals act on a data phase only
+  once HREADY ends it, ready for a master or a slave that waits; the SRAM's read
+  registers do not yet, which a DMA would need.
 - `soc_monitor.v`: the SRAM's global exclusive monitor, as the RP2350's bus has one, for
   `lr.w`, `sc.w` and the AMOs between the cores. Hazard3 keeps only a local monitor,
   and takes from the bus whether an exclusive access held. An `sc.w` holds only if no
@@ -125,11 +129,12 @@ fpga/build-sim/soc_sim sw/edf/build-fpga/UartEcho.elf --console
 there. The simulation runs some 32,000 cycles a second, about 400 times slower than the
 board: a millisecond takes a third of a second.
 
-`make -C sw/forth umode` builds it to run in U-mode instead (`build-u/forth.elf`,
-docs/umode.md): the PMP keeps its words off the kernel, and a word that faults is
-stopped there. `tools/check_forth.py fpga/build-sim/soc_sim sw/forth/build-u/forth.elf`
-checks it as the other; `--faults`, on a build with `UEXTRA=-DCHECK_FAULTS`, checks a
-fault at the console and one in a slot. The SoC's PMP reads R from bit 2 of a region's
+Its words run in U-mode (docs/umode.md): the PMP keeps them off the kernel, a word that
+faults is stopped there, and so is a word of C stuck in a slot, at the kernel's budget.
+`make -C sw/forth machine` builds it all in M-mode instead, as before
+(`build-m/forth.elf`). `tools/check_forth.py --faults`, on a build with
+`UEXTRA=-DCHECK_FAULTS`, checks a fault at the console, one in a slot and a slot's word
+stuck. The SoC's PMP reads R from bit 2 of a region's
 configuration and X from bit 0, as the RP2350's does (its erratum E6).
 
 ## The I2C buses
@@ -155,7 +160,8 @@ period, 100 us, and was cut. Since escapement-forth's pull request #64 it runs i
 `soc_watchdog.v` has the RP2350's registers: CTRL with ENABLE, TRIGGER, the pauses and
 the time left, LOAD, REASON and the eight SCRATCH registers, and in TICKS its 1 us tick
 generator, which software starts as on a Pico 2. 12 cycles of the SoC's 12.5 MHz make
-0.96 us, so the watchdog runs out 4 % early. When it fires it resets the core and the
+0.96 us, so the watchdog runs out 4 % early; TIMER0's ticks, 12 and 13 cycles in turn,
+keep the microsecond on average (`soc_timer.v`). When it fires it resets the core and the
 peripherals, not the debug module nor itself: REASON and SCRATCH keep their values for
 the image that starts again, and ENABLE is cleared. On the RP2350 what it resets is
 chosen in PSM_WDSEL, nothing at reset; here PSM_WDSEL is not there, a write to it is
@@ -228,7 +234,7 @@ On 2026-12-14, with one core, `SoakPico2` ran with `--set SoakLaunchCore1 0`, wh
 skips its part between the cores, and gave 3 s, no error.
 
 `FourSlotCoresPico2` and `ThreeSlotCoresPico2` read the buffer 32 times a millisecond
-from a task whose deadline is the next millisecond. At 12 cycles a microsecond the reads
+from a task whose deadline is the next millisecond. At 12.5 cycles a microsecond the reads
 take longer than that, the task overruns and the kernel stops: 14 reads, then nothing.
 `--tick-cycles 150` gives the timers' microsecond the 150 cycles of a Pico 2's, so the
 code has the time it has there; the same for `FIFOCoresPico2`, which passes both ways.
@@ -247,10 +253,11 @@ without its wait states, and 491.9 with them. Its 480.9 of the README was v0.2.0
 
 The GPIO show the schedule right and the clock slow. The periods of
 `TestTimerEventPico2` hold, 4,990 to 5,010 us of 5,000 and exactly 10,000; its high
-times do not, at 2 %: 1,061 us for 1,000 and 2,061 for 2,000. `TaskLEDPico2`'s probe,
-GPIO 4, jitters by 48 us, its periods 1,951 to 2,049 us of 2,000. These are the kernel's
-cycles, some 730 from an alarm to a pin and 580 of preemption, which at 12 cycles a
-microsecond here take 61 and 48 us, and on a Pico 2's 150 MHz 4.9 and 3.9. With
+times do not, at 2 %: 1,059 to 1,060 us for 1,000 and 2,058 for 2,000. `TaskLEDPico2`'s
+probe, GPIO 4, jitters by 47 us, its periods 1,953 to 2,047 us of 2,000. These are the
+kernel's cycles, some 730 from an alarm to a pin and 580 of preemption, which at 12.5
+cycles a microsecond here take 58 and 46 us, and on a Pico 2's 150 MHz 4.9 and 3.9
+(soc_sim, 2026-12-16, TIMER0's microsecond 12 and 13 cycles in turn). With
 `--chip-mhz 150`, which counts them so, both images pass; without it, they fail:
 
 ```sh

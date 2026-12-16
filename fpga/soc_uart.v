@@ -73,8 +73,9 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-wire wen = dp_valid && dp_write;
-wire ren = dp_valid && !dp_write;
+// HREADY too: a data phase stretched by another slave or master acts once, at its end.
+wire wen = dp_valid && dp_write && hready;
+wire ren = dp_valid && !dp_write && hready;
 
 localparam A_DR    = 10'h000;
 localparam A_RSR   = 10'h001;

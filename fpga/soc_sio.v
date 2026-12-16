@@ -80,8 +80,9 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-wire wen0 = dv0 && dw0, wen1 = dv1 && dw1;
-wire ren0 = dv0 && !dw0, ren1 = dv1 && !dw1;
+// HREADY too: a data phase stretched by another slave acts once, at its end.
+wire wen0 = dv0 && dw0 && hready0, wen1 = dv1 && dw1 && hready1;
+wire ren0 = dv0 && !dw0 && hready0, ren1 = dv1 && !dw1 && hready1;
 
 // GPIO_OUT and GPIO_OE, each with its SET, CLR and XOR at +8, +0x10 and +0x18.
 wire out0 = da0 == 12'h010 || da0 == 12'h018 || da0 == 12'h020 || da0 == 12'h028;

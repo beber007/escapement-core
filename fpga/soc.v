@@ -370,7 +370,8 @@ hazard3_cpu_2port #(
 //     0x40108000           TICKS, the watchdog's generator and TIMER0's, each
 //                          answering its own registers
 // The slaves read 0 outside their own data phase, so their reads are ORed, but the
-// SRAM's, chosen by its data phase; an address of none reads 0.
+// SRAM's, chosen by its data phase. A peripheral's address of none gets an error, which
+// faults: the UART's atomic aliases among them, which the SoC does not have.
 
 wire [31:0] sram_i1_hrdata, rom_hrdata;
 reg         i1_dphase_rom;
@@ -551,10 +552,24 @@ wire p_sel_tim  = p_haddr[31:14] == 18'h1002c || p_haddr[31:14] == 18'h10042;
 wire [31:0] chip_hrdata, uart_hrdata, i2c0_hrdata, i2c1_hrdata, wd_hrdata, tim_hrdata;
 wire        chip_hready, uart_hready, i2c0_hready, i2c1_hready, wd_hready, tim_hready;
 wire        chip_hresp, uart_hresp, i2c0_hresp, i2c1_hresp, wd_hresp, tim_hresp;
+reg         none_err1, none_err2;
 assign p_hready_resp = chip_hready && uart_hready && i2c0_hready && i2c1_hready &&
-                       wd_hready && tim_hready;
+                       wd_hready && tim_hready && !none_err1;
 assign p_hresp = chip_hresp || uart_hresp || i2c0_hresp || i2c1_hresp || wd_hresp ||
-                 tim_hresp;
+                 tim_hresp || none_err1 || none_err2;
+
+// An address of none of them: AHB's ERROR response, two cycles, the first with HREADY
+// low, so that a load or a store there faults instead of reading 0 or vanishing.
+wire p_sel_none = !(p_sel_chip || p_sel_uart || p_sel_i2c0 || p_sel_i2c1 || p_sel_wd ||
+                    p_sel_tim);
+always @ (posedge clk or negedge rst_n_cpu)
+	if (!rst_n_cpu) begin
+		none_err1 <= 1'b0;
+		none_err2 <= 1'b0;
+	end else begin
+		none_err1 <= p_hready && p_htrans[1] && p_sel_none;
+		none_err2 <= none_err1;
+	end
 assign p_hrdata = chip_hrdata | uart_hrdata | i2c0_hrdata | i2c1_hrdata | wd_hrdata |
                   tim_hrdata;
 

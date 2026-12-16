@@ -20,10 +20,14 @@
 //     0x20 TIMER0_COUNT   8:0, read only, the cycles left in this one
 //
 // An alarm fires when the low word of the time equals it, once a tick, and disarms
-// itself (RP2350 datasheet, 12.8); irq[n] is INTS bit n, TIMER0_IRQ_n, the IRQ n of
-// the core. TIMEHW and TIMELW, PAUSE, LOCKED and SOURCE are not here, their writes
-// dropped: Escapement does not use them. The SoC's clock is 12.5 MHz: 12 cycles a tick
-// give 0.96 us, as the watchdog's.
+// itself (RP2350 datasheet, 12.8); irq[n] is INTS bit n, TIMER0_IRQ_n, the IRQ n of the
+// core. TIMEHW and TIMELW, PAUSE, LOCKED and SOURCE are not here, their writes dropped:
+// Escapement does not use them. The SoC's clock is 12.5 MHz: with HALF, a TIMER0_CYCLES
+// of 12, what software writes for the RP2350's 12 MHz reference, gives ticks of 12 and
+// 13 cycles in turn, a microsecond on average, each within half a cycle of it; any
+// other value, soc_sim's --tick-cycles, its cycles exactly; the watchdog's, 12 cycles,
+// gives 0.96 us. An alarm's INTR bit set in the cycle its write of 1 clears it stays
+// set: the interrupt is not lost.
 //
 // Each block takes the RP2350's atomic aliases, as soc_chip. AHB-Lite slave, zero wait
 // states; hsel covers both blocks, 0x400b0000 and 0x40108000, 16 KiB each. TICKS is
@@ -31,7 +35,9 @@
 
 `default_nettype none
 
-module soc_timer (
+module soc_timer #(
+	parameter HALF = 1   // 12 cycles a tick at 12.5 MHz: half a cycle more
+) (
 	input  wire        clk,
 	input  wire        rst_n,
 
@@ -91,8 +97,9 @@ wire is_tctrl   = dp_ticks && reg_off == 12'h018;
 wire is_cycles  = dp_ticks && reg_off == 12'h01c;
 wire is_count   = dp_ticks && reg_off == 12'h020;
 
-wire wen = dp_valid && dp_write;
-wire ren = dp_valid && !dp_write;
+// HREADY too: a data phase stretched by another slave or master acts once, at its end.
+wire wen = dp_valid && dp_write && hready;
+wire ren = dp_valid && !dp_write && hready;
 
 function [31:0] aliased(input [31:0] old, input [31:0] value, input [1:0] how);
 	case (how)
@@ -106,6 +113,7 @@ endfunction
 reg        ticks_en;
 reg [8:0]  cycles;
 reg [8:0]  count;
+reg        half;
 reg [63:0] now;
 reg [31:0] latch;
 reg [31:0] alarm [0:3];
@@ -115,8 +123,9 @@ reg [3:0]  intr;
 reg [3:0]  inte;
 reg [3:0]  intf;
 
-// The microsecond, as the watchdog's: a tick each time count, reloaded from cycles,
-// gets down to 1. DBG0 holds the time while core 0 is halted, DBG1 while core 1 is.
+// The microsecond: a tick each time count, reloaded from cycles, and a cycle more every
+// other time with HALF and 12, gets down to 1. DBG0 holds the time while core 0 is
+// halted, DBG1 while core 1 is.
 wire tick = ticks_en && cycles != 9'd0 && count <= 9'd1 &&
             !(dbgpause[0] && halted) && !(dbgpause[1] && halted1);
 
@@ -125,6 +134,7 @@ always @ (posedge clk or negedge rst_n) begin
 		ticks_en <= 1'b0;
 		cycles <= 9'd0;
 		count <= 9'd0;
+		half <= 1'b0;
 	end else begin
 		if (wen && is_tctrl)
 			ticks_en <= aliased({31'h0, ticks_en}, hwdata, alias) & 1'b1;
@@ -132,9 +142,10 @@ always @ (posedge clk or negedge rst_n) begin
 			cycles <= aliased({23'h0, cycles}, hwdata, alias) & 9'h1ff;
 		if (!ticks_en)
 			count <= 9'd0;
-		else if (count <= 9'd1)
-			count <= cycles;
-		else
+		else if (count <= 9'd1) begin
+			count <= cycles + {8'h0, half};
+			half <= HALF && cycles == 9'd12 && !half;
+		end else
 			count <= count - 9'd1;
 	end
 end
@@ -169,7 +180,7 @@ always @ (posedge clk or negedge rst_n) begin
 			alarm[alarm_n] <= aliased(alarm_old, hwdata, alias);
 		if (wen && is_dbg)
 			dbgpause <= aliased({29'h0, dbgpause, 1'b0}, hwdata, alias) >> 1;
-		intr <= (intr | fired) & ~(wen && is_intr ? hwdata[3:0] : 4'h0);
+		intr <= intr & ~(wen && is_intr ? hwdata[3:0] : 4'h0) | fired;
 		if (wen && is_inte)
 			inte <= aliased({28'h0, inte}, hwdata, alias) & 4'hf;
 		if (wen && is_intf)

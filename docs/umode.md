@@ -1,13 +1,12 @@
 # User mode for Escapement Forth: a design (2026-12-15)
 
 Reviewed once (Fable, 2026-12-15); its findings are folded in below. Steps 1 to 4 are
-built, the Forth in U-mode as a second build (`make -C sw/forth umode`); see "Where it
-stands". This note
-says what the core, the kernel and the Forth's platform change so that the Forth's
-words run in U-mode, the PMP keeping them off the kernel, the scheduler and the other
-tasks. A word that goes wrong faults; the kernel takes the
-fault, says so on the console and restarts the interpreter; the real-time tasks see
-nothing.
+built, and the Forth runs in U-mode by default (`make -C sw/forth`; `make machine` for
+the M-mode build); see "Where it stands". This note says what the core, the kernel and
+the Forth's platform change so that the Forth's words run in U-mode, the PMP keeping
+them off the kernel, the scheduler and the other tasks. A word that goes wrong faults;
+the kernel takes the fault, says so on the console and restarts the interpreter; the
+real-time tasks see nothing.
 
 ## What runs in U-mode
 
@@ -198,8 +197,9 @@ Escapement and its port see no difference.
   pop and the time's opening one at a time. Not checked yet: a debugger's halt and
   step across a KEEP `mret`.
 - **Step 2, the PMP:** regions 8 to 10 read as off under `ESCAPEMENT_FPGA`.
-  `sw/edf/UpmpCheck.S` passes on the SoC: the twelve traps above in order, and the word
-  written to region 1 read back. It found the RP2350's erratum E6 (above).
+  `sw/edf/UpmpCheck.S` passes on the SoC: the twelve traps above in order, two more for
+  a load and a store where no peripheral answers, and the word written to region 1
+  read back. It found the RP2350's erratum E6 (above).
 - **Step 3, the kernel:** built in `edf_a.S` and `edf.c` under `EDF_UMODE`, as above,
   with these choices. A system call is `ecall` with its number in `a0`: 0 the task's
   end, 1 the mask (it answers whether the interrupts were on), 2 the unmask; it
@@ -215,30 +215,30 @@ Escapement and its port see no difference.
   end call at depth 0, a fault, restarting the code under the tasks. Built without
   `EDF_UMODE`, the handler is the same instructions as before. `EDFUserFaultHook`, a
   function the platform sets, is called in M-mode at each fault, on the M-mode stack.
-- **Step 4, the Forth:** `make -C sw/forth umode` builds `build-u/forth.elf` with
-  `forth_u.ld`, each source an object of its own so that the Forth's data go to the
-  high half: 23 KiB of code and 150 bytes of the kernel's data in the low half, the
-  M-mode stack above them; a 4 KiB U-mode stack and 27 KiB of the Forth's data in the
-  high half, 1.6 KiB to spare. `FORTH_CODE` is 3,584 cells there, 14 KiB, 2 KiB less.
-  The deepest the stack went, measured on the M-mode build's sessions: 816 bytes for
-  the console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of
-  the 4 KiB. `ForthMask` and `ForthUnmask` are the
-  system calls; `ForthMemory` lets the Forth read all of the SRAM and write only the
-  high half above the U-mode stack. The platform's hook stops the word of a slot that
-  faulted through `SlotsRestarted`, as a restart of the core does on the Pico, which
-  also forgets which words the slots below run: a restart then would stop none of them.
-  A fault at the console goes to a stub that takes the stack again and runs `abort`,
-  whose error empties the stacks and undoes a definition under way. `check_forth.py
-  --faults`, with a word `CRASH` built in by `UEXTRA=-DCHECK_FAULTS`, makes both faults
-  and checks the console goes on. The slots' tasks have no kernel budget yet: the
-  Forth's own check at NEXT cuts a word, and a word of C stuck in a slot still holds
-  the core.
+- **Step 4, the Forth:** `make -C sw/forth` builds `build/forth.elf` with
+  `forth_u.ld`, each source an object of its own so that the Forth's data go to the high
+  half: 23 KiB of code and 150 bytes of the kernel's data in the low half, the M-mode
+  stack above them; a 4 KiB U-mode stack and 27 KiB of the Forth's data in the high
+  half, 1.6 KiB to spare. `FORTH_CODE` is 3,584 cells there, 14 KiB, 2 KiB less. The
+  deepest the stack went, measured on the M-mode build's sessions: 816 bytes for the
+  console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of the
+  4 KiB. `ForthMask` and `ForthUnmask` are the system calls; `ForthMemory` lets the
+  Forth read all of the SRAM and write only the high half above the U-mode stack. The
+  platform's hook stops the word of a slot that faulted through `SlotsRestarted`, as a
+  restart of the core does on the Pico, which also forgets which words the slots below
+  run: a restart then would stop none of them. A fault at the console goes to a stub
+  that takes the stack again and runs `abort`, whose error empties the stacks and undoes
+  a definition under way. `check_forth.py --faults`, with a word `CRASH` built in by
+  `UEXTRA=-DCHECK_FAULTS`, makes both faults and checks the console goes on. Each slot's
+  task has a kernel budget of half its period, under the Forth's own check at NEXT: a
+  word of C stuck in a slot, which never reaches NEXT, is cut there, its task ended
+  before its deadline, and the platform's budget hook stops it as after a fault; the
+  console says so. `--faults` checks that too, with a word `HANG`.
 
 ## Open questions
 
-- The console's own budget, which it has none of at depth 0: yes, or a Ctrl-C the
-  kernel takes on the UART's interrupt, so that a word stuck in a loop at the console
-  no longer holds the core. The first is simpler for the hardware, the second
-  friendlier.
+- The console, which has no budget at depth 0: a word stuck in a loop of C there
+  still holds it, the slots going on. A Ctrl-C the kernel takes on the UART's
+  interrupt would free it; not done yet.
 - Whether U-mode tasks other than the Forth's are worth it now: each would need its own
   data region, and there are none left.
