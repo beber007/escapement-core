@@ -45,9 +45,16 @@ the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf low
 the core's maximum frequency by 20 % on the mean of three placements
 (`docs/edf.md`, "Cost").
 
-Nothing has run on hardware yet. `fpga/` is a SoC for a ULX3S 85F board, ready for
-when one arrives; simulated, it gives the same cycle counts as
-`tb-edfw --no-contention`.
+On a ULX3S 85F board, 2026-12-16, the SoC of `fpga/` at 12.5 MHz gave the
+simulation's figures to the cycle: 23.0 cycles from the arrival to the task with
+register windows, 460.0 for Escapement's own `LatencyPico2`. Every check of
+`fpga/BOARD-CHECKS.md` passed but the I2C, which waits for a sensor: the schedule
+against EDF, the overruns, the budgets, the watchdog and an hour without error,
+U-mode and the PMP, Escapement Forth at the console, and Escapement's port across the
+two cores, its litmus tests past the 100,000 rounds the simulation could not reach.
+The board found one fault the simulation could not: the unit's time ran on while the
+debugger halted the core, so that every halt overran the periodic tasks. It now stops
+(`fpga/README.md`, "On the board").
 
 `tools/check_edf.py` checks the schedule against EDF over two hyperperiods of six
 periodic tasks and one event-driven task, then two event-driven tasks that share

@@ -543,9 +543,9 @@ Escapement's `LatencyPico2` of v0.2.0-rc1, built for its own port, still measure
 on `tb-edf` and `tb-edfw`: with `MWINDOWS` off, the extended core runs Escapement
 unchanged.
 
-None of this has run on silicon or on an FPGA. The bench was calibrated against the
-RP2350's Hazard3 to within 1.5 cycles (`README.md`), but the unit and the windows are
-new logic, checked only in simulation.
+None of this has run on silicon. The bench was calibrated against the RP2350's Hazard3
+to within 1.5 cycles (`README.md`); the unit and the windows, new logic, ran on an FPGA
+from 2026-12-16 (below) and gave the bench's figures.
 
 ## On a board
 
@@ -568,3 +568,9 @@ logic cells and 66 of the 208 block RAMs, 64 of them for its SRAM.
 Escapement Forth runs on the SoC, its console the idle loop and its slots the kernel's
 tasks (`sw/forth`), and its I2C examples run there unchanged; `tools/check_forth.py`
 checks both in the simulation.
+
+On the board itself, 2026-12-16, `LatencyEDFW` gave 23.0 cycles, every instance 23,
+as simulated; `CheckEDFW`, `CheckEDFWL`, `CheckTBSWL`, `CheckOverrunW` and
+`CheckBudgetW` passed, and so did an hour of `SoakEDF`. The board found the time
+running on through a debugger's halt, now stopped ("The unit"). All the figures are
+in `fpga/README.md`, "On the board".

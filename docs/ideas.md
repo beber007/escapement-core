@@ -283,10 +283,11 @@ review by Fable of a first draft:
 0. **Settle what is built.** Done: the bus's error and HREADY are committed, the
    frequency measured again on them (f8b9a19), and `fpga/BOARD-CHECKS.md` expects 23.0
    cycles and has steps for U-mode and the Forth's faults.
-1. **The board.** Everything since the PMP has run only in simulation. The debugger's
-   halt and step across a KEEP `mret`, and the budgets while the debugger halts a
-   task, can only be checked there. So can whether the FT231X gives the console back
-   once OpenOCD lets it go.
+1. **The board.** Done on 2026-12-16 but the I2C, which waits for a sensor
+   (`fpga/README.md`, "On the board"): the simulation's figures to the cycle. The
+   step across a KEEP `mret` lands in U-mode; the budgets stop while the debugger
+   halts a task, and the unit's time, which ran on, now stops too (e359a70); the
+   FT231X gives the console back after `openFPGALoader --detect`.
 2. **A faster clock, set in one place.** At 12.5 MHz `hub.fs` has some runs cut and
    `FourSlotCoresPico2` overruns without `--tick-cycles 150`. The worst seed reaches
    21.07 MHz (`fpga/README.md`). The clock must divide 150 MHz, for the I2C's counts,

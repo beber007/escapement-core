@@ -1,8 +1,8 @@
 # The core on an FPGA
 
 A small SoC to run the images of `sw/edf` on an ECP5 board and count their cycles
-there, a ULX3S 85F. Not yet tried on a board: so far it is checked in simulation and
-through place and route only.
+there, a ULX3S 85F. It first ran on one on 2026-12-16 ("On the board", below), and
+gave the simulation's cycle counts.
 
 ## What is in it
 
@@ -143,9 +143,10 @@ clocks, 1,000 of its microseconds to take exactly `SOC_KHZ` cycles.
 ## The console
 
 On the board the UART goes through the FT231X of the USB port, the one OpenOCD uses
-for JTAG: load the image, let OpenOCD quit, then open the serial port at 115,200 baud.
-Whether the chip comes back to its serial mode once OpenOCD lets it go is to be seen on
-the board.
+for JTAG: load the image and let OpenOCD quit. The chip then stays in OpenOCD's
+bit-bang mode, and the port echoes each byte with bits 0, 1 and 3 set:
+`$OSS_CAD/bin/openFPGALoader -b ulx3s --detect` puts it back to serial without
+stopping the core (2026-12-16). Then open the serial port at 115,200 baud.
 In the simulation, `--input FILE` types a file and `--console` the keys, the terminal
 raw (Ctrl-] ends):
 
@@ -340,8 +341,56 @@ three seeds still had thousands of wires overused after 100 minutes, where route
 finishes in under an hour, and they were stopped. router1 stays, though one of its
 seeds once ran for hours without converging too.
 
+## On the board
+
+A ULX3S v3.1.8, its LFE5U-85F marked `7BG381C`, its SDRAM a W9825G6KH-6 (32 MiB) and
+its flash an IS25LP128 (16 MiB), on 2026-12-16. The SoC at 12.5 MHz, built from
+9cbe0d3, placed and routed for speed grade 6 at 22.99 MHz. The images of `sw/edf` were
+built against Escapement's checkout at a2e4716, four commits past v0.2.0, those of
+its port against v0.2.0 itself (172f8e8), as `sw/deps.mk` pins; escapement-forth at
+60d488c. Each step of `BOARD-CHECKS.md`, in its order:
+
+| Step | Result |
+|---|---|
+| 1. The bitstream | loaded into the FPGA's SRAM; the LED blinks |
+| 2. The debugger | IDCODE 0x41113043, two harts, core 0 halted |
+| 3. `LatencyEDFW` | **23.0 cycles**, every instance 23, as in the simulation |
+| 4. `CheckEDFW`, `CheckEDFWL`, `CheckTBSWL` | pass |
+| 4. `CheckOverrunW`, `CheckBudgetW` | pass; task 0 37,543 to 37,549 cycles a run |
+| 5. `SoakEDFHang`, `SoakEDFForce` | reset by the watchdog (timer, force), SCRATCH0 kept |
+| 5. The pause | halted 10 s, the watchdog did not fire (0x50414B53) |
+| 5. `SoakEDF`, an hour | 3,601 s, no error, no overrun, the eight parts active |
+| 6. Escapement Forth in U-mode | the console as `check_forth.py`'s session: 50 runs in 50 ms, `slow` cut at each run, 0.9 % load |
+| 6. The pins | GPIO 25 lights led 1; the six buttons read GPIO 10 to 15 |
+| 6. The faults | at the console and in a slot, each stopped there; a word stuck, cut at its budget |
+| 8. `PmpCheck`, `UmodeCheck`, `UpmpCheck` | pass; 6 faults; 14 traps and 0x600dcafe read back |
+| 8. A step across a KEEP `mret` | to the slot's task, `dcsr` PRV 0, U-mode |
+| 9. `LatencyPico2` | **460.0 cycles**, 459 to 462, as in the simulation |
+| 9. `IPCPico2`, `FIFOCoresPico2`, `SoakPico2` | pass `pico2_check.py`'s criteria |
+| 9. `LitmusPico2`, 20 s | 297,050 rounds of each test, none weak, each with overlaps |
+| 7. I2C | not run: no sensor on J1 yet |
+
+Not run either: the logic analyser on `TaskLEDPico2` and `TestTimerEventPico2`, and the
+PL011 images of the port at 120,000 baud.
+
+Three faults found on the board, none in the core's scheduling:
+
+- **The unit's time ran on while the debugger halted the core.** Only the budget's
+  count stopped. Over a halt of 2 s `EDFTIME` took 211,375 ticks, and every halt,
+  OpenOCD's examination at `init` included, overran the periodic slots once each,
+  whatever its length. The time now stops with the core, as `dcsr.stoptime` says
+  (e359a70, `docs/edf.md`, "The unit"); since, a halt of 10 s overruns nothing.
+- **OpenOCD crashed at `reset halt`**, on core 1's target, never examined:
+  `ulx3s.cfg` creates it only on request (639925f).
+- **A step from a hardware breakpoint** stops on the same instruction until the
+  breakpoint is removed (`BOARD-CHECKS.md`, step 8).
+
+The chip is marked for speed grade 7, faster than the grade 6 the SoC is placed for:
+the frequencies above are on the safe side, and step 2 of `docs/ideas.md`'s road, the
+faster clock, may place it for grade 7.
+
 ## What should match
 
 The board, `soc_sim` and `tb-edfw --no-contention` should give the same cycle counts
-for the same image. A difference on the board points to the SoC or the tools, not the
-core.
+for the same image, and on 2026-12-16 they did. A difference on the board points to the
+SoC or the tools, not the core.
