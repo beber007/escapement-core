@@ -1,26 +1,68 @@
-# escapement-core
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img src="docs/images/banner-light.svg" alt="escapement-core — a RISC-V core that schedules Escapement's tasks itself" width="100%">
+  </picture>
+</p>
 
-A RISC-V core derived from [Hazard3](https://github.com/Wren6991/Hazard3), shaped for
-the [Escapement](https://github.com/beber007/escapement) real-time kernel. It is
-simulated first, then put on an FPGA.
+<p align="center">
+  <img src="https://img.shields.io/badge/RISC--V-RV32IMAC-283272" alt="RISC-V RV32IMAC">
+  <img src="https://img.shields.io/badge/from-Hazard3%20v1.0--rc1-555555" alt="from Hazard3">
+  <img src="https://img.shields.io/badge/FPGA-ECP5%20%C2%B7%20ULX3S-2f6f9f" alt="ECP5, ULX3S">
+  <img src="https://img.shields.io/badge/runs-Escapement%200.2-a8742a" alt="runs Escapement 0.2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-3fb950" alt="Apache 2.0"></a>
+</p>
 
-Escapement runs on the RP2350's Hazard3 cores, which take 474 cycles from a timer's
-alarm to the task it releases, where the chip's Cortex-M33 cores take 371
-(`docs/riscv.md` of Escapement, 2026-11-06). This core asks what a few changes made
-for the kernel would give, each one measured:
+<p align="center">
+  <a href="docs/edf.md">The scheduler</a> ·
+  <a href="docs/umode.md">User mode</a> ·
+  <a href="fpga/README.md">The SoC</a> ·
+  <a href="fpga/BOARD-CHECKS.md">Board checks</a> ·
+  <a href="sim/rp2350">The RP2350 bench</a> ·
+  <a href="docs/ideas.md">Roadmap</a> ·
+  <a href="docs/beyond.md">Beyond</a>
+</p>
 
-- a register file per level of preemption, so that taking an interrupt saves no
-  register to memory;
-- a load-reserved/store-conditional pair whose reservation the kernel's lock-free
-  queues can rely on;
-- a trace of the scheduler's events, read without stopping the core.
+**A RISC-V core, derived from [Hazard3](https://github.com/Wren6991/Hazard3), that
+schedules the tasks of the [Escapement](https://github.com/beber007/escapement)
+real-time kernel itself.**
 
-`docs/ideas.md` gathers the others, and `docs/beyond.md` six that go further, as far as
-a core whose interrupt controller schedules the tasks itself.
+- **EDF in hardware.** Xh3edf keeps each task's arrival, period and deadline, picks the
+  ready task of the earliest deadline and raises it as an interrupt: the task runs as
+  its handler, with no scheduler in software between.
+- **Register windows.** Taking an interrupt saves no register to memory.
+- **Tasks in user mode.** A task, or the console's Forth, runs in U-mode behind the
+  PMP; a fault ends it, not the system.
+- **Measured, then put on silicon.** A bench calibrated within 1.5 cycles of a Pico 2,
+  then a ULX3S board that gives the bench's figures to the cycle.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/latency-dark.svg">
+  <img src="docs/images/latency-light.svg" alt="From a task's arrival to its first instruction: 474 cycles on the RP2350's Hazard3 cores, 371 on its Cortex-M33, 23 on escapement-core, 9 when released a tick early" width="100%">
+</picture>
+
+<sub>The RP2350's figures were measured on a Pico 2 under Escapement's hard kernel
+(Escapement's `docs/riscv.md`, 2026-11-06); escapement-core's on a ULX3S 85F
+(2026-12-16) and, released early, on the bench (`docs/edf.md`, "Measured").</sub>
+
+## Try it
+
+```sh
+brew install yosys
+make -C sim/rp2350                       # the benches: the RP2350's core, and this one
+make -C sw/edf                           # the kernel over Xh3edf and its checks
+sim/rp2350/tb-edfw sw/edf/build/LatencyEDFW.elf --instances 30   # some 3 min: mean 21.9
+```
+
+On a ULX3S, `fpga/README.md` builds the SoC, loads it and runs Escapement's own port,
+or Escapement Forth at the console.
+
+## Aim
 
 Neither the core nor the kernel is held back (decided by the user on 2026-12-12): the
 aim is the most efficient result, and either may change as far as it takes, the kernel
-rewritten for this core if that is what it takes.
+rewritten for this core if that is what it takes. `docs/ideas.md` gathers the next
+changes, and `docs/beyond.md` six that go further.
 
 ## Status
 
@@ -45,13 +87,13 @@ the code sits in memory (`docs/edf.md`, "Measured"). On an ECP5 FPGA, Xh3edf low
 the core's maximum frequency by 20 % on the mean of three placements
 (`docs/edf.md`, "Cost").
 
-On a ULX3S 85F board, 2026-12-16, the SoC of `fpga/` at 12.5 MHz gave the
-simulation's figures to the cycle: 23.0 cycles from the arrival to the task with
-register windows, 460.0 for Escapement's own `LatencyPico2`. Every check of
-`fpga/BOARD-CHECKS.md` passed but the I2C, which waits for a sensor: the schedule
-against EDF, the overruns, the budgets, the watchdog and an hour without error,
-U-mode and the PMP, Escapement Forth at the console, and Escapement's port across the
-two cores, its litmus tests past the 100,000 rounds the simulation could not reach.
+On a ULX3S 85F board, 2026-12-16, the SoC of `fpga/` at 12.5 MHz, then at 18.75 MHz, its
+clock since, gave the simulation's figures to the cycle: 23.0 cycles from the arrival to
+the task with register windows, 460.0 for Escapement's own `LatencyPico2`. Every check
+of `fpga/BOARD-CHECKS.md` passed but the I2C, which waits for a sensor: the schedule
+against EDF, the overruns, the budgets, the watchdog and an hour without error at each
+clock, U-mode and the PMP, Escapement Forth at the console, and Escapement's port across
+the two cores, its litmus tests past the 100,000 rounds the simulation could not reach.
 The board found one fault the simulation could not: the unit's time ran on while the
 debugger halted the core, so that every halt overran the periodic tasks. It now stops
 (`fpga/README.md`, "On the board").

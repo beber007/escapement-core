@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" font-family="ui-sans-serif,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="1200" height="340" rx="16" fill="#0d1117"/>
+<text x="40" y="52" font-size="24" font-weight="600" fill="#e6edf3">From a task's arrival to its first instruction</text>
+<text x="1160" y="52" font-size="16" fill="#9198a1" text-anchor="end">cycles, mean</text>
+<text x="450" y="107" font-size="17" font-weight="600" fill="#e6edf3" text-anchor="end">RP2350, Hazard3 core</text>
+<text x="450" y="128" font-size="14" fill="#9198a1" text-anchor="end">Escapement, EDF in software · Pico 2</text>
+<path d="M470 98 H1066.0 a4 4 0 0 1 4 4 V122 a4 4 0 0 1 -4 4 H470 Z" fill="#6e7681"/>
+<text x="1080.0" y="119" font-size="18" font-weight="400" fill="#e6edf3">474</text>
+<text x="450" y="159" font-size="17" font-weight="600" fill="#e6edf3" text-anchor="end">RP2350, Cortex-M33 core</text>
+<text x="450" y="180" font-size="14" fill="#9198a1" text-anchor="end">Escapement, EDF in software · Pico 2</text>
+<path d="M470 150 H935.620253164557 a4 4 0 0 1 4 4 V174 a4 4 0 0 1 -4 4 H470 Z" fill="#6e7681"/>
+<text x="949.620253164557" y="171" font-size="18" font-weight="400" fill="#e6edf3">371</text>
+<text x="450" y="211" font-size="17" font-weight="600" fill="#e6edf3" text-anchor="end">escapement-core</text>
+<text x="450" y="232" font-size="14" fill="#9198a1" text-anchor="end">Xh3edf and register windows · ULX3S board</text>
+<path d="M470 202 H495.11392405063293 a4 4 0 0 1 4 4 V226 a4 4 0 0 1 -4 4 H470 Z" fill="#d4a656"/>
+<text x="509.11392405063293" y="223" font-size="18" font-weight="700" fill="#e6edf3">23</text>
+<text x="450" y="263" font-size="17" font-weight="600" fill="#e6edf3" text-anchor="end">escapement-core</text>
+<text x="450" y="284" font-size="14" fill="#9198a1" text-anchor="end">the same, released a tick early · simulated</text>
+<path d="M470 254 H477.39240506329116 a4 4 0 0 1 4 4 V278 a4 4 0 0 1 -4 4 H470 Z" fill="#d4a656"/>
+<text x="491.39240506329116" y="275" font-size="18" font-weight="700" fill="#e6edf3">9</text>
+<line x1="470" y1="88" x2="470" y2="290" stroke="#30363d" stroke-width="2"/>
+</svg>
