@@ -1176,7 +1176,7 @@ always @ (*) begin
 			dcsr_ebreaku,
 			1'b0,         // stepie = 0, no interrupts in single-step mode
 			1'b1,         // stopcount = 1, no counter increment in debug mode
-			1'b1,         // stoptime = 0, no core-local timer increment in debug mode
+			1'b1,         // stoptime = 1, no core-local timer increment in debug mode
 			dcsr_cause,
 			1'b0,         // reserved
 			1'b0,         // mprven = 0, debugger always acts as M-mode
