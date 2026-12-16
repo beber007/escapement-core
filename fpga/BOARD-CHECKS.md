@@ -30,9 +30,10 @@ $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c halt -c "reg pc" -c shut
 
 OpenOCD finds the TAP of the LFE5U-85F (IDCODE 0x41113043) and halts core 0. If the
 IDCODE differs, the board has another FPGA: change `ulx3s.cfg` and `board.mk`. Core 1
-is held in reset until an image launches it, so OpenOCD does not examine it at init
-(`-defer-examine` in `ulx3s.cfg`); whether it reaches it once it runs, with
-`lfe5u85.hazard3.cpu1 arp_examine`, is to be seen.
+is held in reset until an image launches it, so its target is created only with
+`-c "set CORE1 1"` before `-f`, deferred; `lfe5u85.hazard3.cpu1 arp_examine` examines
+it once it runs. Never `reset` with it unexamined: OpenOCD 0.12.0+dev-01523 crashed
+there on the board (2026-12-16, a segmentation fault in `riscv_assert_reset`).
 
 ## 3. Latency
 
@@ -103,9 +104,11 @@ $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
 ```
 
 The Forth's words run in U-mode (docs/umode.md); `make -C sw/forth machine` builds the
-M-mode one into `build-m/`, to tell a fault of U-mode from one of the board. Then open
-the board's serial port at 115,200 baud (README.md, "The console"). Whether the FT231X
-goes back to serial once OpenOCD lets it go is the open question. Type `1 2 + .`; it
+M-mode one into `build-m/`, to tell a fault of U-mode from one of the board. The FT231X
+stays in OpenOCD's bit-bang mode once OpenOCD lets it go: the port then echoes each
+byte with bits 0, 1 and 3 set. `$OSS_CAD/bin/openFPGALoader -b ulx3s --detect` puts it
+back to serial without stopping the core (2026-12-16). Then open the board's serial
+port at 115,200 baud (README.md, "The console"). Type `1 2 + .`; it
 prints `3 ok`. `33554432 dup output high` lights led 1, GPIO 25; `pins .` prints
 33555456, and 33556480 with FIRE1, GPIO 10, held; `33554432 toggle` puts it out.
 
@@ -143,7 +146,9 @@ and a store at 0x40071000, where no peripheral answers, faulting (cause 5, then 
 The debugger across a KEEP `mret`, which only the board can check. Load the Forth, then
 find the `mret` that launches a U-mode task, the one after `csrsi MWINDOWS, 2` in
 `ulaunch` (`riscv64-elf-objdump -d sw/forth/build/forth.elf`). Set a hardware
-breakpoint there with OpenOCD, resume, and when it stops, `step` once: the pc must be
+breakpoint there with OpenOCD (`bp ADDRESS 2 hw`), without a reset, resume, and when it
+stops, remove it (`rbp`) and `step` once; with it still set, the step stops on the same
+`mret` again, `dcsr`'s cause 2: the pc must be
 the entry of a slot's task or of the console, and `dcsr`'s PRV 0, U-mode. Resume: the
 console must still answer `1 2 + .` and `overruns .` print 0. Then halt the core for a
 few seconds while a slot's word runs and resume: the word must not be cut by its
