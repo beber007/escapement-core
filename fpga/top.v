@@ -10,6 +10,10 @@
 // GPIO 25, 2, 3 and 4, those Escapement's examples drive on a Pico 2 (the LED, two
 // flags and the probe), light leds 1 to 4 and come out on gp[2] to gp[5] of the header
 // J1, for a logic analyser.
+//
+// The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT, btn[1] to btn[6], high when
+// pressed, are GPIO 10 to 15 for SIO's GPIO_IN, undebounced. btn[0], the power button,
+// is left to the board.
 
 `default_nettype none
 
@@ -22,6 +26,7 @@ module top #(
 	output wire [3:0] gp,    // gp[2] to gp[5]: the same
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
 	input  wire ftdi_txd,    // from its TX: the console's input
+	input  wire [6:1] btn,   // GPIO 10 to 15
 	inout  wire i2c0_sda,
 	inout  wire i2c0_scl,
 	inout  wire i2c1_sda,
@@ -58,6 +63,7 @@ soc #(
 	.uart_tx     (ftdi_rxd),
 	.uart_rx     (ftdi_txd),
 	.gpio        (gpio),
+	.pins        ({16'h0, btn, 10'h0}),
 	.i2c_scl_low (scl_low),
 	.i2c_sda_low (sda_low),
 	.i2c_scl_in  ({i2c1_scl, i2c0_scl}),

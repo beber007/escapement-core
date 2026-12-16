@@ -1,9 +1,9 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
 // soc_sio's two ports: CPUID, the FIFOs between the cores and their flags, the GPIO and
-// RISCV_SOFTIRQ written by both cores in one cycle; then each core streams words to the
-// other through its FIFO for +cycles=N cycles (100000 by default), polling FIFO_ST as
-// Escapement's port does, every word checked in order.
+// its inputs, and RISCV_SOFTIRQ written by both cores in one cycle; then each core
+// streams words to the other through its FIFO for +cycles=N cycles (100000 by
+// default), polling FIFO_ST as Escapement's port does, every word checked in order.
 //
 //   iverilog -g2005 -o tb_sio fpga/test/tb_sio.v fpga/soc_sio.v && vvp tb_sio
 //
@@ -22,6 +22,7 @@ reg         hsel0 = 0, hsel1 = 0, hwrite0 = 0, hwrite1 = 0;
 reg  [1:0]  htrans0 = 0, htrans1 = 0;
 wire [31:0] hrdata0, hrdata1, gpio;
 wire [1:0]  soft_irq;
+reg  [31:0] pins = 0;
 
 soc_sio dut (
 	.clk (clk), .rst_n (rst_n),
@@ -29,7 +30,7 @@ soc_sio dut (
 	.hready0 (1'b1), .hwdata0 (hwdata0), .hrdata0 (hrdata0),
 	.hsel1 (hsel1), .haddr1 (haddr1), .hwrite1 (hwrite1), .htrans1 (htrans1),
 	.hready1 (1'b1), .hwdata1 (hwdata1), .hrdata1 (hrdata1),
-	.gpio (gpio), .soft_irq (soft_irq)
+	.pins (pins), .gpio (gpio), .soft_irq (soft_irq)
 );
 
 integer errors = 0;
@@ -122,6 +123,17 @@ initial begin
 	wr1(12'h040, 32'h0000ff00);                                       // OE_CLR
 	@(posedge clk); #1;
 	check("gpio, OE cleared", gpio, 32'h00ff00fc);
+
+	// GPIO_IN: the pins ORed with gpio, two registers late.
+	@(posedge clk); @(posedge clk);
+	rd0(12'h004); check("GPIO_IN, the pins driven", r0, 32'h00ff00fc);
+	@(negedge clk); pins = 32'h80000a00;
+	@(posedge clk); #1;
+	check("GPIO_IN, an edge after", dut.pins_in, 32'h00ff00fc);
+	@(posedge clk); #1;
+	check("GPIO_IN, two edges after", dut.pins_in, 32'h80ff0afc);
+	rd1(12'h004); check("GPIO_IN, read by core 1", r1, 32'h80ff0afc);
+	@(negedge clk); pins = 0;
 
 	// RISCV_SOFTIRQ: core 0 sets core 1's, core 1 clears it in the same cycle.
 	both(1, 1, 12'h1a0, 32'h2, 1, 1, 12'h1a0, 32'h200);

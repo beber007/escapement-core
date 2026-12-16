@@ -106,7 +106,8 @@ The Forth's words run in U-mode (docs/umode.md); `make -C sw/forth machine` buil
 M-mode one into `build-m/`, to tell a fault of U-mode from one of the board. Then open
 the board's serial port at 115,200 baud (README.md, "The console"). Whether the FT231X
 goes back to serial once OpenOCD lets it go is the open question. Type `1 2 + .`; it
-prints `3 ok`.
+prints `3 ok`. `33554432 dup output high` lights led 1, GPIO 25; `pins .` prints
+33555456, and 33556480 with FIRE1, GPIO 10, held; `33554432 toggle` puts it out.
 
 Then the faults, with a build that has `CRASH` and `HANG`: `make -C sw/forth
 UEXTRA=-DCHECK_FAULTS`, loaded the same way. Type the lines `tools/check_forth.py

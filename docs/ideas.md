@@ -302,7 +302,9 @@ review by Fable of a first draft:
    0x11000000, so that the SoC stays the chip's. Too slow for the kernel's code, it
    would hold the Forth's dictionary and data under a PMP region, and lift the limit
    of 64 KiB below.
-6. **Inputs**: GPIO_IN reads 0, the SoC's pins outputs only. Then SPI for devices, and
+6. **Inputs**: GPIO_IN reads the board's buttons, GPIO 10 to 15, and the pins driven
+   (2026-12-16); the Forth's `output`, `high`, `low`, `toggle` and `pins` reach SIO in
+   U-mode through system call 3. Then an interrupt on an edge, SPI for devices, and
    PWM.
 7. **The console over Bluetooth**, as the Pico W's, once the board has run over USB.
    The ULX3S's radio is an ESP32, wired to the FPGA by a serial line (`wifi_rxd` on
@@ -466,4 +468,4 @@ written today; they are designed together with the bit that clears a release
   region 3. About 7 FF and 20 LUT a slot. Escapement's `OSScheduleSuspendedTask`, which
   picks a task among several per event, does not map onto it: it is for an event of one
   slot, as the Forth's are. Today no device has a line to give: the I2C has no
-  interrupt, GPIO_IN reads 0, the console polls the UART.
+  interrupt, GPIO_IN has none yet, the console polls the UART.

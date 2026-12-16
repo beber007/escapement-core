@@ -58,14 +58,16 @@ through place and route only.
 - `soc_timer.v`: the RP2350's TIMER0 at 0x400B0000, its four alarms on the IRQs 0 to
   3, with its microsecond from TICKS, as Escapement's port uses it.
 - `soc_sio.v`: of the RP2350's SIO at 0xD0000000, what Escapement's port reaches, a
-  port for each core: CPUID, GPIO_OUT and GPIO_OE, the two FIFOs between the cores, 4
-  words each, and RISCV_SOFTIRQ on each core's soft interrupt.
+  port for each core: CPUID, GPIO_IN, GPIO_OUT and GPIO_OE, the two FIFOs between the
+  cores, 4 words each, and RISCV_SOFTIRQ on each core's soft interrupt. GPIO_IN reads
+  the board's inputs ORed with the pins driven, two cycles late, undebounced.
 - `soc_watchdog.v`: the RP2350's watchdog at 0x400D8000, with its microsecond from the
   TICKS block at 0x40108000, so that it is armed as on a Pico 2 (see below).
 - `top.v`: the board's 25 MHz oscillator through a PLL to the SoC's clock, 12.5 MHz
   (`clock.mk`), a reset, and an LED that blinks once the PLL locks. GPIO 25, 2, 3 and 4,
   those Escapement's examples drive, light leds 1 to 4 and come out on gp[2] to gp[5] of
-  the header J1.
+  the header J1. The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT are GPIO 10 to 15,
+  high when pressed.
 - `soc_sim.cpp`: the same SoC simulated by CXXRTL, the debug module idle, the UART's
   lines those of a terminal, and on each I2C bus the devices of Escapement Forth's
   bench, a SHT4x at $44, an ADXL345 at $53 and a display at $3C, answering at the level

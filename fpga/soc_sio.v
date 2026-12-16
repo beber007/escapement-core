@@ -6,7 +6,7 @@
 //
 //   0xd0000000 SIO
 //     0x000 CPUID          the core that reads it, 0 or 1
-//     0x004 GPIO_IN        0: the SoC's pins are outputs only
+//     0x004 GPIO_IN        the pins' levels, two cycles late (below)
 //     0x010 GPIO_OUT       GPIO 0 to 31, with OUT_SET (0x018), OUT_CLR (0x020) and
 //                          OUT_XOR (0x028)
 //     0x030 GPIO_OE        the same, with OE_SET (0x038), OE_CLR (0x040) and
@@ -28,6 +28,10 @@
 // write applies first, then core 1's. gpio is GPIO_OUT where GPIO_OE is set, 0
 // elsewhere: the pins IO_BANK0 would give SIO, whatever FUNCSEL says. soft_irq[n] is
 // core n's MSIP.
+//
+// GPIO_IN reads pins, the levels the board brings in, ORed with gpio: a pin driven
+// reads what it drives, as on a chip's pad. pins is not of this clock, so it goes
+// through two registers first. Nothing debounces it: a button's bounces are software's.
 //
 // SIO has no atomic aliases. AHB-Lite slave on each port, zero wait states; hsel covers
 // 0xd0000000 to 0xdfffffff, the 4 KiB at its base mirrored throughout.
@@ -54,6 +58,7 @@ module soc_sio (
 	input  wire [31:0] hwdata1,
 	output reg  [31:0] hrdata1,
 
+	input  wire [31:0] pins,
 	output wire [31:0] gpio,
 	output wire [1:0]  soft_irq
 );
@@ -128,6 +133,17 @@ always @ (posedge clk or negedge rst_n) begin
 end
 
 assign gpio = out & oe;
+
+reg [31:0] pins_meta, pins_in;
+always @ (posedge clk or negedge rst_n) begin
+	if (!rst_n) begin
+		pins_meta <= 32'h0;
+		pins_in <= 32'h0;
+	end else begin
+		pins_meta <= pins | gpio;
+		pins_in <= pins_meta;
+	end
+end
 assign soft_irq = softirq;
 
 // The FIFOs: fifo_a carries core 0's words to core 1, fifo_b core 1's to core 0.
@@ -191,6 +207,7 @@ always @ (*) begin
 	if (ren0) begin
 		case (da0)
 			12'h000: hrdata0 = 32'h0;
+			12'h004: hrdata0 = pins_in;
 			12'h010: hrdata0 = out;
 			12'h030: hrdata0 = oe;
 			12'h050: hrdata0 = {28'h0, roe0, wof0, !full_a, !empty_b};
@@ -203,6 +220,7 @@ always @ (*) begin
 	if (ren1) begin
 		case (da1)
 			12'h000: hrdata1 = 32'h1;
+			12'h004: hrdata1 = pins_in;
 			12'h010: hrdata1 = out;
 			12'h030: hrdata1 = oe;
 			12'h050: hrdata1 = {28'h0, roe1, wof1, !full_b, !empty_a};

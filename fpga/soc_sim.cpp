@@ -437,7 +437,7 @@ void usage() {
 		"               [--set NAME VALUE]... [--gpio-log FILE]\n"
 		"               [--input FILE [--paced] [--input-after N]]\n"
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
-		"               [--tick-cycles N]\n"
+		"               [--tick-cycles N] [--pins VALUE]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With an image that has Results, stops once it counts N instances (default 100)\n"
 		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
@@ -451,7 +451,8 @@ void usage() {
 		"  --peek NAME: a signal, by CXXRTL's name (\"cpu1 core d_pc\"), printed\n"
 		"  at the end as \"peek CYCLE NAME VALUE\", and every N cycles with\n"
 		"  --peek-every N. --tick-cycles N: the timers' microsecond N cycles,\n"
-		"  whatever the image sets; 150 as a Pico 2's.\n");
+		"  whatever the image sets; 150 as a Pico 2's. --pins VALUE: the levels\n"
+		"  brought to the pins, which GPIO_IN reads; 0 unless given.\n");
 	exit(2);
 }
 
@@ -472,6 +473,7 @@ int main(int argc, char **argv) {
 	std::vector<std::string> peeks;
 	uint64_t peek_every = 0;
 	uint32_t tick_cycles = 0;
+	uint32_t pins = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -506,6 +508,8 @@ int main(int argc, char **argv) {
 			peek_every = strtoull(argv[++i], nullptr, 0);
 		else if (a == "--tick-cycles" && i + 1 < argc)
 			tick_cycles = strtoul(argv[++i], nullptr, 0);
+		else if (a == "--pins" && i + 1 < argc)
+			pins = strtoul(argv[++i], nullptr, 0);
 		else if (a[0] != '-' && !path)
 			path = argv[i];
 		else
@@ -573,6 +577,7 @@ int main(int argc, char **argv) {
 
 	// A falling edge of rst_n for the asynchronous resets, then a few cycles for the
 	// synchronisers before the core leaves its reset.
+	top.p_pins.set<uint32_t>(pins);
 	top.p_rst__n.set<bool>(true);
 	top.step();
 	top.p_rst__n.set<bool>(false);

@@ -56,6 +56,7 @@
 #define MPP_U 0x1800                /* mstatus.MPP: cleared for U-mode */
 #define MPIE  0x80
 #define MEIE  0x800
+#define SIO_BASE 0xd0000000
 
 #if defined(EDF_UMODE) && !defined(EDF_WINDOWS)
 #error "EDF_UMODE needs EDF_WINDOWS: a U-mode task runs in its handler's window"
@@ -296,7 +297,27 @@ exception:
     beqz t1, 1f
     addi t1, a0, -2
     beqz t1, 2f
+    addi t1, a0, -3
+    beqz t1, 4f
     li   a0, -1                     /* no such call */
+    j    3f
+4:  li   t0, SIO_BASE               /* 3: the pins (edf.h, EDFUserPins) */
+    bnez a1, 5f
+    lw   a0, 4(t0)                  /* GPIO_IN */
+    j    3f
+5:  andi a0, a1, 7                  /* a1: OUT_SET, OUT_CLR, OUT_XOR, OE_SET or OE_CLR */
+    bnez a0, 7f
+    addi t1, a1, -0x18              /* 0x18, 0x20, 0x28 */
+    sltiu a0, t1, 0x11
+    bnez a0, 6f
+    addi t1, a1, -0x38              /* 0x38, 0x40 */
+    sltiu a0, t1, 0x09
+    bnez a0, 6f
+7:  li   a0, -1
+    j    3f
+6:  add  t0, t0, a1
+    sw   a2, 0(t0)
+    li   a0, 0
     j    3f
 1:  csrrc a0, mie, t0               /* 1: mask the external interrupts */
     and  a0, a0, t0

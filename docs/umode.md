@@ -202,8 +202,11 @@ Escapement and its port see no difference.
   read back. It found the RP2350's erratum E6 (above).
 - **Step 3, the kernel:** built in `edf_a.S` and `edf.c` under `EDF_UMODE`, as above,
   with these choices. A system call is `ecall` with its number in `a0`: 0 the task's
-  end, 1 the mask (it answers whether the interrupts were on), 2 the unmask; it
-  changes `a0`, `t0` and `t1` and nothing else, and uses no stack. The stub of a task
+  end, 1 the mask (it answers whether the interrupts were on), 2 the unmask, 3 the
+  pins (`EDFUserPins`, 2026-12-16): with `a1` 0 it answers SIO's GPIO_IN, else it
+  writes `a2` to the register of SIO at `a1`, one of GPIO_OUT's SET, CLR and XOR and
+  GPIO_OE's SET and CLR, and answers 0, or -1 for another offset. It changes `a0`,
+  `t0` and `t1` and nothing else, and uses no stack. The stub of a task
   is its return, `_EDFUserEnd`; the stub of the code under the tasks is
   `EDFUserStub`, set by the platform. `EDFUserFault` keeps the count, the cause, the
   `mepc` and `EDFDONE` of the last fault. The flag for a budget spent while a handler

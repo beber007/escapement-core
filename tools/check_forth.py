@@ -11,6 +11,8 @@ Types a session at the console through the UART and checks what comes back:
   times in 50 ms of MS, which the slots' task preempts;
 - a word that SPENDs 300 us on trial, whose budget is a tenth of 1 ms, is cut at each
   run and counted over its budget, and the other word keeps its rhythm;
+- the pins: GPIO 25 driven high, then toggled, read back by PINS with GPIO 10, an
+  input soc_sim holds high (--pins), as a button of the board;
 - no overrun, no byte the slots printed dropped.
 
 With --i2c, the session is instead Escapement Forth's own examples, typed as they
@@ -52,8 +54,11 @@ SESSION = [
     "' slow 1 every",
     "0 n ! 50 ms n @ .",
     "slots",
+    "33554432 dup output high pins .",
+    "33554432 toggle pins .",
     "overruns . dropped .",
 ]
+PINS = "0x400"
 
 
 FORTH = os.environ.get("FORTH", os.path.expanduser("~/projects/escapement-forth"))
@@ -61,12 +66,13 @@ I2C_CYCLES = 40_000_000
 DISPLAY_CYCLES = 80_000_000
 
 
-def run(sim, elf, lines, cycles):
+def run(sim, elf, lines, cycles, extra=()):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write("".join(line + "\r" for line in lines))
         script = f.name
     try:
-        result = subprocess.run([sim, elf, "--input", script, "--paced", "--cycles", str(cycles)],
+        result = subprocess.run([sim, elf, "--input", script, "--paced", "--cycles", str(cycles),
+                                 *extra],
                                 capture_output=True, text=True, timeout=7200)
     finally:
         os.unlink(script)
@@ -191,7 +197,7 @@ def main():
             sys.exit(1)
         print("ok: i2c.fs and sht4x.fs, unchanged, on the SoC's I2C")
         return
-    out = run(sim, elf, SESSION, CYCLES)
+    out = run(sim, elf, SESSION, CYCLES, ("--pins", PINS))
 
     expect(r"^Escapement Forth$", "the greeting")
     expect(r"^1 2 \+ \. 3  ok$", "arithmetic")
@@ -211,6 +217,8 @@ def main():
         if longest > 130:
             errors.append(f"slow: a run of {longest} us, past its budget of 100 by more "
                           "than the check's step")
+    expect(r"^33554432 dup output high pins \. 33555456  ok$", "GPIO 25 high, GPIO 10 in")
+    expect(r"^33554432 toggle pins \. 1024  ok$", "GPIO 25 toggled low")
     final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
     if final and final.groups() != ("0", "0"):
         errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
@@ -218,7 +226,7 @@ def main():
         for e in errors:
             print("error:", e)
         sys.exit(1)
-    print("ok: the console, a word on the 1 ms task, one cut at its budget")
+    print("ok: the console, a word on the 1 ms task, one cut at its budget, the pins")
 
 
 if __name__ == "__main__":

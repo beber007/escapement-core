@@ -216,6 +216,41 @@ void ForthUnmask(uint32_t mask)
 }
 #endif
 
+/* OUTPUT, HIGH, LOW, TOGGLE ( mask -- ), PINS ( -- n ): The pins, as on the Pico, through
+** SIO's registers: OUTPUT sets the pins of mask driven, FUNCSEL not needed on the SoC;
+** PINS reads GPIO_IN, the pins driven and the board's inputs, its buttons (fpga/top.v).
+** In U-mode the PMP keeps SIO from the Forth: a system call reaches it (edf.h). */
+#define SIO_BASE      0xd0000000u
+#define GPIO_IN       0x04u
+#define GPIO_OUT_SET  0x18u
+#define GPIO_OUT_CLR  0x20u
+#define GPIO_OUT_XOR  0x28u
+#define GPIO_OE_SET   0x38u
+
+static uint32_t Sio(uint32_t reg, uint32_t value)
+{
+#ifdef EDF_UMODE
+  return EDFUserPins(reg == GPIO_IN ? 0 : reg,value);
+#else
+  if (reg == GPIO_IN)
+     return *(volatile uint32_t *)(SIO_BASE + GPIO_IN);
+  *(volatile uint32_t *)(SIO_BASE + reg) = value;
+  return 0;
+#endif
+}
+
+static void POutput(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OE_SET,(uint32_t)FORTH_POP(c)); }
+static void PHigh(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_SET,(uint32_t)FORTH_POP(c)); }
+static void PLow(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_CLR,(uint32_t)FORTH_POP(c)); }
+static void PToggle(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_XOR,(uint32_t)FORTH_POP(c)); }
+
+static void PPins(Context *c, const Word *w)
+{
+  (void)w;
+  FORTH_ROOM(c,1);
+  FORTH_PUSH(c,(Cell)Sio(GPIO_IN,0));
+}
+
 /* OVERRUNS ( -- n ): The releases of a slots' task the kernel skipped, its instance
 ** before not ended. DROPPED ( -- n ): The bytes the slots printed that the ring had no
 ** room for. */
@@ -314,6 +349,11 @@ void ForthPlatformWords(void)
   ForthAddWord("dropped",PDropped,0);
   ForthAddWord("ms",PMs,0);
   ForthAddWord("spend",PSpend,0);
+  ForthAddWord("output",POutput,0);
+  ForthAddWord("high",PHigh,0);
+  ForthAddWord("low",PLow,0);
+  ForthAddWord("toggle",PToggle,0);
+  ForthAddWord("pins",PPins,0);
   SlotsWords();
 }
 

@@ -34,8 +34,10 @@ module soc #(
 	input  wire rst_n,
 	output wire uart_tx,
 	input  wire uart_rx,
-	// GPIO 0 to 31, from SIO's GPIO_OUT where GPIO_OE is set
+	// GPIO 0 to 31, from SIO's GPIO_OUT where GPIO_OE is set; pins, the levels the
+	// board brings in, which SIO's GPIO_IN reads ORed with gpio
 	output wire [31:0] gpio,
+	input  wire [31:0] pins,
 	// I2C0 and I2C1, open drain: _low pulls the line low, _in reads it
 	output wire [1:0] i2c_scl_low,
 	output wire [1:0] i2c_sda_low,
@@ -509,6 +511,7 @@ soc_sio sio (
 	.hready1  (d1_hready),
 	.hwdata1  (d1_hwdata),
 	.hrdata1  (sio_hrdata1),
+	.pins     (pins),
 	.gpio     (gpio),
 	.soft_irq (sio_soft_irq)
 );
