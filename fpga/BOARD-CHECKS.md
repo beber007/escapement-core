@@ -124,8 +124,8 @@ the Forth's console, as `tools/check_forth.py --i2c` does in the simulation. The
 measures should read the room's temperature and humidity. With an ADXL345 on the hub,
 `i2c.fs` and `adxl345.fs` (`--accel`) should read about 1,000 mg on the axis that
 points up. With the display too, `i2c.fs`, `hub.fs` and `oled.fs` (`--display`) should
-show both on it; at 12.5 MHz `hub.fs` needs the Pico's period, so type
-`: chip ( pico2 pico -- x ) nip ;` before it, as the simulation does.
+show both on it. `hub.fs` serves the bus every 10 ms on every chip since
+escapement-forth's pull request #64.
 
 ## 8. The PMP, U-mode and the bus's errors
 

@@ -24,9 +24,8 @@ none bad. FORTH gives the checkout of escapement-forth (~/projects/escapement-fo
 it types them: i2c.fs then adxl345.fs, whose measure must read 0, 0 and 998 mg, the
 device flat, none bad; and i2c.fs, hub.fs and oled.fs, one word serving the SHT4x, the
 ADXL345 and the display at $3C on one bus, whose values must read the same, with no
-write of the display lost. hub.fs serves the bus every 1 ms on a Pico 2, within a
-tenth of it; at 12.5 MHz a turn takes some 130 us, cut at each run by that budget, so
-the session redefines chip before hub.fs to take the Pico's period, 10 ms.
+write of the display lost. hub.fs serves the bus every 10 ms on every chip, since
+escapement-forth's pull request #64.
 
 The SoC runs at about 32,000 cycles a second simulated: this takes some ten minutes,
 twenty with --i2c or --accel, forty with --display.
@@ -137,8 +136,7 @@ def main():
         if accel:
             lines = example("i2c.fs") + example("adxl345.fs") + ["2500 ms", "overruns . dropped ."]
         else:
-            lines = example("i2c.fs") + [": chip ( pico2 pico -- x ) nip ;"] + \
-                    example("hub.fs") + example("oled.fs") + \
+            lines = example("i2c.fs") + example("hub.fs") + example("oled.fs") + \
                     ["2500 ms", "temp @ . humid @ . ax @ . ay @ . az @ . bad @ . lost @ .",
                      "overruns . dropped ."]
         out = run(sim, elf, lines, DISPLAY_CYCLES if display else I2C_CYCLES)
