@@ -245,6 +245,22 @@ review by Fable of a first draft:
    the board, runs the kernel against it. It would show the scheduler in silicon. To
    settle first: the tile's size against the unit's for a few tasks (yosys on the
    shuttle's PDK, IHP or GF180), and which shuttle is open then.
+9. **All of Escapement on the core's scheduler** (decided 2026-12-16), after the board.
+   Today the SoC runs Escapement two ways. Its own RISC-V port, `make port`, runs the
+   hard kernel whole, FIFOs and synchronous tasks included, but schedules in software.
+   And `sw/edf/Escapement.h` rewrites the part of the API that periodic tasks use, over
+   Xh3edf; it was taken from v0.2.0-rc1 and does not follow Escapement as it changes.
+   First, the soft kernel on the SoC: the RISC-V port already builds it
+   (`KERNEL=SOFT`), but it has never run here. Then a target for this core in
+   Escapement itself, which keeps Escapement's API whole and gives only the scheduling
+   to the core. Periodic tasks go to the slots, as now. Synchronous tasks and their
+   events go to the unit's event tasks (TBS). `OSCreateTaskLive` and `OSDeleteTaskLive`
+   fill or empty a slot while it runs. The FIFOs, buffers and `OSMalloc` stay as they
+   are. Budgets, U-mode and the windows come as extensions. The Pico 2's examples would
+   then all run on the hardware EDF, against their latencies in software. Last, remove
+   `Escapement.h` from here once that target passes its tests. Points to settle: the
+   number of slots is fixed by the chip, and the soft kernel's skipped instances may not
+   map onto slots. The work is in Escapement's repository, through its pull requests.
 
 Set aside for now. A DMA: nothing in Escapement's port or in the Forth asks for one,
 the UART's 256-byte FIFO and its interrupt serve the console, and it would be a third
