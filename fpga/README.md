@@ -243,6 +243,9 @@ make -C sw/edf port ESCAPEMENT=<a checkout of Escapement>   # into sw/edf/build-
 fpga/build-sim/soc_sim sw/edf/build-port/LatencyPico2.elf
 ```
 
+The build warns if that checkout is not at the commit `sw/deps.mk` pins, Escapement's
+tag v0.2.0, or has changes; with `STRICT=1` it stops.
+
 On `soc_sim`, 2026-12-15, Escapement at aeea68f, the two cores running:
 
 | Image | What is checked | Result |

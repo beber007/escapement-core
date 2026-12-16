@@ -342,6 +342,10 @@ master on a SoC at 55 % of the FPGA; it waits for a workload that needs it, and 
 SRAM's read registers would have to honour HREADY first. Zcmp: item 19 measured a few
 cycles of 481, and the windows do most of what it does; `wfi` in the idle loop is
 cheap and stays a candidate. Core 1 in U-mode: the four PMP regions are all used.
+Core 1 watching core 0 and restarting it, as on the Pico: in U-mode a stuck word in a
+slot is cut by the budget and one at the console holds only the console; the SoC
+cannot reset core 0 alone, and the watchdog is there. Ctrl-C taken by the UART's
+interrupt, an open question of `docs/umode.md`, is the better way.
 
 Two limits to keep in mind on that road: the Forth in U-mode has 1.6 KiB to spare in its
 half of the 64 KiB SRAM until step 5, and region 3 lets a word reach the watchdog, so a
@@ -392,14 +396,74 @@ before the board and the masking measured; GPIO, SPI or Bluetooth before v0.1; t
 power-aware or DMS kernels in the Forth; merge into Escapement code its CI cannot run;
 publish a figure of the board without the three commits beside it.
 
-More slots (2026-12-16). The unit takes 1 to 16 slots: `EDF_SLOTS` is one parameter, 8
-in the SoC, and its CSRs already have room for 16 (16 interrupt lines, `EDFOVR`'s
-overruns in 15:0 and budgets in 31:16). A slot costs about 860 LUT4 and 250 FF, and the
-SoC has two units: 12 slots would add some 6,900 LUT4 and 2,000 FF, 16 twice that, so
-the SoC would fill some 63 % or 71 % of the 85F, from 55 %. The risk is the frequency:
-the selection compares every slot in one cycle. 4 slots instead of 8 changed nothing,
-but 16 was never built, and the worst seed has 12 % to spare above 18.75 MHz. With
-register windows, 13 tasks at most can preempt each other, so with more than 13 slots
-the kernel must refuse a set that could nest deeper. 12 is the choice: the 8 slots
-shared above leave 4 to spare, at half the cost of 16. After the board, build 12 and
-16 on three seeds each, about an hour a build, and keep 12 unless 16 costs nothing.
+More slots (2026-12-16, checked by Fable). The unit takes 1 to 16 slots: `EDF_SLOTS`
+is one parameter, 8 in the SoC, and its CSRs already have room for 16 (16 interrupt
+lines, `EDFOVR`'s overruns in 15:0 and budgets in 31:16). The unit alone under yosys,
+`synth_ecp5`:
+
+| Slots | LUT4 | FF |
+|---|---:|---:|
+| 2 | 2,243 | 727 |
+| 4 | 3,797 | 1,210 |
+| 8 | 6,283 | 2,159 |
+| 12 | 9,272 | 3,108 |
+| 16 | 12,066 | 4,040 |
+
+A slot costs about 710 LUT4 and 237 FF. The parameter is set per core
+(`hazard3_config_inst.vh`), and core 1's unit serves nothing today: `sw/edf` runs on
+core 0 alone, the Forth leaves core 1 in reset, and Escapement's port schedules in
+software. So 12 slots on core 0 and 2 on core 1 take 11,515 LUT4, 8 % less than the two
+units of 8 today (12,566); 1 slot on core 1 gives back some more. `fpga/Makefile`
+lets core 1's configuration differ from core 0's by one line only; that check must
+allow `EDF_SLOTS` too. The risk is the frequency: the selection compares every slot
+in one cycle. 4 slots instead of 8 changed nothing, but 16 was never built, and the
+worst seed has 12 % to spare above 18.75 MHz. With register windows, 13 tasks at most
+can preempt each other, so with more than 13 slots the kernel must refuse a set that
+could nest deeper. The choice: 12 on core 0, 1 or 2 on core 1. After the board, build
+it, and 16 too, on three seeds each, about an hour a build.
+
+Pinned versions (2026-12-16). `sw/deps.mk` names the commits of Escapement and of
+escapement-forth this core is built against, Escapement's tag v0.2.0 and the Forth's
+main of the day. `sw/edf/Makefile` and `sw/forth/Makefile` include it, and check that
+their checkouts hold those commits with no change: a warning if not, an error with
+`STRICT=1`, for the CI. To do: `tools/fpga_run.py` prints the three commits beside
+its figures. On the runner, a `git worktree` at the pinned commit serves, without the
+network.
+
+The Forth's budget by `EDFRUN` (2026-12-16, checked by Fable). The Forth checks a
+word's budget at NEXT every 16 words (`src/forth.c`), with three CSR reads and a
+divide on the SoC; the 13 % of its README was measured on a Pico W, not here. The
+hardware budget is no help: it ends the whole slot, and the platform then marks the
+word stalled for good, while a slot carries 4 words. `EDFRUN`, which U-mode may read,
+counts the cycles of the task on top: the check at NEXT becomes one CSR read against
+a budget in cycles, and a trial's measure a difference of two reads, the kernel's
+entries left out. That needs no hardware, only a hook for the platform in
+`src/forth.c`. Limits: `EDFRUN` saturates at 2^24 cycles, 1.3 s at 12.5 MHz, and the
+8 us a release costs, measured with the kernel's entries in, must be measured again.
+With the Forth on Escapement v0.2, and the masking measured.
+
+Releases by time and by a device (2026-12-16, checked by Fable), after the board, the
+GPIO's inputs and #65 on the SoC. Both mean new bits of `EDFCFG`, where only bit 0 is
+written today; they are designed together with the bit that clears a release
+(above), as the Tiny Tapeout tile will fix the map of the registers.
+- **A release at a time**, for #65's `after`. A one-shot exists already in software:
+  write `EDFARR`, set `EDFCFG` to 1, and clear it in the instance. But that gives the
+  deadline of a periodic task, outside the server, while the Pico's
+  `OSScheduleTimerEvent` wakes an event-driven task, with the server's deadline, and
+  #65's admission rests on the server's bound. So the bit makes an event-driven slot
+  take the `pending` path at `arrival[s]`, then falls: about 1 FF and 2 LUT a slot.
+  `EDFLEAD` must not apply to it, though the comparison includes it today. One time
+  waits per slot, where Escapement's alarms take several.
+- **A release by a device's interrupt line**, for #65's `on-i2c` and edges. A register
+  per slot names a line; while the line is high and the slot neither active nor
+  waiting, the unit arms `pending`, and the server then releases it, one a cycle, as
+  now: no new path before the selection. On an edge instead, a task cut by its budget
+  before it clears its device would leave the line high, and the slot would never run
+  again. A line stuck high is bounded by the server but starves the other events, so a
+  count of such releases goes with it. The gain is not latency, some 4 to 5 us down to
+  2 at 12.5 MHz, but no ISR at all: none preempts a task of an earlier deadline, and
+  the Forth in U-mode needs no ISR in C. The U-mode task clears its device through PMP
+  region 3. About 7 FF and 20 LUT a slot. Escapement's `OSScheduleSuspendedTask`, which
+  picks a task among several per event, does not map onto it: it is for an event of one
+  slot, as the Forth's are. Today no device has a line to give: the I2C has no
+  interrupt, GPIO_IN reads 0, the console polls the UART.

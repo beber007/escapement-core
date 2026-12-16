@@ -12,6 +12,7 @@
 # src/forth.h lets a platform set FORTH_WORDS, FORTH_CODE and FORTH_NAMES.
 
 FORTH   ?= $(HOME)/projects/escapement-forth
+include ../deps.mk
 include ../../fpga/clock.mk
 EDF     := ../edf
 CC      := riscv64-elf-gcc

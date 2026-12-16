@@ -4,6 +4,7 @@
 # LatencyEDF.elf is Escapement's LatencyPico2.c built against this kernel, unchanged.
 
 ESCAPEMENT ?= $(HOME)/projects/escapement
+include ../deps.mk
 PICO2      := $(ESCAPEMENT)/Escapement/CORTEX-Mx/RP2350/Examples/pico2
 CC         := riscv64-elf-gcc
 ARCH       := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
