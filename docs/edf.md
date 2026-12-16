@@ -549,10 +549,12 @@ from 2026-12-16 (below) and gave the bench's figures.
 
 ## On a board
 
-`fpga/` puts the core of `tb-edfw` on a ULX3S 85F (LFE5U-85F) at 12.5 MHz, with 64 KiB
+`fpga/` puts the core of `tb-edfw` on a ULX3S 85F (LFE5U-85F) at 18.75 MHz, 12.5 before
+2026-12-16, with 64 KiB
 of SRAM that neither port waits for, Hazard3's debug module on the FPGA's JTAG port, a
 UART for a console and two I2C controllers with the RP2350's registers. Its README says
-how to build it and run an image. There a tick is 125 cycles, 10 us.
+how to build it and run an image. There a tick is 150 cycles, 8 us (125, 10 us, at
+12.5 MHz).
 
 Without wait states or contention, its figures are not the table's: the same sources,
 built for its memory, give 43.0 cycles for `LatencyEDF`, 23.0 for `LatencyEDFW` and

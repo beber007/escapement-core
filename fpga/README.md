@@ -63,7 +63,7 @@ gave the simulation's cycle counts.
   the board's inputs ORed with the pins driven, two cycles late, undebounced.
 - `soc_watchdog.v`: the RP2350's watchdog at 0x400D8000, with its microsecond from the
   TICKS block at 0x40108000, so that it is armed as on a Pico 2 (see below).
-- `top.v`: the board's 25 MHz oscillator through a PLL to the SoC's clock, 12.5 MHz
+- `top.v`: the board's 25 MHz oscillator through a PLL to the SoC's clock, 18.75 MHz
   (`clock.mk`), a reset, and an LED that blinks once the PLL locks. GPIO 25, 2, 3 and 4,
   those Escapement's examples drive, light leds 1 to 4 and come out on gp[2] to gp[5] of
   the header J1. The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT are GPIO 10 to 15,
@@ -117,21 +117,22 @@ the five, `tb_uart` the UART looped on itself, its bit time, FIFOs and interrupt
 
 ## The clock
 
-`clock.mk` sets the SoC's clock, `SOC_KHZ`, 12,500 by default, and the kernel's tick,
-`TICK_US`, 10 us; the Makefiles of `fpga`, `sw/edf` and `sw/forth` include it, and the
-tools read it (`tools/soc_clock.py`). From it come the PLL, which `ecppll` generates
-into `build-gen/` and must reach exactly from 25 MHz, TIMER0's and the watchdog's
-microsecond, the UART's divisor at reset for 115,200 baud, the I2C's weight of a cycle
-(150 MHz over the clock, so the clock must divide 150 MHz), the kernel's
-`EDF_TICK_CYCLES` and the Forth's time. Set on make's command line, the same for each:
+`clock.mk` sets the SoC's clock, `SOC_KHZ`, 18,750 by default since 2026-12-16 (12,500
+before), and the kernel's tick, `TICK_US`, 8 us, 150 cycles as on the RP2350; the
+Makefiles of `fpga`, `sw/edf` and `sw/forth` include it, and the tools read it
+(`tools/soc_clock.py`). From it come the PLL, which `ecppll` generates into `build-gen/`
+and must reach exactly from 25 MHz, TIMER0's and the watchdog's microsecond, the UART's
+divisor at reset for 115,200 baud, the I2C's weight of a cycle (150 MHz over the clock,
+so the clock must divide 150 MHz), the kernel's `EDF_TICK_CYCLES` and the Forth's time.
+Set on make's command line, the same for each:
 
 ```sh
-make -C fpga SOC_KHZ=18750 TICK_US=8       # 150 cycles a tick
-make -C sw/edf fpga SOC_KHZ=18750 TICK_US=8
+make -C fpga SOC_KHZ=12500 TICK_US=10      # the first board runs' clock
+make -C sw/edf -B fpga SOC_KHZ=12500 TICK_US=10   # -B: the images do not follow it
 ```
 
 Escapement's port sets its UART for 115,200 baud from a 12 MHz clock: at another clock
-its line runs at 115,200 times the clock over 12 MHz, 120,000 baud at 12.5 MHz.
+its line runs at 115,200 times the clock over 12 MHz, 180,000 baud at 18.75 MHz.
 
 On 2026-12-16 the simulation ran at 18.75 MHz, everything built that way: the UART's
 echo, the I2C on both buses, the Forth's console, a hung task reset by the watchdog,
@@ -269,12 +270,13 @@ skips its part between the cores, and gave 3 s, no error.
 `FourSlotCoresPico2` and `ThreeSlotCoresPico2` read the buffer 32 times a millisecond
 from a task whose deadline is the next millisecond. At 12.5 cycles a microsecond the
 reads take longer than that, the task overruns and the kernel stops: 14 reads, then
-nothing. `--tick-cycles 150` gives the timers' microsecond the 150 cycles of a Pico 2's,
-so the code has the time it has there; the same for `FIFOCoresPico2`, which passes both
-ways. `pico2_check.py` wants 100,000 rounds of each litmus test and 5,000 reads of each
-buffer from the board's runs of 10 to 20 s; the simulation, at some 16,000 cycles a
-second for the two cores, gives what fits in under an hour. `tools/check_litmus.py`
-takes the same criteria, its threshold of rounds an option.
+nothing; at 18.75 MHz, on the board, 23 and 22 reads (2026-12-16). `--tick-cycles 150`
+gives the timers' microsecond the 150 cycles of a Pico 2's, so the code has the time it
+has there; the same for `FIFOCoresPico2`, which passes both ways. `pico2_check.py` wants
+100,000 rounds of each litmus test and 5,000 reads of each buffer from the board's runs
+of 10 to 20 s; the simulation, at some 16,000 cycles a second for the two cores, gives
+what fits in under an hour. `tools/check_litmus.py` takes the same criteria, its
+threshold of rounds an option.
 
 `FIFOCoresPico2` found the SoC's one fault of the two cores' memory. Its first runs
 lost a record of each core, and with `--tick-cycles 150` took 502 of one core's 500:
@@ -372,6 +374,24 @@ its port against v0.2.0 itself (172f8e8), as `sw/deps.mk` pins; escapement-forth
 
 Not run either: the logic analyser on `TaskLEDPico2` and `TestTimerEventPico2`, and the
 PL011 images of the port at 120,000 baud.
+
+Then at 18.75 MHz, the same day: the SoC built from fbbefa7 with `SOC_KHZ=18750
+TICK_US=8`, a tick of 150 cycles, placed and routed at 22.29 to 23.33 MHz on seeds 1 to
+3, and the images built again for it. The figures in cycles did not move:
+
+| Step | Result |
+|---|---|
+| 3. `LatencyEDFW` | **23.0 cycles**, every instance 23 |
+| 4. `CheckEDFW`, `CheckEDFWL`, `CheckTBSWL`, `CheckOverrunW` | pass |
+| 4. `CheckBudgetW` | pass; task 0 45,040 to 45,046 cycles a run, as in the simulation |
+| 5. `SoakEDFHang`, `SoakEDFForce` | reset by the watchdog, SCRATCH0 kept |
+| 5. `SoakEDF`, an hour | no error, no overrun, the eight parts active; it counted 4,501 of its seconds, which took 100,000 ticks, 0.8 s at 8 us: `SOAK_SECOND` now follows the tick, and 60 s count 61 |
+| 6. Escapement Forth in U-mode | the session passes; `tk` 20 us at most, 31 before |
+| 8. `PmpCheck`, `UmodeCheck`, `UpmpCheck` | pass |
+| 9. `LatencyPico2` | **460.0 cycles** |
+| 9. `IPCPico2`, `FIFOCoresPico2`, `SoakPico2` | pass |
+| 9. `LitmusPico2`, 20 s | 445,664 rounds of each test, none weak |
+| 9. `FourSlotCoresPico2`, `ThreeSlotCoresPico2` | overrun, as at 12.5 MHz: 23 and 22 reads ("Escapement's port") |
 
 Three faults found on the board, none in the core's scheduling:
 

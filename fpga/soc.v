@@ -51,7 +51,7 @@ module soc #(
 // the UART's divisor at reset, 115,200 baud, and the I2C's weight of a cycle in the
 // RP2350's 150 MHz.
 `ifndef SOC_KHZ
-`define SOC_KHZ 12500
+`define SOC_KHZ 18750
 `endif
 localparam SOC_KHZ    = `SOC_KHZ;
 localparam UART_DIV64 = (SOC_KHZ * 4000 + 57600) / 115200;   // IBRD and FBRD, in 64ths

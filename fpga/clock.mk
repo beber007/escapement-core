@@ -9,8 +9,8 @@
 # UART's divisor at reset, the I2C's weight of a cycle (fpga/soc.v). The software takes
 # SOC_KHZ and EDF_TICK_CYCLES; soc_sim.cpp SOC_KHZ.
 
-SOC_KHZ ?= 12500
-TICK_US ?= 10
+SOC_KHZ ?= 18750
+TICK_US ?= 8
 
 SOC_MHZ         := $(shell echo "$(SOC_KHZ)" | awk '{ printf "%g", $$1 / 1000 }')
 EDF_TICK_CYCLES := $(shell echo "$(SOC_KHZ) $(TICK_US)" | awk '{ printf "%d", $$1 * $$2 / 1000 }')

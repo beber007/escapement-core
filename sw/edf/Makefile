@@ -103,7 +103,7 @@ $(BUILD)/CheckBudgetWL.elf: CheckBudget.c $(DEPS)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the stack starts at
-# its top, and a tick is clock.mk's, 10 us, 125 cycles of 12.5 MHz unless set there.
+# its top, and a tick is clock.mk's, 8 us, 150 cycles of 18.75 MHz unless set there.
 include ../../fpga/clock.mk
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 \
@@ -143,7 +143,7 @@ $(BUILD)/PmpCheck.elf: PmpCheck.c $(DEPS)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 # The SoC's endurance and its watchdog (SoakEDF.c): a second of 1 s for the board, of
-# 40 ms for the simulation; a task that hangs, interrupts off; a reset through TRIGGER.
+# 4000 ticks, 32 ms, for the simulation; a task that hangs, interrupts off; a reset through TRIGGER.
 SOAK_DEPS := SoakEDF.c watchdog.h $(DEPS)
 SIM_SECOND := -DSOAK_SECOND=4000
 

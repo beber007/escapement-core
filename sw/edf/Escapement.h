@@ -65,7 +65,7 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument);
 
 /* OSInitializeSystemClocks: Nothing here; the bench runs the core on clk_ref and the
 ** time base ticks every EDF_TICK_CYCLES (edf.h): 150 cycles, a microsecond at 150 MHz,
-** or on the board's SoC 125, 10 us at 12.5 MHz. */
+** and on the board's SoC too, 8 us at 18.75 MHz. */
 void OSInitializeSystemClocks(void);
 
 /* Overruns, as in Escapement's hard kernel (EscapementHard.h, "OVERRUNS"): a periodic

@@ -18,7 +18,7 @@ tools/pico2_uart.py, which runs them on the Pico 2:
 
 The port's driver sets the PL011 for 115,200 baud from the RP2350's 12 MHz peripheral
 clock; at the SoC's clock (fpga/clock.mk, SOC_KHZ) the line runs that much faster,
-120,000 baud at 12.5 MHz, which the simulation follows from IBRD and FBRD.
+180,000 baud at 18.75 MHz, which the simulation follows from IBRD and FBRD.
 """
 
 import argparse

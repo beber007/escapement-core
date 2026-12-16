@@ -34,7 +34,7 @@
 
 // The SoC's clock, in kHz, from fpga/clock.mk: the I2C devices' time in microseconds.
 #ifndef SOC_KHZ
-#define SOC_KHZ 12500
+#define SOC_KHZ 18750
 #endif
 
 namespace {

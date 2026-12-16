@@ -19,7 +19,7 @@ make -C fpga sim        # to compare with the simulation
 make -C fpga prog
 ```
 
-The LED blinks at about 1.5 Hz: the PLL locked and the reset was released. If it does
+The LED blinks at about 2.2 Hz at 18.75 MHz: the PLL locked and the reset was released. If it does
 not, check `ulx3s/ulx3s.lpf` against the board's revision before anything else.
 
 ## 2. The debugger
@@ -181,11 +181,11 @@ The images of the two cores launch core 1 through the SoC's ROM. `FIFOCoresPico2
 read with `--dump Results 18` after 3 s, and `LitmusPico2.elf`, with `--dump Results 33`
 after 20 s, must pass the same criteria; `tools/check_litmus.py --rounds 100000` reads
 the second as the board check of Escapement does. `FourSlotCoresPico2.elf` and
-`ThreeSlotCoresPico2.elf` overrun at 12.5 MHz (README.md, "Escapement's port") and are
-not run.
+`ThreeSlotCoresPico2.elf` overrun at 18.75 MHz as at 12.5 (README.md, "Escapement's port")
+and are not run.
 
 `UARTEchoPico2.elf` and `UARTSendersPico2.elf` use the PL011 as on the Pico 2, set for
-a 12 MHz clock: open the serial port at 120,000 baud, not 115,200. Escapement's
+a 12 MHz clock: open the serial port at 180,000 baud at 18.75 MHz, not 115,200. Escapement's
 `tools/pico2_uart.py` holds them to the criteria `tools/check_uart.py` applies in the
 simulation; its overrun check halts the core through OpenOCD, which takes the same
 FT231X: whether the port can stay open meanwhile is to be seen.

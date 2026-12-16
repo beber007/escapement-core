@@ -288,12 +288,17 @@ review by Fable of a first draft:
    step across a KEEP `mret` lands in U-mode; the budgets stop while the debugger
    halts a task, and the unit's time, which ran on, now stops too (e359a70); the
    FT231X gives the console back after `openFPGALoader --detect`.
-2. **A faster clock, set in one place.** At 12.5 MHz `hub.fs` has some runs cut and
-   `FourSlotCoresPico2` overruns without `--tick-cycles 150`. The worst seed reaches
-   21.07 MHz (`fpga/README.md`). The clock must divide 150 MHz, for the I2C's counts,
-   and come from 25 MHz through the PLL: 18.75 MHz, 25 times 3/4, leaves 12 % of margin,
-   15 MHz 40 %; 20 MHz does not divide 150. It is set in one place, `fpga/clock.mk`
-   (2026-12-16), so this is a value to change once the board has run at 12.5 MHz.
+2. **A faster clock, set in one place.** Done on 2026-12-16: 18.75 MHz, 25 times 3/4,
+   which divides 150 MHz for the I2C's counts, and a tick of 8 us, 150 cycles as on the
+   RP2350; `fpga/clock.mk`'s default. Placed and routed at 22.29, 23.33 and 22.86 MHz on
+   seeds 1 to 3, 19 % of margin at the least. On the board
+   every check of step 1 passed again and an hour of `SoakEDF` (whose second, fixed at
+   100,000 ticks, now follows the tick), the figures in cycles
+   unchanged, the Forth's words 1.5 times faster. `FourSlotCoresPico2` and
+   `ThreeSlotCoresPico2` still overrun: they read their buffer 32 times a millisecond,
+   which wants about the 150 cycles a microsecond of a Pico 2, and no clock this ECP5
+   reaches gives that. They stay not run on the board; `--tick-cycles 150` runs them in
+   the simulation.
 3. **A first version of the core**, v0.1, with the board's results.
 4. **Starting from the flash**, with a SPI controller, so that the board boots alone;
    then the Forth's `SAVE` on the same controller. Today an image is loaded by
@@ -370,7 +375,8 @@ Decided:
   cannot run it.
 - **The SoC's 8 slots**: 4 for the Forth's periods, 3 for events, 1 for a live task.
 - **A new, clean repository** when this core goes public, after its v0.1 and the
-  licence's notices.
+  licence's notices. v0.1 itself is tagged here, a milestone before that (decided
+  2026-12-16).
 - **The Forth moves to Escapement v0.2 before #65**, not only before live tasks.
 - **This core follows Escapement's tag v0.2.0** for every figure it publishes, and a
   job of the CI builds against Escapement's main too, to see drift without failing.
@@ -395,7 +401,8 @@ The order:
    SPI and PWM.
 
 Not to do: add to `sw/edf/Escapement.h` (it is frozen, to be removed); new hardware
-before the board and the masking measured; GPIO, SPI or Bluetooth before v0.1; the soft,
+before the board and the masking measured; GPIO, SPI or Bluetooth before v0.1 (the
+GPIO's inputs went in before it all the same, 9cbe0d3, and stay: decided 2026-12-16); the soft,
 power-aware or DMS kernels in the Forth; merge into Escapement code its CI cannot run;
 publish a figure of the board without the three commits beside it.
 

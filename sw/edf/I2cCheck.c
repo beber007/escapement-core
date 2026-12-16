@@ -11,7 +11,7 @@
 #include "uart.h"
 
 #ifndef SOC_KHZ
-#define SOC_KHZ       12500u      /* the SoC's clock, fpga/clock.mk */
+#define SOC_KHZ       18750u      /* the SoC's clock, fpga/clock.mk */
 #endif
 #define REG(a)        (*(volatile UINT32 *)(a))
 #define RESETS        0x40020000u

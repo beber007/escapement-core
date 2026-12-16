@@ -8,8 +8,8 @@
 ** past its budget is cut at NEXT, as on the Pico; one that never reaches NEXT, a word of
 ** C stuck, holds the core: there is no second core here to restart the first.
 **
-** Time: the SoC's clock is SOC_KHZ, 12.5 MHz unless fpga/clock.mk says otherwise, and
-** the kernel's tick EDF_TICK_CYCLES, a whole number of microseconds, 10 by default;
+** Time: the SoC's clock is SOC_KHZ, 18.75 MHz unless fpga/clock.mk says otherwise, and
+** the kernel's tick EDF_TICK_CYCLES, a whole number of microseconds, 8 by default;
 ** ForthNow counts microseconds from the tick and its phase.
 **
 ** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
@@ -27,7 +27,7 @@
 #include "slots.h"
 
 #ifndef SOC_KHZ
-#define SOC_KHZ       12500        /* the SoC's clock, fpga/clock.mk */
+#define SOC_KHZ       18750        /* the SoC's clock, fpga/clock.mk */
 #endif
 #define TICK_US       (EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */

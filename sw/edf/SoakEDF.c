@@ -7,15 +7,15 @@
 ** and the third that a buffer holds what it wrote. A heartbeat, once a second, checks
 ** that every task and the idle loop moved, and feeds the watchdog (fpga/soc_watchdog.v),
 ** which it arms at its first instance and checks armed after: a second is SOAK_SECOND
-** ticks, 1 s at the SoC's 10 us a tick, and the watchdog fires 2.88 s after its last
-** feed, its tick 0.96 us.
+** ticks, 1 s whatever the SoC's tick (fpga/clock.mk), and the watchdog fires 3 s after
+** its last feed.
 **
 ** The watchdog resets the core, and the image starts again from its entry, its data as
 ** the run left them: main then reads why in WATCHDOG_REASON, sets SoakMarker to
 ** MARKER_RESET and stops, the core spinning, for the host to read. SCRATCH0 keeps the
 ** seconds of the run, which SoakSeconds keeps too.
 **
-** SoakEDFSim.elf and the others take a second of 4000 ticks, 40 ms, as soc_sim runs
+** SoakEDFSim.elf and the others take a second of 4000 ticks, 32 ms at 8 us, as soc_sim runs
 ** only some 32,000 cycles a second of the host's time (fpga/README.md); the slowest
 ** task, of 2000 ticks, still runs twice in each.
 **
@@ -32,13 +32,13 @@
 #include "edf.h"
 #include "watchdog.h"
 
-#ifndef SOAK_SECOND
-#define SOAK_SECOND 100000u        /* ticks */
-#endif
 #ifndef SOC_KHZ
-#define SOC_KHZ     12500u         /* the SoC's clock, fpga/clock.mk */
+#define SOC_KHZ     18750u         /* the SoC's clock, fpga/clock.mk */
 #endif
 #define US_PER_TICK (EDF_TICK_CYCLES * 1000u / SOC_KHZ)
+#ifndef SOAK_SECOND
+#define SOAK_SECOND (1000000u / US_PER_TICK)   /* ticks */
+#endif
 #define WATCHDOG_US (3u * SOAK_SECOND * US_PER_TICK)
 #define TICK_CYCLES 12u            /* the RP2350's 12 MHz: the SoC's microsecond */
 #define TRAP_AT     3u
