@@ -121,7 +121,8 @@ def main():
     i2c = "--i2c" in args
     accel = "--accel" in args
     display = "--display" in args
-    args = [a for a in args if a not in ("--i2c", "--accel", "--display")]
+    faults = "--faults" in args
+    args = [a for a in args if a not in ("--i2c", "--accel", "--display", "--faults")]
     sim = args[0] if len(args) > 0 else os.path.join(ROOT, "fpga/build-sim/soc_sim")
     elf = args[1] if len(args) > 1 else os.path.join(ROOT, "sw/forth/build/forth.elf")
     errors = []
@@ -149,6 +150,30 @@ def main():
             sys.exit(1)
         print("ok: " + ("i2c.fs and adxl345.fs" if accel else "i2c.fs, hub.fs and oled.fs") +
               ", unchanged, on the SoC's I2C")
+        return
+    if faults:
+        # The Forth in U-mode with CRASH (make umode UEXTRA=-DCHECK_FAULTS): a store to the
+        # low half faults at the console, then in a slot; each time the console goes on.
+        low = str(0x20000100)
+        lines = ["1 2 + .", low + " crash", "1 2 + .", ": bad " + low + " crash ;",
+                 "' bad 1 every", "20 ms", "slots", "3 4 + .", "overruns . dropped ."]
+        out = run(sim, elf, lines, 6_000_000)
+        expect(r"^fault 0x00000007 at 0x[0-9a-f]{8} at the console$", "the console's fault")
+        expect(r"abort aborted", "the console started again, its stacks emptied")
+        expect(r"^fault 0x00000007 at 0x[0-9a-f]{8} in a slot, its word stopped$",
+               "the slot's fault")
+        expect(r" bad trial .*failed: stalled$", "the word stopped, its error FORTH_STALLED")
+        expect(r"^3 4 \+ \. 7  ok$", "the console after both")
+        final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
+        if final and final.groups() != ("0", "0"):
+            errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
+        if len(re.findall(r"^fault ", out, re.M)) != 2:
+            errors.append("not two faults said")
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print("ok: U-mode, a fault at the console and one in a slot, each stopped there")
         return
     if i2c:
         lines = example("i2c.fs") + ["0 i2c-scan", "1 i2c-scan"] + example("sht4x.fs") + \

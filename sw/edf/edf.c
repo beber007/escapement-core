@@ -147,17 +147,38 @@ UINT32 OSGetTaskCycles(INT32 slot)
 
 /* _EDFOverrun: The handler of the core's timer interrupt, which EDFOVR raises (edf_a.S),
 ** interrupts off: budgets in 31:16, then overruns in 15:0. Each bit is cleared before
-** its hook is called: an overrun meanwhile raises the interrupt again. */
+** its hook is called: an overrun meanwhile raises the interrupt again.
+**
+** With EDF_UMODE, it returns whether the U-mode task the interrupt came in must end:
+** its budget is spent. A task's budget is charged only at its own level, so the
+** interrupt comes in the task itself, or, held while the task was in a system call,
+** at once after it. Its hook is called all the same; the task ends whatever it says. */
+#ifdef EDF_UMODE
+UINT32 _EDFOverrun(UINT32 fromUser)
+#else
 void _EDFOverrun(void)
+#endif
 {
   UINT32 bits = EDF_READ(EDFOVR);
   UINT32 budget = bits >> 16, slot;
+  #ifdef EDF_UMODE
+     UINT32 done = EDF_READ(EDFDONE), end = 0;
+  #endif
   EDF_WRITE(EDFOVR, bits);
   for (slot = 0; budget != 0; slot++, budget >>= 1) {
      UINT8 (*hook)(void *) = BudgetHook;
      if (!(budget & 1))
         continue;
      BudgetOverruns += 1;
+     #ifdef EDF_UMODE
+        if (fromUser && (done & 31) != 0 && (done >> 8 & 15) == slot
+            && ((UINT32)_EDFTasks[slot].Entry & 1)) {
+           end = 1;
+           if (hook != NULL)
+              (void)hook(_EDFTasks[slot].Argument);
+           continue;
+        }
+     #endif
      if (hook != NULL && hook(_EDFTasks[slot].Argument) != OS_OVERRUN_CONTINUE)
         while (TRUE)
            ;
@@ -173,7 +194,17 @@ void _EDFOverrun(void)
         while (TRUE)
            ;
   }
+  #ifdef EDF_UMODE
+     return end;
+  #endif
 }
+
+#ifdef EDF_UMODE
+void EDFSetUserStack(void *top)
+{
+  __asm volatile ("csrw mscratch, %0" :: "r"(top));
+}
+#endif
 
 BOOL OSStartMultitasking(void (*f)(void *), void *argument)
 {
@@ -195,10 +226,16 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
         EDF_WRITE(EDFARR, start);
         EDF_WRITE(EDFCFG, 1);
      }
-  #ifdef EDF_TIES_STRICT
-     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 1);
+  #ifdef EDF_UMODE
+     #define EDF_CTRL_UTIME 4   /* U-mode reads the time (docs/umode.md) */
   #else
-     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | 3);   /* ties preempt, as Escapement */
+     #define EDF_CTRL_UTIME 0
+  #endif
+  #ifdef EDF_TIES_STRICT
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 1);
+  #else
+     /* ties preempt, as Escapement */
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 3);
   #endif
   Started = TRUE;
   #ifdef EDF_LEAD

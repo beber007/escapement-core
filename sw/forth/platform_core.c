@@ -10,6 +10,12 @@
 **
 ** Time: the SoC runs at 12.5 MHz and the kernel's tick is 125 cycles, 10 us
 ** (EDF_TICK_CYCLES); ForthNow counts microseconds from the tick and its phase.
+**
+** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
+** U-mode, the PMP keeping them to the high half of the SRAM for writes (forth_u.ld). A
+** word that faults stops there: in a slot, the kernel ends the task and the word is
+** stopped, its error FORTH_STALLED; at the console, the interpreter starts again, its
+** stacks emptied, after a line that says the fault.
 */
 #include "Escapement.h"
 #include "edf.h"
@@ -127,10 +133,18 @@ static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t leng
 
 int ForthMemory(uintptr_t address, size_t size, int write)
 {
+#ifdef EDF_UMODE
+  /* All of the SRAM to read, the high half above the U-mode stack to write. */
+  extern char _ustack_top[];
+  if (Within(address,size,0x20000000u,0x10000u))
+     return !write || Within(address,size,(uintptr_t)_ustack_top,
+                             0x20010000u - (uintptr_t)_ustack_top);
+#else
   extern char _stack_top[];
   (void)write;
   if (Within(address,size,0x20000000u,(uintptr_t)_stack_top - 0x20000000u))
      return 1;
+#endif
   if (address % 4 != 0 || size != 4)
      return 0;
   return Within(address,size,0x40000000u,0x40000u) ||
@@ -170,6 +184,20 @@ uint32_t ForthBuild(void)
   return 0;
 }
 
+#ifdef EDF_UMODE
+/* In U-mode, system calls (edf.h): the external interrupts held, the timer's not, which
+** still ends a task at its budget. */
+uint32_t ForthMask(void)
+{
+  return EDFUserMask();
+}
+
+void ForthUnmask(uint32_t mask)
+{
+  if (mask)
+     EDFUserUnmask();
+}
+#else
 uint32_t ForthMask(void)
 {
   uint32_t status;
@@ -182,6 +210,7 @@ void ForthUnmask(uint32_t mask)
   if (mask)
      __asm volatile ("csrsi mstatus, 8" ::: "memory");
 }
+#endif
 
 /* OVERRUNS ( -- n ): The releases of a slots' task the kernel skipped, its instance
 ** before not ended. DROPPED ( -- n ): The bytes the slots printed that the ring had no
@@ -250,8 +279,22 @@ static void PSpend(Context *c, const Word *w)
      }
 }
 
+#ifdef CHECK_FAULTS
+/* CRASH ( addr -- ): Writes 0 at addr unchecked, for tools/check_forth.py --faults to
+** make a word fault (make umode UEXTRA=-DCHECK_FAULTS). */
+static void PCrash(Context *c, const Word *w)
+{
+  (void)w;
+  FORTH_NEED(c,1);
+  *(volatile uint32_t *)(uintptr_t)FORTH_POP(c) = 0;
+}
+#endif
+
 void ForthPlatformWords(void)
 {
+#ifdef CHECK_FAULTS
+  ForthAddWord("crash",PCrash,0);
+#endif
   ForthAddWord("overruns",POverruns,0);
   ForthAddWord("dropped",PDropped,0);
   ForthAddWord("ms",PMs,0);
@@ -275,14 +318,68 @@ static UINT8 Overrun(void *argument)
   return OS_OVERRUN_CONTINUE;
 }
 
-/* Console: The idle loop: a line edited as on the Pico, then interpreted. */
-static void Console(void)
+#ifdef EDF_UMODE
+static uint32_t FaultsSeen;
+
+/* Hex: n in hexadecimal, whatever BASE is. */
+static void Hex(uint32_t n)
+{
+  int i;
+  ForthPrintText("0x");
+  for (i = 28; i >= 0; i -= 4)
+     Send("0123456789abcdef"[n >> i & 15]);
+}
+
+/* Faulted: The kernel's hook, in M-mode, interrupts off, at each fault from U-mode. In a
+** slot, the word that ran stopped, as after a restart of the core; SlotsRestarted also
+** forgets which words the slots below were running, so that a restart then would stop
+** none of them, the one cost. */
+static void Faulted(UINT32 done)
+{
+  if ((done & 31) != 0) {
+     SlotsRestarted();
+     if (InSlot > 0)
+        InSlot -= 1;
+  }
+}
+
+/* Faults: The faults since the console last looked, said. */
+static void Faults(void)
+{
+  uint32_t count = EDFUserFault.Count;
+  if (count == FaultsSeen)
+     return;
+  FaultsSeen = count;
+  ForthPrintText("\nfault ");
+  Hex(EDFUserFault.Cause);
+  ForthPrintText(" at ");
+  Hex(EDFUserFault.Pc);
+  ForthPrintText((EDFUserFault.Done & 31) != 0 ? " in a slot, its word stopped\n"
+                                                : " at the console\n");
+}
+#endif
+
+/* Console: The idle loop: a line edited as on the Pico, then interpreted. With EDF_UMODE,
+** after a fault at the console too, its argument then not 0. */
+static void Console(void *restarted)
 {
   uint32_t length = 0;
   char last = 0;
+#ifdef EDF_UMODE
+  InSlot = 0;
+  if (restarted) {
+     Faults();
+     ForthInterpret("abort");   /* its error empties the stacks and undoes a definition */
+     Send('\n');
+  }
+  else
+#endif
   ForthPrintText("\nEscapement Forth\n");
   for (;;) {
      char c;
+#ifdef EDF_UMODE
+     Faults();
+#endif
      Pump();
      if (InputTail == InputHead) {
         Drain();
@@ -323,15 +420,60 @@ static void Console(void)
   }
 }
 
+#ifdef EDF_UMODE
+/* ConsoleStub: Where the console goes after a fault, in U-mode: its stack again. */
+__asm(".p2align 2\n"
+      "ConsoleStub:\n"
+      "  la   sp, _ustack_top\n"
+      "  li   a0, 1\n"
+      "  j    Console\n");
+void ConsoleStub(void);
+
+static void Idle(void)
+{
+  EDFEnterUser(Console,0);
+}
+
+/* The PMP (docs/umode.md): region 1 the high half, RW; region 2 the low half, R and X;
+** region 3 the peripherals, 1 MiB, RW. R in bit 2 and X in bit 0, as the core reads
+** them (the RP2350's erratum E6). */
+static void Protect(void)
+{
+  __asm volatile ("csrw pmpaddr1, %0" :: "r"((0x20008000u | (0x8000 / 2 - 1)) >> 2));
+  __asm volatile ("csrw pmpaddr2, %0" :: "r"((0x20000000u | (0x8000 / 2 - 1)) >> 2));
+  __asm volatile ("csrw pmpaddr3, %0" :: "r"((0x40000000u | (0x100000 / 2 - 1)) >> 2));
+  __asm volatile ("csrs pmpcfg0, %0" :: "r"(0x1eu << 8 | 0x1du << 16 | 0x1eu << 24));
+}
+#define SLOT_TASK EDF_USER_TASK(SlotTask)
+#else
+#define SLOT_TASK SlotTask
+#endif
+
+#ifndef EDF_UMODE
+static void ConsoleIdle(void)
+{
+  Console(0);
+}
+#endif
+
 int main(void)
 {
   int i;
   ForthInit();
   for (i = 0; i < SLOT_PERIODS; i += 1)
-     if (!OSCreateTask(SlotTask,0,(INT32)(SlotPeriod[i] / TICK_US),
+     if (!OSCreateTask(SLOT_TASK,0,(INT32)(SlotPeriod[i] / TICK_US),
                        (INT32)(SlotPeriod[i] / TICK_US),(void *)(intptr_t)i))
         for (;;);
   OSSetOverrunHook(Overrun);
-  _OSIdleHook = Console;
+#ifdef EDF_UMODE
+  extern char _ustack_top[];
+  Protect();
+  EDFSetUserStack(_ustack_top);
+  EDFUserStub = ConsoleStub;
+  EDFUserFaultHook = Faulted;
+  _OSIdleHook = Idle;
+#else
+  _OSIdleHook = ConsoleIdle;
+#endif
   return OSStartMultitasking(NULL,NULL);
 }

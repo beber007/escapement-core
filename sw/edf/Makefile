@@ -105,7 +105,7 @@ $(BUILD)/CheckBudgetWL.elf: CheckBudget.c $(DEPS)
 # stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 -DEDF_TICK_CYCLES=125" \
-		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/PmpCheck.elf build-fpga/SoakEDF.elf \
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/SoakEDF.elf \
 		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf
 
 # The console, on the SoC's UART: for the SoC only.
@@ -114,6 +114,23 @@ $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 $(BUILD)/I2cCheck.elf: I2cCheck.c uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# U-mode tasks, the kernel's side (docs/umode.md, edf_a.S with EDF_UMODE): tb-edfw.
+$(BUILD)/CheckUser.elf: CheckUser.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_UMODE -T edf.ld $(KERNEL) $< -o $@
+
+# The core's side of U-mode (docs/umode.md): MWINDOWS.KEEP, the ecall from U-mode,
+# the windows' overflow, Xh3irq's context. For tb-edfw and the SoC.
+$(BUILD)/UmodeCheck.elf: UmodeCheck.S $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# What U-mode may do on the SoC, the PMP set as for the Forth (docs/umode.md): for the
+# SoC only, whose PMP has regions 8 to 10 off.
+$(BUILD)/UpmpCheck.elf: UpmpCheck.S $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 

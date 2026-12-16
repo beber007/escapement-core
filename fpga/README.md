@@ -125,6 +125,13 @@ fpga/build-sim/soc_sim sw/edf/build-fpga/UartEcho.elf --console
 there. The simulation runs some 32,000 cycles a second, about 400 times slower than the
 board: a millisecond takes a third of a second.
 
+`make -C sw/forth umode` builds it to run in U-mode instead (`build-u/forth.elf`,
+docs/umode.md): the PMP keeps its words off the kernel, and a word that faults is
+stopped there. `tools/check_forth.py fpga/build-sim/soc_sim sw/forth/build-u/forth.elf`
+checks it as the other; `--faults`, on a build with `UEXTRA=-DCHECK_FAULTS`, checks a
+fault at the console and one in a slot. The SoC's PMP reads R from bit 2 of a region's
+configuration and X from bit 0, as the RP2350's does (its erratum E6).
+
 ## The I2C buses
 
 On the ULX3S, I2C0 is on gp[0] (SDA) and gn[0] (SCL) of the header J1, I2C1 on gp[1]

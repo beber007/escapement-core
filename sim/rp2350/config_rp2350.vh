@@ -41,8 +41,15 @@ localparam PMP_HARDWIRED       = 11'h700;
 // 3.8.8.1: regions 8 to 10, NAPOT, U-mode RWX, unlocked: the ROM, 0x00000000 to
 // 0x0fffffff, the peripherals, 0x40000000 to 0x5fffffff, and SIO, 0xd0000000 to
 // 0xdfffffff (PMPADDR8, 9 and 10 read 0x01ffffff, 0x13ffffff and 0x35ffffff).
+// On the FPGA they are off: they would open the ROM, the peripherals and SIO to U-mode,
+// which the SoC keeps for its own regions (docs/umode.md). Machine mode does not use
+// them.
 localparam PMP_HARDWIRED_ADDR  = {32'h35ffffff, 32'h13ffffff, 32'h01ffffff, {8{32'h0}}};
+`ifdef ESCAPEMENT_FPGA
+localparam PMP_HARDWIRED_CFG   = {11{8'h00}};
+`else
 localparam PMP_HARDWIRED_CFG   = {8'h1f, 8'h1f, 8'h1f, {8{8'h00}}};
+`endif
 localparam DEBUG_SUPPORT       = 1;
 `ifdef ESCAPEMENT_FPGA
 // Two on the FPGA, its code all in SRAM, where the debugger's breakpoints are software's.

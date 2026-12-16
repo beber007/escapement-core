@@ -6,7 +6,8 @@
 // Changed in escapement-core (2026-12-13): Xh3edf's CSRs and its requests joined to the external interrupts
 // (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
 // registers move (docs/edf.md); Xh3edf's and Xh3irq's writes merged with their own read
-// (2026-12-15); otherwise Hazard3 v1.0-rc1.
+// (2026-12-15); MWINDOWS's KEEP and overflow bits, and an ecall from U-mode that moves
+// neither (docs/umode.md, 2026-12-15); otherwise Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -186,8 +187,14 @@ wire debug_suppresses_trap_update = DEBUG_SUPPORT && (debug_mode || enter_debug_
 wire trapreg_update = trap_enter_vld && trap_enter_rdy && !debug_suppresses_trap_update;
 wire trapreg_update_enter = trapreg_update && except != EXCEPT_MRET;
 wire trapreg_update_exit = trapreg_update && except == EXCEPT_MRET;
-assign trap_push = trapreg_update_enter;
-assign trap_pop = trapreg_update_exit;
+
+// The windows of registers, Xh3edf's trap_level and Xh3irq's context follow the traps,
+// but for two (docs/umode.md): an ecall from U-mode, whose handler works in its
+// caller's window and level, and an mret with MWINDOWS.KEEP set, which enters U-mode
+// code in the window and level of the handler that does it.
+reg  mwindows_keep;
+assign trap_push = trapreg_update_enter && except != EXCEPT_ECALL_U;
+assign trap_pop = trapreg_update_exit && !mwindows_keep;
 
 reg mstatus_mpie;
 reg mstatus_mie;
@@ -357,6 +364,7 @@ wire            external_irq_pending;
 wire [XLEN-1:0]     edf_rdata;
 wire [NUM_IRQS-1:0] irq_all;
 wire                edf_overrun;   // Xh3edf: an overrun, raising mip.MTIP
+wire                edf_utime;     // Xh3edf: U-mode may read the scheduler's time
 
 generate
 if (|EXTENSION_XH3EDF) begin: have_edf
@@ -394,16 +402,18 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.wdata      (edf_wdata),
 		.wdata_raw  (wdata),
 		.rdata      (edf_rdata),
+		.utime      (edf_utime),
 		.irq_req    (edf_req),
 		.irq_overrun (edf_overrun),
-		.trap_push  (trapreg_update_enter),
-		.trap_pop   (trapreg_update_exit),
+		.trap_push  (trap_push),
+		.trap_pop   (trap_pop),
 		.halted     (debug_mode)
 	);
 	assign irq_all = irq | ({{NUM_IRQS{1'b0}}, edf_req} << EDF_IRQ_BASE);
 end else begin: no_edf
 	assign edf_rdata = {XLEN{1'b0}};
 	assign edf_overrun = 1'b0;
+	assign edf_utime = 1'b0;
 	assign irq_all = irq;
 end
 endgenerate
@@ -426,8 +436,8 @@ if (|EXTENSION_XH3IRQ) begin: have_irq_ctrl
 		.wdata                (irq_ctrl_wdata),
 		.rdata                (irq_ctrl_rdata),
 
-		.trapreg_update_enter (trapreg_update_enter),
-		.trapreg_update_exit  (trapreg_update_exit),
+		.trapreg_update_enter (trap_push),
+		.trapreg_update_exit  (trap_pop),
 		.trap_entry_is_eirq   (mcause_irq_next && mcause_code_next == 4'hb),
 
 		.meicontext_clearts   (meicontext_clearts),
@@ -461,14 +471,45 @@ endgenerate
 // Windows of registers (REGFILE_WINDOWS, escapement-core): off at reset, so that
 // software written for one file of registers runs unchanged. Software that turns
 // them on does so with no trap active, and keeps them on.
+//
+// MWINDOWS: bit 0 the windows on; bit 1 KEEP, set by software just before an mret
+// that is no trap's exit, cleared by that mret or by any trap's entry; bit 2 set when
+// the windows' pointer wrapped, a push at the last window or a pop at the first,
+// cleared by a write of 0 to it. wdepth follows the core's wp (hazard3_core.v).
 
-reg mwindows_en;
+localparam W_WDEPTH = REGFILE_WINDOWS > 1 ? $clog2(REGFILE_WINDOWS) : 1;
+localparam HAVE_MWINDOWS = REGFILE_WINDOWS > 1 || EXTENSION_XH3EDF;
+
+reg                mwindows_en;
+reg                mwindows_ovf;
+reg [W_WDEPTH-1:0] wdepth;
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		mwindows_en <= 1'b0;
-	end else if (wen_m_mode && addr == MWINDOWS) begin
-		mwindows_en <= wdata_update[0] && REGFILE_WINDOWS > 1;
+		mwindows_keep <= 1'b0;
+		mwindows_ovf <= 1'b0;
+		wdepth <= {W_WDEPTH{1'b0}};
+	end else begin
+		if (trapreg_update) begin
+			mwindows_keep <= 1'b0;
+		end else if (wen_m_mode && addr == MWINDOWS) begin
+			mwindows_keep <= wdata_update[1] && HAVE_MWINDOWS && U_MODE;
+		end
+		if (wen_m_mode && addr == MWINDOWS) begin
+			mwindows_en <= wdata_update[0] && REGFILE_WINDOWS > 1;
+		end
+		if (REGFILE_WINDOWS > 1 && mwindows_en && trap_push) begin
+			wdepth <= wdepth + 1'b1;
+		end else if (REGFILE_WINDOWS > 1 && mwindows_en && trap_pop) begin
+			wdepth <= wdepth - 1'b1;
+		end
+		if (REGFILE_WINDOWS > 1 && mwindows_en && (trap_push && &wdepth ||
+				trap_pop && ~|wdepth)) begin
+			mwindows_ovf <= 1'b1;
+		end else if (wen_m_mode && addr == MWINDOWS && !wdata_update[2]) begin
+			mwindows_ovf <= 1'b0;
+		end
 	end
 end
 
@@ -1194,9 +1235,9 @@ always @ (*) begin
 		rdata_ext = irq_ctrl_rdata;
 	end
 
-	MWINDOWS: if (REGFILE_WINDOWS > 1) begin
+	MWINDOWS: if (HAVE_MWINDOWS) begin
 		decode_match = match_mrw;
-		rdata = {31'h0, mwindows_en};
+		rdata = {29'h0, mwindows_ovf, mwindows_keep, mwindows_en};
 	end
 
 	EDFCTRL: if (EXTENSION_XH3EDF) begin
@@ -1205,7 +1246,7 @@ always @ (*) begin
 	end
 
 	EDFTIME: if (EXTENSION_XH3EDF) begin
-		decode_match = match_mrw;
+		decode_match = match_mrw || edf_utime && match_uro;
 		rdata_ext = edf_rdata;
 	end
 
@@ -1255,7 +1296,7 @@ always @ (*) begin
 	end
 
 	EDFPHASE: if (EXTENSION_XH3EDF) begin
-		decode_match = match_mrw;
+		decode_match = match_mrw || edf_utime && match_uro;
 		rdata_ext = edf_rdata;
 	end
 
@@ -1280,7 +1321,7 @@ always @ (*) begin
 	end
 
 	EDFRUN: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
-		decode_match = match_mrw;
+		decode_match = match_mrw || edf_utime && match_uro;
 		rdata_ext = edf_rdata;
 	end
 

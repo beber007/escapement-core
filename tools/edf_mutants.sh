@@ -3,7 +3,8 @@
 #
 # Faults put into Xh3edf and the windows of registers one at a time, each of which
 # tools/check_edf.py must catch on CheckEDF and its variants, tools/check_overrun.py
-# on CheckOverrun, or tools/check_budget.py on CheckBudget (docs/edf.md, "Verification"):
+# on CheckOverrun, tools/check_budget.py on CheckBudget (docs/edf.md, "Verification"),
+# or tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md):
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -47,13 +48,20 @@ nospent#hazard3_edf.v#s/end else if \(!spent\[top\]\) begin/end else begin/#edf#
 budget0#hazard3_edf.v#s/spent\[best\] <= budget\[best\] == \{WB\{1.b0\}\};/spent[best] <= 0;/#edf#CheckBudget
 nobmtip#hazard3_edf.v#s/assign irq_overrun = \|overrun \|\| \|budget_ovr;/assign irq_overrun = |overrun;/#edf#CheckBudget
 norestore#hazard3_edf.v#s/cur <= used\[below\];/cur <= cur;/#edf#CheckBudget
+nokeep_pop#hazard3_csr.v#s/assign trap_pop = trapreg_update_exit && !mwindows_keep;/assign trap_pop = trapreg_update_exit;/#edfw#UmodeCheck
+ecall_push#hazard3_csr.v#s/assign trap_push = trapreg_update_enter && except != EXCEPT_ECALL_U;/assign trap_push = trapreg_update_enter;/#edfw#UmodeCheck
+keep_sticky#hazard3_csr.v#s/^			mwindows_keep <= 1.b0;/			mwindows_keep <= mwindows_keep;/#edfw#UmodeCheck
+no_ovf#hazard3_csr.v#s/mwindows_ovf <= 1.b1;/mwindows_ovf <= mwindows_ovf;/#edfw#UmodeCheck
+irq_pop#hazard3_csr.v#s/\.trapreg_update_exit  \(trap_pop\),/.trapreg_update_exit  (trapreg_update_exit),/#edfw#UmodeCheck
+no_utime#hazard3_csr.v#s/decode_match = match_mrw \|\| edf_utime && match_uro;/decode_match = match_mrw;/#edfw#CheckUser
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
 mkdir -p "$WORK"
 make -C "$SW" -s build/CheckEDF.elf build/CheckEDFW.elf build/CheckTies.elf \
 	build/CheckTiesStrict.elf build/CheckOverrun.elf build/CheckTBS.elf build/CheckTBSWL.elf \
-	build/CheckBudget.elf build/CheckBudgetWL.elf >/dev/null 2>&1 || {
+	build/CheckBudget.elf build/CheckBudgetWL.elf build/UmodeCheck.elf build/CheckUser.elf \
+	>/dev/null 2>&1 || {
 	echo "edf_mutants.sh: sw/edf does not build" >&2; exit 2; }
 echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	[ -z "$name" ] && continue
@@ -85,6 +93,9 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 			--dump Used1 40 --dump Elapsed1 40 --dump HookArgument 4 --dump HookRun 4 \
 			--dump MaxCycles 4 --symbol HookCalls --symbol BudgetOverruns --symbol Overruns \
 			--symbol Instances0 --symbol Instances1 --symbol CheckConfig > "$dir/run.txt" 2>&1 ;;
+	UmodeCheck|CheckUser)
+		check=check_umode.py
+		"$dir/tb" "$elf" --cycles 1500000 --dump Results 11 > "$dir/run.txt" 2>&1 ;;
 	*)
 		check=check_edf.py
 		"$dir/tb" "$elf" --cycles "$CYCLES" --dump CheckTasks 24 --dump TraceCount 1 \

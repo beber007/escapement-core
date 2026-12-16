@@ -48,6 +48,32 @@ typedef struct {
   void (*Entry)(void *);
   void *Argument;
 } EDF_TASK;
+
+#ifdef EDF_UMODE
+/* U-mode (docs/umode.md, edf_a.S). EDF_USER_TASK: a task to give OSCreateTask or
+** OSCreateEventTask that runs in U-mode. EDFSetUserStack: the U-mode stack's top, set
+** before OSStartMultitasking. EDFEnterUser: the code under the tasks goes on in
+** U-mode, in entry, and never comes back. EDFUserStub: where that code goes after a
+** fault, in U-mode; a task goes to its end. EDFUserFault: the last fault from U-mode. */
+#define EDF_USER_TASK(task) ((void (*)(void *))((UINT32)(task) | 1u))
+void EDFSetUserStack(void *top);
+void EDFEnterUser(void (*entry)(void *), void *argument) __attribute__((noreturn));
+extern void (*EDFUserStub)(void);
+/* EDFUserFaultHook: Called at each fault from U-mode, in M-mode, interrupts off, with
+** EDFDONE as the fault found it, before the code goes to its stub. */
+extern void (*EDFUserFaultHook)(UINT32 done);
+extern volatile struct {
+  UINT32 Count, Cause, Pc, Done;   /* Done: EDFDONE's depth in 4:0, slot on top in 11:8 */
+} EDFUserFault;
+
+/* The system calls, from U-mode: EDFUserMask holds the external interrupts and says
+** whether they were on; EDFUserUnmask lets them in again. The timer's interrupt, which
+** ends a task over its budget, is never held. */
+#define EDF_USER_CALL(n) __extension__ ({ register UINT32 a0_ __asm__("a0") = (n); \
+           __asm volatile ("ecall" : "+r"(a0_) :: "t0", "t1", "memory"); a0_; })
+#define EDFUserMask()   EDF_USER_CALL(1)
+#define EDFUserUnmask() ((void)EDF_USER_CALL(2))
+#endif
 #endif
 
 #endif

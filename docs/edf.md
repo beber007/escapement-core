@@ -71,7 +71,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 
 | CSR | Address | Meaning |
 |---|---|---|
-| `EDFCTRL` | 0xbc0 | bit 0: enable; bit 1: equal deadlines preempt; bits 31:16: cycles per tick, minus one |
+| `EDFCTRL` | 0xbc0 | bit 0: enable; bit 1: equal deadlines preempt; bit 2: U-mode may read `EDFTIME`, `EDFPHASE` and `EDFRUN` (docs/umode.md); bits 31:16: cycles per tick, minus one |
 | `EDFTIME` | 0xbc1 | the time, in ticks |
 | `EDFSEL` | 0xbc2 | the slot that the next five registers address |
 | `EDFARR` | 0xbc3 | its next arrival |
@@ -83,7 +83,7 @@ The CSRs are custom machine-mode registers from 0xbc0 (`hazard3_csr_addr.vh`):
 | `EDFNEXT` | 0xbc9 | read: claim the slot that preempts, bit 31 if none |
 | `EDFDONE` | 0xbca | write: end the task on top; read: the stack depth, and the slot on top in bits 11:8 |
 | `EDFREL` | 0xbcb | write: release this event-driven slot, `csrrs` and `csrrc` taking their operand as `csrrw` does; read: the time, so that `csrrw` gives the time of the release |
-| `MWINDOWS` | 0xbcc | bit 0: traps switch register windows; off at reset |
+| `MWINDOWS` | 0xbcc | bit 0: traps switch register windows; off at reset. Bit 1, KEEP: the next `mret` moves no window, no level and no Xh3irq context; any trap's entry clears it. Bit 2: the windows' pointer wrapped; a write of 0 clears it (docs/umode.md) |
 | `EDFLEAD` | 0xbcd | how many ticks early periodic tasks are released |
 | `EDFPHASE` | 0xbce | cycles since the last tick (read only) |
 | `EDFSTART` | 0xbcf | the arrival of the task on top, or the release of an event-driven one (read only) |

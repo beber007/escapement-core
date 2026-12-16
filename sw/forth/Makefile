@@ -31,7 +31,35 @@ $(BUILD)/forth.elf: $(SOURCES) $(HEADERS) Makefile $(EDF)/edf.ld
 	$(CC) $(CFLAGS) $(SOURCES) $(LDFLAGS) -o $@
 	riscv64-elf-size $@
 
-clean:
-	rm -rf $(BUILD)
+# The same in U-mode (docs/umode.md, step 4): make umode, then run build-u/forth.elf. Each
+# source an object of its own, for forth_u.ld to put the Forth's data in the high half.
+UBUILD  ?= build-u
+# The code space 2 KiB less, 14 KiB, for the Forth's data and a 4 KiB U-mode stack to fit
+# in the high half.
+UCFLAGS := $(subst -DFORTH_CODE=4096,-DFORTH_CODE=3584,$(CFLAGS)) -DEDF_UMODE $(UEXTRA)
+UOBJS   := $(UBUILD)/platform_core.o $(UBUILD)/forth.o $(UBUILD)/slots.o \
+           $(UBUILD)/edf.o $(UBUILD)/edf_a.o
 
-.PHONY: all clean
+umode: $(UBUILD)/forth.elf
+
+$(UBUILD)/%.o: %.c $(HEADERS) Makefile
+	mkdir -p $(UBUILD)
+	$(CC) $(UCFLAGS) -c $< -o $@
+$(UBUILD)/%.o: $(FORTH)/src/%.c $(HEADERS) Makefile
+	mkdir -p $(UBUILD)
+	$(CC) $(UCFLAGS) -c $< -o $@
+$(UBUILD)/%.o: $(EDF)/%.c $(HEADERS) Makefile
+	mkdir -p $(UBUILD)
+	$(CC) $(UCFLAGS) -c $< -o $@
+$(UBUILD)/%.o: $(EDF)/%.S $(HEADERS) Makefile
+	mkdir -p $(UBUILD)
+	$(CC) $(UCFLAGS) -c $< -o $@
+
+$(UBUILD)/forth.elf: $(UOBJS) forth_u.ld
+	$(CC) $(UCFLAGS) $(UOBJS) -T forth_u.ld -lgcc -o $@
+	riscv64-elf-size -A $@ | grep -E "^\.(text|data|bss|ustack|udata|ubss) "
+
+clean:
+	rm -rf $(BUILD) $(UBUILD)
+
+.PHONY: all clean umode

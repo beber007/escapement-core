@@ -60,6 +60,8 @@ module hazard3_edf #(
 
 	output wire [15:0]           irq_req,
 	output wire                  irq_overrun,
+	// EDFCTRL[2]: U-mode may read EDFTIME, EDFPHASE and EDFRUN (docs/umode.md).
+	output wire                  utime,
 
 	// The core enters a trap, leaves one by mret, or is halted by the debugger.
 	input  wire                  trap_push,
@@ -89,6 +91,8 @@ reg [15:0] prescale;    // EDFCTRL[31:16] + 1 cycles a tick
 reg [15:0] prescale_div;
 reg        enable;
 reg        ties;        // EDFCTRL[1]: an equal deadline preempts too, as in Escapement 0.2
+reg        utime_r;     // EDFCTRL[2]
+assign utime = utime_r;
 reg [31:0] now;
 reg [15:0] lead;        // EDFLEAD: ticks by which a periodic release comes early
 wire       tick = enable && prescale == prescale_div;
@@ -100,6 +104,7 @@ always @ (posedge clk or negedge rst_n) begin
 		lead <= 16'h0;
 		enable <= 1'b0;
 		ties <= 1'b0;
+		utime_r <= 1'b0;
 		now <= 32'h0;
 	end else begin
 		if (wen_m_mode && addr == EDFLEAD)
@@ -107,6 +112,7 @@ always @ (posedge clk or negedge rst_n) begin
 		if (wen_m_mode && addr == EDFCTRL) begin
 			enable <= wdata[0];
 			ties <= wdata[1];
+			utime_r <= wdata[2];
 			prescale_div <= wdata[31:16];
 			prescale <= 16'h0;
 		end else if (enable) begin
@@ -444,7 +450,7 @@ assign irq_overrun = |overrun || |budget_ovr;
 always @ (*) begin
 	rdata = {W_DATA{1'b0}};
 	case (addr)
-		EDFCTRL: rdata = {prescale_div, 14'h0, ties, enable};
+		EDFCTRL: rdata = {prescale_div, 13'h0, utime_r, ties, enable};
 		EDFTIME: rdata = now;
 		EDFSEL:  rdata = {{W_DATA-W_SLOT{1'b0}}, sel};
 		EDFARR:  rdata = wsel_ok ? arrival[wsel] : 32'h0;
