@@ -255,6 +255,17 @@ On the ULX3S the voltage stays fixed, so a slower clock saves nothing an idle wi
 clock gated does not. The power policies would only check their slack computations
 there; DRA's hardware waits for the Tiny Tapeout tile or a chip.
 
+Deleting a task. `sw/edf/edf.c` hands out the slots with a counter and frees none:
+there is no `OSDeleteTask`, as v0.2.0-rc1 had no live tasks. For a periodic task the
+unit has what it needs: writing 0 to `EDFCFG` clears its periodic flag, so no instance
+arrives again, and one that runs ends as usual; the slot is free once its active flag
+falls. Software alone can do that. For an event-driven task it cannot: a release
+waiting (`pending`) or kept (`signal`) survives the write, which clears only the
+periodic flag, and would run after the delete. Until the hardware changes, the kernel
+points the task's entry at an empty function and frees the slot after that last
+instance. The fix is a bit of `EDFCFG` that clears `pending` and `signal`, a few LUT,
+to be built with the rest of step 9's hardware.
+
 The soft kernel builds for RISC-V today (`make ARCH=riscv KERNEL=SOFT`, EDF and DMS) and
 has run on the Pico 2's Hazard3, but `make port` does not pass `KERNEL`.
 
