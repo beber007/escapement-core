@@ -379,6 +379,7 @@ The order:
    through a platform interface of the Forth that hides which API is below; the target
    for the hard kernel under EDF; the `EDFCFG` bit that clears a release, then v0.2 of
    this core. Escapement's small issues (#202, #195, #194, #179) fit in between.
+   Also more slots, 12 rather than 8 (below).
 4. Medium term. The Forth here on the target, then `sw/edf/Escapement.h` removed; #65
    on the Pico and the timeline's rows for events; booting from the flash; the console
    over Bluetooth; the SDRAM; DMS, then the soft kernel in hardware; Escapement's #23 on
@@ -390,3 +391,15 @@ Not to do: add to `sw/edf/Escapement.h` (it is frozen, to be removed); new hardw
 before the board and the masking measured; GPIO, SPI or Bluetooth before v0.1; the soft,
 power-aware or DMS kernels in the Forth; merge into Escapement code its CI cannot run;
 publish a figure of the board without the three commits beside it.
+
+More slots (2026-12-16). The unit takes 1 to 16 slots: `EDF_SLOTS` is one parameter, 8
+in the SoC, and its CSRs already have room for 16 (16 interrupt lines, `EDFOVR`'s
+overruns in 15:0 and budgets in 31:16). A slot costs about 860 LUT4 and 250 FF, and the
+SoC has two units: 12 slots would add some 6,900 LUT4 and 2,000 FF, 16 twice that, so
+the SoC would fill some 63 % or 71 % of the 85F, from 55 %. The risk is the frequency:
+the selection compares every slot in one cycle. 4 slots instead of 8 changed nothing,
+but 16 was never built, and the worst seed has 12 % to spare above 18.75 MHz. With
+register windows, 13 tasks at most can preempt each other, so with more than 13 slots
+the kernel must refuse a set that could nest deeper. 12 is the choice: the 8 slots
+shared above leave 4 to spare, at half the cost of 16. After the board, build 12 and
+16 on three seeds each, about an hour a build, and keep 12 unless 16 costs nothing.
