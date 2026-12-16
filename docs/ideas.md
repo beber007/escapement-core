@@ -426,8 +426,8 @@ Pinned versions (2026-12-16). `sw/deps.mk` names the commits of Escapement and o
 escapement-forth this core is built against, Escapement's tag v0.2.0 and the Forth's
 main of the day. `sw/edf/Makefile` and `sw/forth/Makefile` include it, and check that
 their checkouts hold those commits with no change: a warning if not, an error with
-`STRICT=1`, for the CI. To do: `tools/fpga_run.py` prints the three commits beside
-its figures. On the runner, a `git worktree` at the pinned commit serves, without the
+`STRICT=1`, for the CI. `tools/fpga_run.py` prints the three commits beside its
+figures. On the runner, a `git worktree` at the pinned commit serves, without the
 network.
 
 The Forth's budget by `EDFRUN` (2026-12-16, checked by Fable). The Forth checks a

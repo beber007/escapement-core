@@ -14,6 +14,10 @@ halted, the image's .bss cleared (a reset keeps the SRAM), the image written, th
 resumed at 0x20000000 for --seconds, halted again, and the words asked for read.
 Results, when the image has it, is always printed. At the SoC's 12.5 MHz, 13
 million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
+
+It first prints on stderr the commits of this core and of the checkouts of Escapement
+and of escapement-forth (ESCAPEMENT, FORTH), "+" after one with changes, so that a
+figure of the board goes with them (sw/deps.mk pins the last two).
 """
 
 import argparse
@@ -28,6 +32,21 @@ OSS_CAD = os.environ.get("OSS_CAD", os.path.expanduser("~/opt/oss-cad-suite-2026
 OPENOCD = os.environ.get("OPENOCD", os.path.join(OSS_CAD, "bin", "openocd"))
 NM = os.environ.get("NM", "riscv64-elf-nm")
 CHUNK = 256   # words a read_memory
+CHECKOUTS = (
+    ("escapement-core", ROOT),
+    ("Escapement", os.environ.get("ESCAPEMENT", os.path.expanduser("~/projects/escapement"))),
+    ("escapement-forth", os.environ.get("FORTH",
+                                        os.path.expanduser("~/projects/escapement-forth"))))
+
+
+def commit(path):
+    """The checkout's commit, + if its tracked files have changes, or ? if none."""
+    head = subprocess.run(["git", "-C", path, "describe", "--tags", "--always"],
+                          capture_output=True, text=True)
+    if head.returncode:
+        return "?"
+    clean = subprocess.run(["git", "-C", path, "diff", "--quiet", "HEAD", "--"]).returncode == 0
+    return head.stdout.strip() + ("" if clean else "+")
 
 
 def symbols(elf):
@@ -66,6 +85,8 @@ def main():
     ap.add_argument("--symbol", action="append", default=[])
     ap.add_argument("--dump", nargs=2, action="append", default=[], metavar=("NAME", "WORDS"))
     args = ap.parse_args()
+    sys.stderr.write("versions: " + ", ".join(f"{name} {commit(path)}"
+                                             for name, path in CHECKOUTS) + "\n")
 
     cfg = os.path.join(ROOT, "fpga", args.board, args.board + ".cfg")
     if not os.path.isfile(cfg):
