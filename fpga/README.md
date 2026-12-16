@@ -303,8 +303,10 @@ U-mode (`docs/umode.md`), with the cuts that came with it (the scheduler's presc
 16 bits, two breakpoints a core, the PMP's regions 8 to 10 off), then the bus's error,
 HREADY and TIMER0's half cycle, leave it at 45,980 cells, 9,214 flip-flops and 132 RAM
 cells, and at 22.96, 21.31 and 21.07 MHz on seeds 1 to 3 (2026-12-16, at 24967e4): 69 %
-above 12.5 MHz at the least. With `--router router2`, U-mode alone gave 16.81 to 17.47
-MHz: router1 stays, though one of its seeds once ran for hours without converging.
+above 12.5 MHz at the least. `--router router2` was slower here: on U-mode alone, its
+three seeds still had thousands of wires overused after 100 minutes, where router1
+finishes in under an hour, and they were stopped. router1 stays, though one of its
+seeds once ran for hours without converging too.
 
 ## What should match
 
