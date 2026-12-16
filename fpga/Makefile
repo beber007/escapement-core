@@ -98,7 +98,8 @@ clean:
 	rm -rf $(HERE)/build-*
 
 # The benches of the blocks the two cores share, of the UART and of the microsecond,
-# under Icarus Verilog: each prints "ok" or its first differences, and fails on one.
+# and of the EDF unit while the debugger halts the core (sim/unit/tb_edf_halt.v), under
+# Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
 	set -e; for b in sram sio arbiter monitor live1 uart ticks; do \
@@ -109,5 +110,10 @@ test:
 		echo "tb_$$b: $$(tail -1 $(HERE)/build-test/tb_$$b.log)"; \
 		tail -1 $(HERE)/build-test/tb_$$b.log | grep -qx ok; \
 	done
+	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_halt \
+		$(HERE)/../sim/unit/tb_edf_halt.v $(HERE)/../hazard3/hdl/hazard3_edf.v
+	$(BIN)/vvp -n $(HERE)/build-test/tb_edf_halt > $(HERE)/build-test/tb_edf_halt.log
+	echo "tb_edf_halt: $$(tail -1 $(HERE)/build-test/tb_edf_halt.log)"
+	tail -1 $(HERE)/build-test/tb_edf_halt.log | grep -qx ok
 
 .PHONY: all prog sim rom test clean FORCE

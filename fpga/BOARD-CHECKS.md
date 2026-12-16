@@ -154,6 +154,20 @@ console must still answer `1 2 + .` and `overruns .` print 0. Then halt the core
 few seconds while a slot's word runs and resume: the word must not be cut by its
 budget for the time it was halted.
 
+The time stops with the core (docs/edf.md, "The unit"). With `' tk 1 every` running:
+
+```sh
+$OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c "riscv expose_csrs 3009,3016,3022" \
+    -c init -c halt -c 'echo "[reg csr3009] [reg csr3022] [reg csr3016]"' -c "sleep 2000" \
+    -c 'echo "[reg csr3009] [reg csr3022] [reg csr3016]"' -c resume -c shutdown
+```
+
+`EDFTIME` (csr3009) and `EDFPHASE` (csr3022) must not move over the 2 s, `EDFOVR`
+(csr3016) must stay 0, and `overruns .` must not grow, for a halt of 0 ms or 10 s and
+for an `init` alone. On 2026-12-16, before the unit's time stopped, the 2 s took
+211,375 ticks and each halt overran four slots; after, nothing moved, and 100 steps
+took 368 cycles of the time.
+
 ## 9. Escapement's port
 
 `make -C sw/edf port`, then load `sw/edf/build-port/LatencyPico2.elf` as in step 3. The

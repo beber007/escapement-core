@@ -26,7 +26,14 @@ earliest deadline, if it is earlier than the running task's.
 - **Time.** A 32-bit counter of ticks, one tick every `EDFCTRL[31:16] + 1` cycles (150
   on the bench, a microsecond at 150 MHz). Comparisons are wrap-safe as long as no two
   times compared are 2^31 ticks apart, so Escapement's handling of the 2^30 wrap
-  (`_OSTimerIsOverflow`, alarm 1) has no counterpart here.
+  (`_OSTimerIsOverflow`, alarm 1) has no counterpart here. The time stops while the
+  debugger halts the core, as `dcsr.stoptime`, which Hazard3 reads as 1, says: the
+  tick and the cycles toward it (`EDFPHASE`) both hold, so the time goes on at the
+  cycle where it stopped, and no release comes and no slot overruns for the halt. Each
+  core's unit stops with its own core, while TIMER0 stops when either is halted: after
+  a halt of one core, the two cores' `EDFTIME` differ by its length. A single step runs
+  the time for the cycles of its instruction. Until 2026-12-16 the time ran on: each
+  halt on the board overran the periodic slots, one count each (below).
 - **Releases.** Every cycle, each slot compares its arrival with the time (plus
   `EDFLEAD`, see "Early release"). On arrival, a periodic slot becomes ready and active, its absolute deadline
   is the arrival plus the relative deadline, and its next arrival moves one period on.
@@ -247,9 +254,10 @@ handler takes the budgets' bits before the overruns'.
 The unit sets its level of traps to 0 when `EDFCTRL` is written, which the kernel does
 outside any trap, so that a trap left without `mret` cannot stop the counting for good.
 
-Not checked by any run: the counting stopped while the debugger halts the core, which
-the bench cannot do, and the counts saturating, which 24 bits do not reach in
-`CheckBudget`. Not done: stopping the instance that runs past its budget. Each level has its own
+The counting stopped while the debugger halts the core, like the time, is checked by
+`sim/unit/tb_edf_halt.v`, which drives the unit's `halted` itself since `sim/rp2350`'s
+bench has no debug module, and on the board (`fpga/BOARD-CHECKS.md`). Not checked by
+any run: the counts saturating, which 24 bits do not reach in `CheckBudget`. Not done: stopping the instance that runs past its budget. Each level has its own
 window, but the task and its handler share one, and `sp` is shared by all: the handler
 would need its `sp` saved for each level.
 
@@ -305,7 +313,9 @@ changed, the loop records which one in `RegisterFault` and stops. The loop canno
 `tp`, which no handler writes, nor the registers of preempted tasks.
 
 `tools/edf_mutants.sh` injects one fault at a time into the unit and the windows, and
-fails unless the check catches every one.
+fails unless the check catches every one. Three of them take `halted` out of the tick,
+of the cycles toward it and of the budget's count, and `sim/unit/tb_edf_halt.v` catches
+each (2026-12-16).
 
 Results on 2026-12-14, on the code as committed, ties preempting but in `CheckTiesStrict`:
 

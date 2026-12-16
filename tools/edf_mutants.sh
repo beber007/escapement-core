@@ -4,7 +4,8 @@
 # Faults put into Xh3edf and the windows of registers one at a time, each of which
 # tools/check_edf.py must catch on CheckEDF and its variants, tools/check_overrun.py
 # on CheckOverrun, tools/check_budget.py on CheckBudget (docs/edf.md, "Verification"),
-# or tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md):
+# tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md), or, for the unit
+# while the debugger halts the core, sim/unit/tb_edf_halt.v under Icarus Verilog:
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -26,6 +27,7 @@ SW=$ROOT/sw/edf
 CXXRTL=$(yosys-config --datdir)/include/backends/cxxrtl/runtime
 WORK=${TMPDIR:-/tmp}/edf-mutants.$$
 CYCLES=${CYCLES:-13000000}
+OSS_CAD=${OSS_CAD:-$HOME/opt/oss-cad-suite-20261212}
 
 # name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
 MUTANTS='
@@ -54,6 +56,9 @@ keep_sticky#hazard3_csr.v#s/^			mwindows_keep <= 1.b0;/			mwindows_keep <= mwind
 no_ovf#hazard3_csr.v#s/mwindows_ovf <= 1.b1;/mwindows_ovf <= mwindows_ovf;/#edfw#UmodeCheck
 irq_pop#hazard3_csr.v#s/\.trapreg_update_exit  \(trap_pop\),/.trapreg_update_exit  (trapreg_update_exit),/#edfw#UmodeCheck
 no_utime#hazard3_csr.v#s/decode_match = match_mrw \|\| edf_utime && match_uro;/decode_match = match_mrw;/#edfw#CheckUser
+halt_tick#hazard3_edf.v#s/tick = enable && prescale == prescale_div && !halted;/tick = enable \&\& prescale == prescale_div;/#unit#tb_edf_halt
+halt_prescale#hazard3_edf.v#s/end else if \(enable && !halted\) begin/end else if (enable) begin/#unit#tb_edf_halt
+halt_charge#hazard3_edf.v#s/^( +)!halted;$/\11;/#unit#tb_edf_halt
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
@@ -71,6 +76,17 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 	sed -E "$expr" "$ROOT/hazard3/hdl/$file" > "$dir/hdl/$file"
 	if cmp -s "$ROOT/hazard3/hdl/$file" "$dir/hdl/$file"; then
 		echo "$name: the sed changed nothing in $file" >&2; echo "$name" >> "$WORK/missed"; continue
+	fi
+	if [ "$variant" = unit ]; then
+		if "$OSS_CAD/bin/iverilog" -g2005 -I "$dir/hdl" -o "$dir/tb" "$ROOT/sim/unit/$image.v" \
+			"$dir/hdl/hazard3_edf.v" > "$dir/build.txt" 2>&1 &&
+			"$OSS_CAD/bin/vvp" -n "$dir/tb" > "$dir/run.txt" 2>&1 &&
+			[ "$(tail -1 "$dir/run.txt")" = ok ]; then
+			echo "$name: MISSED"; echo "$name" >> "$WORK/missed"
+		else
+			echo "$name: caught, $(head -1 "$dir/run.txt")"
+		fi
+		continue
 	fi
 	defs="-DESCAPEMENT_EDF"; elf=$SW/build/$image.elf
 	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_WINDOWS"

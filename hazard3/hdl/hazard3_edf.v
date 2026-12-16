@@ -63,7 +63,8 @@ module hazard3_edf #(
 	// EDFCTRL[2]: U-mode may read EDFTIME, EDFPHASE and EDFRUN (docs/umode.md).
 	output wire                  utime,
 
-	// The core enters a trap, leaves one by mret, or is halted by the debugger.
+	// The core enters a trap, leaves one by mret, or is halted by the debugger, which
+	// stops the time and the budget's count.
 	input  wire                  trap_push,
 	input  wire                  trap_pop,
 	input  wire                  halted
@@ -95,7 +96,9 @@ reg        utime_r;     // EDFCTRL[2]
 assign utime = utime_r;
 reg [31:0] now;
 reg [15:0] lead;        // EDFLEAD: ticks by which a periodic release comes early
-wire       tick = enable && prescale == prescale_div;
+// The time stops while the debugger halts the core, as dcsr.stoptime says: the tick and
+// the cycles toward it, so that the time goes on at the cycle where it stopped.
+wire       tick = enable && prescale == prescale_div && !halted;
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
@@ -115,7 +118,7 @@ always @ (posedge clk or negedge rst_n) begin
 			utime_r <= wdata[2];
 			prescale_div <= wdata[31:16];
 			prescale <= 16'h0;
-		end else if (enable) begin
+		end else if (enable && !halted) begin
 			prescale <= tick ? 16'h0 : prescale + 16'h1;
 		end
 		if (wen_m_mode && addr == EDFTIME) begin
