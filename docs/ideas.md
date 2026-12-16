@@ -121,7 +121,11 @@ as it is; the Pico 2 has not run these images.
 ## Observing and protecting
 
 31. **A trace of the scheduler's events** in hardware, timestamped into a ring buffer,
-    read without stopping the core.
+    read without stopping the core. The unit already knows the task that runs
+    (`EDFRUN`), so it could feed Escapement Forth's timeline with no instruction in
+    the tasks, and show the kernel and the idle time too. Not for the cost: on a Pico 2,
+    `TraceNote` takes 0.76 us an instance, 0.08 % of core 0 on the 1 ms task, which is
+    why the same idea for the Pico 2 was dropped (escapement-forth#58, 2026-12-02).
 32. **An execution-time counter per task**, with a budget and an interrupt when it runs
     out: `ChargeRunning` and `EndRunning` in hardware, and the WCET measured for free.
 33. **The PMP reloaded at each context switch** from the TCB: a stack guard per task.
@@ -156,10 +160,11 @@ review by Fable of a first draft:
    task, can only be checked there. So can whether the FT231X gives the console back
    once OpenOCD lets it go.
 2. **A faster clock, set in one place.** At 12.5 MHz `hub.fs` has some runs cut and
-   `FourSlotCoresPico2` overruns without `--tick-cycles 150`. 20 MHz would leave a few
-   percent of margin over the worst seed, 21.07 MHz (`fpga/README.md`); 16.67 or 18.75
-   MHz keeps the margin the SoC has had. The clock is now written in `soc_timer.v`,
-   `soc_uart.v`, `soc_watchdog.v` and `sw/forth/platform_core.c`.
+   `FourSlotCoresPico2` overruns without `--tick-cycles 150`. The worst seed reaches
+   21.07 MHz (`fpga/README.md`). The clock must divide 150 MHz, for the I2C's counts,
+   and come from 25 MHz through the PLL: 18.75 MHz, 25 times 3/4, leaves 12 % of margin,
+   15 MHz 40 %; 20 MHz does not divide 150. It is set in one place, `fpga/clock.mk`
+   (2026-12-16), so this is a value to change once the board has run at 12.5 MHz.
 3. **A first version of the core**, v0.1, with the board's results.
 4. **Starting from the flash**, with a SPI controller, so that the board boots alone;
    then the Forth's `SAVE` on the same controller. Today an image is loaded by
@@ -171,6 +176,20 @@ review by Fable of a first draft:
    of 64 KiB below.
 6. **Inputs**: GPIO_IN reads 0, the SoC's pins outputs only. Then SPI for devices, and
    PWM.
+7. **The console over Bluetooth**, as the Pico W's, once the board has run over USB.
+   The ULX3S's radio is an ESP32, wired to the FPGA by a serial line (`wifi_rxd` on
+   K3, `wifi_txd` on K4). `top.v` would send the console to both the FTDI and the
+   ESP32, the SoC unchanged. A small firmware on the ESP32 would offer the Pico W's
+   Nordic UART service, the UUIDs `web/view.js` of escapement-forth asks for, and pass
+   the bytes both ways. The page's console would work as it is; its timeline needs the
+   trace's events (`0x1C`), which the SoC's Forth does not send yet.
+8. **A Tiny Tapeout tile** (decided 2026-12-16), after v0.1. Not the SoC: a whole chip
+   is out of reach for two, its cost is in the memories, the pads, the clock and the
+   test, and a mistake costs a shuttle. The tile holds the EDF unit alone, its tasks'
+   deadlines in registers, driven from outside over SPI, so that a microcontroller, or
+   the board, runs the kernel against it. It would show the scheduler in silicon. To
+   settle first: the tile's size against the unit's for a few tasks (yosys on the
+   shuttle's PDK, IHP or GF180), and which shuttle is open then.
 
 Set aside for now. A DMA: nothing in Escapement's port or in the Forth asks for one,
 the UART's 256-byte FIFO and its interrupt serve the console, and it would be a third

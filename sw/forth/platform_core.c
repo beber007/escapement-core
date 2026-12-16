@@ -8,8 +8,9 @@
 ** past its budget is cut at NEXT, as on the Pico; one that never reaches NEXT, a word of
 ** C stuck, holds the core: there is no second core here to restart the first.
 **
-** Time: the SoC runs at 12.5 MHz and the kernel's tick is 125 cycles, 10 us
-** (EDF_TICK_CYCLES); ForthNow counts microseconds from the tick and its phase.
+** Time: the SoC's clock is SOC_KHZ, 12.5 MHz unless fpga/clock.mk says otherwise, and
+** the kernel's tick EDF_TICK_CYCLES, a whole number of microseconds, 10 by default;
+** ForthNow counts microseconds from the tick and its phase.
 **
 ** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
 ** U-mode, the PMP keeping them to the high half of the SRAM for writes (forth_u.ld). A
@@ -25,13 +26,15 @@
 #include "forth_platform.h"
 #include "slots.h"
 
-#define CORE_MHZ_X10  125          /* the SoC's clock, in tenths of a MHz */
-#define TICK_US       (EDF_TICK_CYCLES * 10 / CORE_MHZ_X10)
+#ifndef SOC_KHZ
+#define SOC_KHZ       12500        /* the SoC's clock, fpga/clock.mk */
+#endif
+#define TICK_US       (EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
 
-#if EDF_TICK_CYCLES * 10 % CORE_MHZ_X10 != 0
+#if EDF_TICK_CYCLES * 1000 % SOC_KHZ != 0
    #error "the tick is not a whole number of microseconds"
 #endif
 
@@ -116,7 +119,7 @@ uint32_t ForthNow(void)
      time = EDF_READ(EDFTIME);
      phase = EDF_READ(EDFPHASE);
   } while (EDF_READ(EDFTIME) != time);
-  return time * TICK_US + phase * 10 / CORE_MHZ_X10;
+  return time * TICK_US + phase * 1000 / SOC_KHZ;
 }
 
 void ForthBarrier(void)

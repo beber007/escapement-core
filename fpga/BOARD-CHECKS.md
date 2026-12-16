@@ -175,7 +175,5 @@ FT231X: whether the port can stay open meanwhile is to be seen.
 Write the figures into README.md and `docs/edf.md` ("On a board"), with the date, and
 drop "Not yet tried on a board" from the top of README.md.
 
-Only then raise the clock (`docs/ideas.md`, "The road from here"). The SoC meets 12.5
-MHz with some 30 % to spare; going faster needs more than a PLL: the scheduler's tick
-(`EDF_TICK_CYCLES`), TIMER0's tick generator, the UART's divisor and the I2C's counts
-are all written for 12.5 MHz.
+Only then raise the clock (`docs/ideas.md`, "The road from here"): `SOC_KHZ` and
+`TICK_US` in `fpga/clock.mk` (README.md, "The clock"), and every image built again.

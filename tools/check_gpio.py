@@ -8,18 +8,20 @@
 --blink: PIN must go high for HIGH and low for LOW microseconds, each time within the
 tolerance, 2 % by default, as the Pico 2's Renode suite asks with "Assert LED Is
 Blinking". --pulses: PIN must rise and fall at least once. The microseconds are the
-SoC's timer's, 12.5 cycles each by default, 12 and 13 in turn (fpga/soc_timer.v); for --blink, the first SKIP
-of them, 5 ms by default, are left out, as the suite runs 5 to 20 ms before it looks.
-Exit 1 on any failure.
+SoC's timer's, SOC_KHZ / 1000 cycles each on average by default (fpga/clock.mk,
+fpga/soc_ticks.v); for --blink, the first SKIP of them, 5 ms by default, are left out,
+as the suite runs 5 to 20 ms before it looks. Exit 1 on any failure.
 
-The kernel's own delays are cycles, which the SoC runs 12.5 to the microsecond where a
-Pico 2 runs 150: 700 cycles from an alarm to a pin are 4.7 us there and 58 us here, past
-2 % of a millisecond. --chip-mhz 150 counts each span's distance from its want in the
-chip's time instead, the cycles it took over the chip's frequency: the time base, the
-timer's microsecond, is the same on both.
+The kernel's own delays are cycles, which the SoC runs 12.5 to the microsecond, at its
+12.5 MHz, where a Pico 2 runs 150: 700 cycles from an alarm to a pin are 4.7 us there
+and 58 us here, past 2 % of a millisecond. --chip-mhz 150 counts each span's distance
+from its want in the chip's time instead, the cycles it took over the chip's frequency:
+the time base, the timer's microsecond, is the same on both.
 """
 import argparse
 import sys
+
+from soc_clock import soc_khz
 
 
 def edges(changes, pin):
@@ -40,7 +42,7 @@ def main():
     p.add_argument("--pulses", action="append", type=int, default=[])
     p.add_argument("--skip", type=float, default=5000)
     p.add_argument("--tolerance", type=float, default=0.02)
-    p.add_argument("--cycles-per-us", type=float, default=12.5)
+    p.add_argument("--cycles-per-us", type=float, default=soc_khz() / 1000)
     p.add_argument("--chip-mhz", type=float)
     args = p.parse_args()
 

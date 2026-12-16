@@ -45,6 +45,16 @@ module soc #(
 
 `include "config_rp2350.vh"
 
+// The SoC's clock, in kHz, from fpga/clock.mk: TIMER0's and the watchdog's microsecond,
+// the UART's divisor at reset, 115,200 baud, and the I2C's weight of a cycle in the
+// RP2350's 150 MHz.
+`ifndef SOC_KHZ
+`define SOC_KHZ 12500
+`endif
+localparam SOC_KHZ    = `SOC_KHZ;
+localparam UART_DIV64 = (SOC_KHZ * 4000 + 57600) / 115200;   // IBRD and FBRD, in 64ths
+localparam I2C_WEIGHT = 150000 / SOC_KHZ;
+
 // ----------------------------------------------------------------------------
 // Debug: the transport and the debug module, as in Hazard3's example_soc
 
@@ -591,7 +601,10 @@ soc_chip chip (
 	.proc1_off   (proc1_off)
 );
 
-soc_uart uart (
+soc_uart #(
+	.IBRD_RESET (UART_DIV64 / 64),
+	.FBRD_RESET (UART_DIV64 % 64)
+) uart (
 	.clk         (clk),
 	.rst_n       (rst_n_cpu),
 	.hsel        (p_sel_uart),
@@ -608,7 +621,7 @@ soc_uart uart (
 	.rx          (uart_rx)
 );
 
-soc_i2c i2c0 (
+soc_i2c #(.WEIGHT(I2C_WEIGHT)) i2c0 (
 	.clk         (clk),
 	.rst_n       (rst_n_cpu),
 	.held        (i2c_held[0]),
@@ -627,7 +640,7 @@ soc_i2c i2c0 (
 	.sda_in      (i2c_sda_in[0])
 );
 
-soc_i2c i2c1 (
+soc_i2c #(.WEIGHT(I2C_WEIGHT)) i2c1 (
 	.clk         (clk),
 	.rst_n       (rst_n_cpu),
 	.held        (i2c_held[1]),
@@ -646,7 +659,7 @@ soc_i2c i2c1 (
 	.sda_in      (i2c_sda_in[1])
 );
 
-soc_watchdog wd (
+soc_watchdog #(.KHZ(SOC_KHZ)) wd (
 	.clk         (clk),
 	.rst_n       (rst_n_wd),
 	.hsel        (p_sel_wd),
@@ -663,7 +676,7 @@ soc_watchdog wd (
 	.reset_req   (wd_reset_req)
 );
 
-soc_timer timer0 (
+soc_timer #(.KHZ(SOC_KHZ)) timer0 (
 	.clk         (clk),
 	.rst_n       (rst_n_cpu),
 	.hsel        (p_sel_tim),

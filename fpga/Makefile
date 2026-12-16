@@ -20,8 +20,9 @@ BIN     := $(OSS_CAD)/bin
 BRD     := $(HERE)/$(BOARD)
 OUT     := $(HERE)/build-$(BOARD)
 include $(BRD)/board.mk
+include $(HERE)/clock.mk
 
-DEFINES := -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_FPGA
+DEFINES := -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_FPGA -DSOC_KHZ=$(SOC_KHZ)
 GEN     := $(HERE)/build-gen
 INCLUDE := -I $(HERE) -I $(GEN) -I $(SIM) -I $(HDL)
 # A marker in place of .SHELLSTATUS, which macOS's make 3.81 does not have.
@@ -31,7 +32,7 @@ ifneq ($(filter LISTFILES-FAILED,$(TOP_SRC) $(SOC_SRC)),)
 $(error tools/listfiles failed on $(HERE)/top.f or soc.f)
 endif
 HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh $(HERE)/core1_rom.vh \
-           $(GEN)/core1_config_inst.vh
+           $(GEN)/core1_config_inst.vh $(GEN)/soc_khz
 CXXRTL  := $(shell yosys-config --datdir)/include/backends/cxxrtl/runtime
 
 all: $(OUT)/top.bit
@@ -43,6 +44,18 @@ $(GEN)/core1_config_inst.vh: $(HDL)/hazard3_config_inst.vh Makefile
 	sed 's/^\.RESET_VECTOR *(RESET_VECTOR),$$/.RESET_VECTOR        (32'"'"'h00000000),/' $< > $@
 	test "$$(diff $< $@ | grep -c '^[<>]')" = 2 || \
 		{ rm -f $@; echo "$<: its RESET_VECTOR line is not the one expected" >&2; exit 1; }
+
+# The clock the last build was for (clock.mk), rewritten only when it changes, so that a
+# change rebuilds what depends on it and nothing else does.
+$(GEN)/soc_khz: FORCE
+	mkdir -p $(GEN)
+	echo $(SOC_KHZ) | cmp -s - $@ || echo $(SOC_KHZ) > $@
+
+# The board's PLL, from its 25 MHz to the SoC's clock, which ecppll must reach exactly.
+$(GEN)/soc_pll.v: $(GEN)/soc_khz
+	$(BIN)/ecppll -i 25 -o $(SOC_MHZ) -n soc_pll -f $@ > $(GEN)/ecppll.log
+	grep -qx 'clkout0 frequency: $(SOC_MHZ) MHz' $(GEN)/ecppll.log || \
+		{ rm -f $@; echo "ecppll cannot make $(SOC_MHZ) MHz from 25:" >&2; cat $(GEN)/ecppll.log >&2; exit 1; }
 
 # Core 1's ROM, from core1_rom.S. core1_rom.vh is kept in the repository, so that the
 # bitstream needs no RISC-V toolchain; make rom makes it again.
@@ -76,18 +89,19 @@ $(HERE)/build-sim/dut.cpp: $(SOC_SRC) $(HEADERS) $(HERE)/soc.f
 		$(SOC_SRC); chparam -set DTM "NONE" soc; hierarchy -top soc; write_cxxrtl $@'
 
 $(HERE)/build-sim/soc_sim: $(HERE)/build-sim/dut.cpp $(HERE)/soc_sim.cpp
-	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-sim $(HERE)/soc_sim.cpp -o $@
+	$(CXX) -O3 -std=c++17 -w -DSOC_KHZ=$(SOC_KHZ) -I $(CXXRTL) -I $(HERE)/build-sim \
+		$(HERE)/soc_sim.cpp -o $@
 
 sim: $(HERE)/build-sim/soc_sim
 
 clean:
 	rm -rf $(HERE)/build-*
 
-# The benches of the blocks the two cores share, and of the UART, under Icarus Verilog:
-# each prints "ok" or its first differences, and fails on one.
+# The benches of the blocks the two cores share, of the UART and of the microsecond,
+# under Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
-	set -e; for b in sram sio arbiter monitor live1 uart; do \
+	set -e; for b in sram sio arbiter monitor live1 uart ticks; do \
 		case $$b in monitor) v="monitor sram";; live1) v="sram arbiter";; *) v=$$b;; esac; \
 		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v \
 			$$(for m in $$v; do echo $(HERE)/soc_$$m.v; done); \
@@ -96,4 +110,4 @@ test:
 		tail -1 $(HERE)/build-test/tb_$$b.log | grep -qx ok; \
 	done
 
-.PHONY: all prog sim rom test clean
+.PHONY: all prog sim rom test clean FORCE

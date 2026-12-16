@@ -12,12 +12,14 @@
 # src/forth.h lets a platform set FORTH_WORDS, FORTH_CODE and FORTH_NAMES.
 
 FORTH   ?= $(HOME)/projects/escapement-forth
+include ../../fpga/clock.mk
 EDF     := ../edf
 CC      := riscv64-elf-gcc
 ARCH    := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
 SIZES   := -DFORTH_WORDS=384 -DFORTH_CODE=4096 -DFORTH_NAMES=3072
 CFLAGS  := $(ARCH) -O2 -g -std=c99 -ffreestanding -nostdlib -Wall -fwrapv \
-           -DEDF_WINDOWS -DEDF_TICK_CYCLES=125 $(SIZES) -I$(EDF) -I$(FORTH)/src
+           -DEDF_WINDOWS -DEDF_TICK_CYCLES=$(EDF_TICK_CYCLES) -DSOC_KHZ=$(SOC_KHZ) $(SIZES) \
+           -I$(EDF) -I$(FORTH)/src
 LDFLAGS := -T $(EDF)/edf.ld -Wl,--defsym=__sram_size=0x10000 -lgcc
 MBUILD  ?= build-m
 

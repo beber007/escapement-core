@@ -101,10 +101,12 @@ $(BUILD)/CheckBudgetWL.elf: CheckBudget.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
-# The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the
-# stack starts at its top, and a tick is 125 cycles, 10 us at its 12.5 MHz.
+# The same images for the board's SoC, whose SRAM is 64 KiB (fpga/): the stack starts at
+# its top, and a tick is clock.mk's, 10 us, 125 cycles of 12.5 MHz unless set there.
+include ../../fpga/clock.mk
 fpga:
-	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 -DEDF_TICK_CYCLES=125" \
+	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 \
+		-DEDF_TICK_CYCLES=$(EDF_TICK_CYCLES) -DSOC_KHZ=$(SOC_KHZ)u" \
 		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/SoakEDF.elf \
 		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf
 

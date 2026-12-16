@@ -62,9 +62,10 @@ through place and route only.
   words each, and RISCV_SOFTIRQ on each core's soft interrupt.
 - `soc_watchdog.v`: the RP2350's watchdog at 0x400D8000, with its microsecond from the
   TICKS block at 0x40108000, so that it is armed as on a Pico 2 (see below).
-- `top.v`: the board's 25 MHz oscillator through a PLL to 12.5 MHz, a reset, and an
-  LED that blinks once the PLL locks. GPIO 25, 2, 3 and 4, those Escapement's examples
-  drive, light leds 1 to 4 and come out on gp[2] to gp[5] of the header J1.
+- `top.v`: the board's 25 MHz oscillator through a PLL to the SoC's clock, 12.5 MHz
+  (`clock.mk`), a reset, and an LED that blinks once the PLL locks. GPIO 25, 2, 3 and 4,
+  those Escapement's examples drive, light leds 1 to 4 and come out on gp[2] to gp[5] of
+  the header J1.
 - `soc_sim.cpp`: the same SoC simulated by CXXRTL, the debug module idle, the UART's
   lines those of a terminal, and on each I2C bus the devices of Escapement Forth's
   bench, a SHT4x at $44, an ADXL345 at $53 and a display at $3C, answering at the level
@@ -107,9 +108,35 @@ Verilog: random traffic from both cores against a model, each read checked. `tb_
 has the cores increment shared counters with `lr.w` and `sc.w`, and each counter must
 end equal to the `sc.w` that held on it. `tb_live1` resets core 1 while its write waits
 in the SRAM or the arbiter, and checks that it does not land. `make -C fpga test` runs
-the five, and `tb_uart` the UART looped on itself: its bit time, FIFOs and
-interrupts. A write through the SRAM's mirror at +64 KiB must clear a reservation of
-the address below it: `tb_monitor` has core 1 reach the counters that way.
+the five, `tb_uart` the UART looped on itself, its bit time, FIFOs and interrupts, and
+`tb_ticks` the microsecond (below, "The clock"). A write through the SRAM's mirror,
+64 KiB above, must clear a reservation of the address below it: `tb_monitor` has core
+1 reach the counters that way.
+
+## The clock
+
+`clock.mk` sets the SoC's clock, `SOC_KHZ`, 12,500 by default, and the kernel's tick,
+`TICK_US`, 10 us; the Makefiles of `fpga`, `sw/edf` and `sw/forth` include it, and the
+tools read it (`tools/soc_clock.py`). From it come the PLL, which `ecppll` generates
+into `build-gen/` and must reach exactly from 25 MHz, TIMER0's and the watchdog's
+microsecond, the UART's divisor at reset for 115,200 baud, the I2C's weight of a cycle
+(150 MHz over the clock, so the clock must divide 150 MHz), the kernel's
+`EDF_TICK_CYCLES` and the Forth's time. Set on make's command line, the same for each:
+
+```sh
+make -C fpga SOC_KHZ=18750 TICK_US=8       # 150 cycles a tick
+make -C sw/edf fpga SOC_KHZ=18750 TICK_US=8
+```
+
+Escapement's port sets its UART for 115,200 baud from a 12 MHz clock: at another clock
+its line runs at 115,200 times the clock over 12 MHz, 120,000 baud at 12.5 MHz.
+
+On 2026-12-16 the simulation ran at 18.75 MHz, everything built that way: the UART's
+echo, the I2C on both buses, the Forth's console, a hung task reset by the watchdog,
+`LatencyEDFW` at 23 cycles. It found a fault at once: TIMER0 counted 18 cycles to the
+microsecond, not 18.75, because the sum of `soc_ticks.v`'s thousandths overflowed 10
+bits, which 12.5 MHz never reaches. `test/tb_ticks.v` now runs `soc_ticks` at five
+clocks, 1,000 of its microseconds to take exactly `SOC_KHZ` cycles.
 
 ## The console
 
@@ -159,16 +186,16 @@ period, 100 us, and was cut. Since escapement-forth's pull request #64 it runs i
 
 `soc_watchdog.v` has the RP2350's registers: CTRL with ENABLE, TRIGGER, the pauses and
 the time left, LOAD, REASON and the eight SCRATCH registers, and in TICKS its 1 us tick
-generator, which software starts as on a Pico 2. 12 cycles of the SoC's 12.5 MHz make
-0.96 us, so the watchdog runs out 4 % early; TIMER0's ticks, 12 and 13 cycles in turn,
-keep the microsecond on average (`soc_timer.v`). When it fires it resets the core and
-the peripherals, not the debug module nor itself: REASON and SCRATCH keep their values
-for the image that starts again, and ENABLE is cleared. On the RP2350 what it resets is
-chosen in PSM_WDSEL, nothing at reset; here PSM_WDSEL is not there, a write to it is
-dropped, and the watchdog always resets as if every bit were set. The debugger's resets
-reset the watchdog too, but for SCRATCH, which has no reset. PAUSE_DBG0, set at reset,
-holds it while the debugger halts the core, as `tools/fpga_run.py` does to read the
-results; PAUSE_DBG1 and PAUSE_JTAG do nothing here.
+generator, which software starts as on a Pico 2. Its microsecond and TIMER0's are
+`soc_ticks.v`'s: the 12 cycles software writes, for the RP2350's 12 MHz reference, give
+a microsecond of the SoC's clock on average, 12 and 13 cycles in turn at 12.5 MHz. When
+it fires it resets the core and the peripherals, not the debug module nor itself: REASON
+and SCRATCH keep their values for the image that starts again, and ENABLE is cleared. On
+the RP2350 what it resets is chosen in PSM_WDSEL, nothing at reset; here PSM_WDSEL is
+not there, a write to it is dropped, and the watchdog always resets as if every bit were
+set. The debugger's resets reset the watchdog too, but for SCRATCH, which has no reset.
+PAUSE_DBG0, set at reset, holds it while the debugger halts the core, as
+`tools/fpga_run.py` does to read the results; PAUSE_DBG1 and PAUSE_JTAG do nothing here.
 
 An image restarts from the SRAM as the run left it: `_start` does not set `.data` again
 nor clear `.bss`. `sw/edf/SoakEDF.c`, the SoC's endurance test, reads REASON first and

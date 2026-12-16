@@ -12,7 +12,7 @@ The bitstream must be loaded first (make -C fpga prog). Through OpenOCD and the 
 configuration (fpga/BOARD/BOARD.cfg, --board, ulx3s by default), the core is reset and
 halted, the image's .bss cleared (a reset keeps the SRAM), the image written, the core
 resumed at 0x20000000 for --seconds, halted again, and the words asked for read.
-Results, when the image has it, is always printed. The SoC runs at 12.5 MHz: 13
+Results, when the image has it, is always printed. At the SoC's 12.5 MHz, 13
 million cycles, CheckEDF's two hyperperiods, take some 1.1 s.
 """
 

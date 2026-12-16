@@ -20,8 +20,8 @@
 // cleared, so that an image that starts again is not reset before it arms the watchdog
 // itself. PAUSE_DBG0 holds TIME while core 0 is halted by the debugger (halted),
 // PAUSE_DBG1 while core 1 is (halted1); PAUSE_JTAG is kept and does nothing, as the
-// debug module has no access to the bus. The SoC's clock is 12.5 MHz: 12 cycles a tick
-// give 0.96 us, and TIME runs out 4 % early.
+// debug module has no access to the bus. The microsecond is soc_ticks's, as TIMER0's: a
+// WATCHDOG_CYCLES of 12 gives one of the SoC's clock, KHZ, on average.
 //
 // Its own reset, rst_n, must not be the one it requests: REASON and SCRATCH0 to 7 keep
 // their values across it, for the image that starts again. SCRATCH0 to 7 have no reset
@@ -32,7 +32,9 @@
 
 `default_nettype none
 
-module soc_watchdog (
+module soc_watchdog #(
+	parameter KHZ = 12500   // the SoC's clock
+) (
 	input  wire        clk,
 	input  wire        rst_n,
 
@@ -104,14 +106,22 @@ reg [1:0]  reason;
 reg [31:0] scratch [0:7];
 reg        ticks_en;
 reg [8:0]  cycles;
-reg [8:0]  count;
+wire [8:0] count;
 
 wire [31:0] ctrl = {1'b0, enable, 3'b000, pause, time_left};
 wire [31:0] ctrl_new = aliased(ctrl, hwdata, alias);
 wire        trigger = wen && is_ctrl && ctrl_new[31];
 
-// The microsecond: a tick each time count, reloaded from cycles, gets down to 1.
-wire tick = ticks_en && cycles != 9'd0 && count <= 9'd1;
+// The microsecond.
+wire tick;
+soc_ticks #(.KHZ(KHZ)) ticks (
+	.clk    (clk),
+	.rst_n  (rst_n),
+	.en     (ticks_en),
+	.cycles (cycles),
+	.count  (count),
+	.wrap   (tick)
+);
 wire held = pause[1] && halted || pause[2] && halted1;
 wire fire = enable && !held && time_left == 24'd0;
 
@@ -119,18 +129,11 @@ always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		ticks_en <= 1'b0;
 		cycles <= 9'd0;
-		count <= 9'd0;
 	end else begin
 		if (wen && is_tctrl)
 			ticks_en <= aliased({31'h0, ticks_en}, hwdata, alias) & 1'b1;
 		if (wen && is_cycles)
 			cycles <= aliased({23'h0, cycles}, hwdata, alias) & 9'h1ff;
-		if (!ticks_en)
-			count <= 9'd0;
-		else if (count <= 9'd1)
-			count <= cycles;
-		else
-			count <= count - 9'd1;
 	end
 end
 

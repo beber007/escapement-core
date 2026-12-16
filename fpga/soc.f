@@ -6,6 +6,7 @@ file soc_i2c.v
 file soc_chip.v
 file soc_watchdog.v
 file soc_timer.v
+file soc_ticks.v
 file soc_sio.v
 file soc_arbiter.v
 file soc_monitor.v

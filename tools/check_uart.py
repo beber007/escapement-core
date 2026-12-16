@@ -17,8 +17,8 @@ tools/pico2_uart.py, which runs them on the Pico 2:
     tools/check_uart.py [SOC_SIM] [--only echo|senders]
 
 The port's driver sets the PL011 for 115,200 baud from the RP2350's 12 MHz peripheral
-clock; at the SoC's 12.5 MHz the line runs at 120,000 baud, which the simulation follows
-from IBRD and FBRD.
+clock; at the SoC's clock (fpga/clock.mk, SOC_KHZ) the line runs that much faster,
+120,000 baud at 12.5 MHz, which the simulation follows from IBRD and FBRD.
 """
 
 import argparse
@@ -28,9 +28,12 @@ import subprocess
 import sys
 import tempfile
 
+from soc_clock import soc_khz
+
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = os.path.join(CORE, "sw", "edf", "build-port")
-SECOND = 12_500_000
+SECOND = soc_khz() * 1000
+BAUD = 115_200 * SECOND // 12_000_000
 
 
 def run(sim, image, cycles, words, data=None):
@@ -55,8 +58,8 @@ def run(sim, image, cycles, words, data=None):
 def echo(sim):
     message = (b"escapement\n" + bytes(range(256))
                + b"".join(b"line %04d of the echo\n" % i for i in range(64)))
-    # 10 bits a byte at 120,000 baud, and the start's wait.
-    cycles = SECOND // 20 + len(message) * 10 * SECOND // 120_000 + SECOND // 50
+    # 10 bits a byte at BAUD, and the start's wait.
+    cycles = SECOND // 20 + len(message) * 10 * SECOND // BAUD + SECOND // 50
     back, r = run(sim, "UARTEchoPico2", cycles, 1, message)
     first = next((i for i in range(min(len(back), len(message)))
                   if back[i] != message[i]), None)

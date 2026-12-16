@@ -1,7 +1,7 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
 ** UART0 of the board's SoC (fpga/soc_uart.v), a PL011 as on the RP2350, polled. It
-** leaves reset set up, 115,200 baud at 12.5 MHz. Only the SoC has it: the bench of
+** leaves reset set up, 115,200 baud at the SoC's clock (fpga/clock.mk). Only the SoC has it: the bench of
 ** sim/rp2350 does not.
 */
 #ifndef UART_H

@@ -10,6 +10,9 @@
 #include "Escapement.h"
 #include "uart.h"
 
+#ifndef SOC_KHZ
+#define SOC_KHZ       12500u      /* the SoC's clock, fpga/clock.mk */
+#endif
 #define REG(a)        (*(volatile UINT32 *)(a))
 #define RESETS        0x40020000u
 #define CLR           0x3000u
@@ -46,7 +49,7 @@ static UINT32 Cycles(void)
 static void Wait(UINT32 us)
 {
   UINT32 start = Cycles();
-  while (Cycles() - start < us * 25 / 2);
+  while (Cycles() - start < us * SOC_KHZ / 1000);
 }
 
 static void Setup(UINT32 i2c, int port)
@@ -77,7 +80,7 @@ static int Present(UINT32 i2c, UINT32 address)
   UINT32 start = Cycles();
   To(i2c, address);
   REG(i2c + IC_DATA_CMD) = 0x200;
-  while (Cycles() - start < 125000) {
+  while (Cycles() - start < SOC_KHZ * 10) {
      int aborted = (REG(i2c + IC_RAW) & 0x40) != 0;
      UINT32 status = REG(i2c + IC_STATUS);
      if (aborted) {
@@ -133,7 +136,7 @@ int main(void)
         REG(i2c + IC_DATA_CMD) = 0x100;
      REG(i2c + IC_DATA_CMD) = 0x300;
      start = Cycles();
-     while (REG(i2c + IC_RXFLR) < 6 && Cycles() - start < 125000);
+     while (REG(i2c + IC_RXFLR) < 6 && Cycles() - start < SOC_KHZ * 10);
      Text(", sht4x");
      if (REG(i2c + IC_RXFLR) < 6)
         Text(" no measure");
@@ -150,7 +153,7 @@ int main(void)
      REG(i2c + IC_DATA_CMD) = 0x00;
      REG(i2c + IC_DATA_CMD) = 0x300;
      start = Cycles();
-     while (REG(i2c + IC_RXFLR) < 1 && Cycles() - start < 125000);
+     while (REG(i2c + IC_RXFLR) < 1 && Cycles() - start < SOC_KHZ * 10);
      Text(", adxl345 id ");
      Hex(REG(i2c + IC_RXFLR) ? REG(i2c + IC_DATA_CMD) & 0xff : 0, 2);
      /* A read, then a restart and another: the first byte not acknowledged, so that the
@@ -159,7 +162,7 @@ int main(void)
      REG(i2c + IC_DATA_CMD) = 0x100;
      REG(i2c + IC_DATA_CMD) = 0x700;
      start = Cycles();
-     while (REG(i2c + IC_RXFLR) < 2 && Cycles() - start < 125000);
+     while (REG(i2c + IC_RXFLR) < 2 && Cycles() - start < SOC_KHZ * 10);
      Text(", restart");
      while (REG(i2c + IC_RXFLR) > 0) {
         UartPut(' ');

@@ -1,10 +1,10 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
-// The SoC on a board with a 25 MHz oscillator, as the ULX3S: the clock through a PLL
-// to 12.5 MHz, below the core's highest frequency on an ECP5
-// (docs/edf.md, "Cost"). The figures measured are in cycles, which the frequency does
-// not change. The LED blinks at about 1.5 Hz once the PLL locks, to show the bitstream
-// runs; LED_ON is the level that lights it. The I2C buses are open drain, the pins
+// The SoC on a board with a 25 MHz oscillator, as the ULX3S: the clock through a PLL,
+// soc_pll, which the Makefile generates for the SoC's clock (clock.mk, 12.5 MHz unless
+// set), below the core's highest frequency on an ECP5 (docs/edf.md, "Cost"). The
+// figures measured are in cycles, which the frequency does not change. The LED blinks
+// at about 1.5 Hz at 12.5 MHz once the PLL locks, to show the bitstream runs; LED_ON is the level that lights it. The I2C buses are open drain, the pins
 // pulled up inside the FPGA; a Grove hub's own pull-ups do better at 100 kHz.
 //
 // GPIO 25, 2, 3 and 4, those Escapement's examples drive on a Pico 2 (the LED, two
@@ -31,7 +31,7 @@ module top #(
 wire clk;
 wire locked;
 
-pll_25_12m5 pll (
+soc_pll pll (
 	.clkin   (clk25),
 	.clkout0 (clk),
 	.locked  (locked)

@@ -35,9 +35,12 @@
 #ifndef SOAK_SECOND
 #define SOAK_SECOND 100000u        /* ticks */
 #endif
-#define US_PER_TICK (EDF_TICK_CYCLES * 2 / 25)   /* at 12.5 MHz */
+#ifndef SOC_KHZ
+#define SOC_KHZ     12500u         /* the SoC's clock, fpga/clock.mk */
+#endif
+#define US_PER_TICK (EDF_TICK_CYCLES * 1000u / SOC_KHZ)
 #define WATCHDOG_US (3u * SOAK_SECOND * US_PER_TICK)
-#define TICK_CYCLES 12u            /* 0.96 us of 12.5 MHz: the watchdog runs early */
+#define TICK_CYCLES 12u            /* the RP2350's 12 MHz: the SoC's microsecond */
 #define TRAP_AT     3u
 
 #define MARKER       0x50414B53u   /* "SKAP": running */

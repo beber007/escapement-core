@@ -32,6 +32,11 @@
 
 #include "dut.cpp"
 
+// The SoC's clock, in kHz, from fpga/clock.mk: the I2C devices' time in microseconds.
+#ifndef SOC_KHZ
+#define SOC_KHZ 12500
+#endif
+
 namespace {
 
 const uint32_t SRAM_BASE = 0x20000000, SRAM_SIZE = 64 * 1024;
@@ -637,7 +642,7 @@ int main(int argc, char **argv) {
 			uint32_t scl_low = top.p_i2c__scl__low.get<uint32_t>();
 			uint32_t sda_low = top.p_i2c__sda__low.get<uint32_t>();
 			uint32_t scl_in = 0, sda_in = 0;
-			double us = cycle / 12.5;
+			double us = cycle * 1000.0 / SOC_KHZ;
 			for (int b = 0; b < 2; b++) {
 				bool scl = !(scl_low >> b & 1);
 				bool sda = !(sda_low >> b & 1) && !buses[b].sda_low;
