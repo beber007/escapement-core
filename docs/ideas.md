@@ -201,6 +201,69 @@ Other hardware for the kernel, ranked, the gains estimated:
 a sum of estimates to be checked on the bench. The order: the measure, then the
 `EDFSEL` rule and the ring by `amoadd`, which need no hardware, then 42, 43 and 44.
 
+## All of Escapement's schedulers in hardware (reviewed 2026-12-16)
+
+The goal: every scheduler of Escapement run by the unit, not only the hard kernel
+under EDF. A study by Fable, read only, weighed what each needs. Its costs come from
+the RTL and are estimates, except the unit's own: alone under yosys, `synth_ecp5`, it
+takes 6,283 LUT4 and 2,159 FF with 8 slots, about 860 LUT4 and 250 FF a slot.
+
+Event-driven tasks need no hardware. Escapement's do not go on from where they waited:
+`OSSuspendSynchronousTask` ends the instance and drops its stack, as here. The deadline
+is the same formula on both sides, the later of the last deadline and the time, plus
+the workload. What differs is small: Escapement's `SIGNAL` marker is per event, the
+unit's per slot, so the target keeps Escapement's queue of tasks per event and writes
+`EDFREL` for the one it takes; releases at the same moment are served in another
+order; ties go to the last arrived there, to the lowest slot here. And
+`OSEndTask` must not return into the task, as Escapement's does not.
+
+The soft kernel cannot run as it is. Each instance is mandatory or optional by a fixed
+pattern, the first always mandatory. Optional ones wait behind the idle task, and run
+only when no mandatory or event-driven instance is ready. Each is tested as it would
+start: admitted, it takes its deadline and runs; refused, it is dropped. One never
+started is replaced silently by the next. A skip bit per slot would let no optional
+instance run, and a slot released by software would get the server's deadlines, not
+its own. What fits is a level bit per slot, an optional instance being chosen only
+when nothing of the first level is ready, with an accumulator per slot for the
+pattern: start at k-1; on each arrival, mandatory if `acc + m >= k`; then `acc` is
+`(acc + m) mod k`. Fable checked by script that it gives Escapement's pattern for every
+m and k up to 255, without a multiply or a divide. The claim of an optional instance
+promotes it; the handler runs the test with interrupts on, and writes `EDFDONE` to drop
+it. About 33 FF and 40 LUT a slot, 13 % and 5 %.
+
+What each scheduler needs:
+
+| Kernel and scheduler | Hardware to add | Left to software |
+|---|---|---|
+| Hard, EDF | none; a CSR for the server's deadline | events, live tasks, FIFOs |
+| Hard, DMS | a mode bit: the key is the relative deadline, set at release | none more |
+| Soft, EDF and DMS | the level bit and the (m,k) accumulator | the admission test |
+| Power-aware, EDF* | ties broken by a fixed total order, about 5 LUT | none more |
+| Static speeds | a speed register per slot, the top slot's sent out | none more |
+| OTE, DM_SLACK | budgets as work left; a release interrupt | the speed chosen |
+| DRA, DR_OTE | a simulated queue: 15 to 20 % more of the unit | the slack summed |
+
+One unit covers them all: per slot, a priority key written at release (the level, then
+the deadline under EDF or the relative deadline under DMS), the (m,k) accumulator, a
+speed register, and the budget counters already there. Shared: the mode bits, the
+server's CSR, the release interrupt. About 40 FF and 100 LUT more a slot, without DRA,
+some 15 % of the unit. Anything that touches the choice to preempt, the critical path
+(`docs/edf.md`), must be computed ahead and registered with the best slot; the DMS key
+is stored at release, not chosen in front of the comparators.
+
+On the ULX3S the voltage stays fixed, so a slower clock saves nothing an idle with its
+clock gated does not. The power policies would only check their slack computations
+there; DRA's hardware waits for the Tiny Tapeout tile or a chip.
+
+The soft kernel builds for RISC-V today (`make ARCH=riscv KERNEL=SOFT`, EDF and DMS) and
+has run on the Pico 2's Hazard3, but `make port` does not pass `KERNEL`.
+
+The order: run `make port KERNEL=SOFT` on the SoC as the software reference; the
+target for the hard kernel under EDF, with no new hardware; the stored key and DMS; the
+level bit and the (m,k) accumulator for the soft kernel; EDF*, the speed register and
+the release interrupt, with OTE and DM_SLACK in software; DRA in hardware last, only
+for the tile or a chip.
+
 ## The road from here (2026-12-16)
 
 With U-mode built (`docs/umode.md`), the order chosen for what comes next, after a
@@ -258,9 +321,10 @@ review by Fable of a first draft:
    fill or empty a slot while it runs. The FIFOs, buffers and `OSMalloc` stay as they
    are. Budgets, U-mode and the windows come as extensions. The Pico 2's examples would
    then all run on the hardware EDF, against their latencies in software. Last, remove
-   `Escapement.h` from here once that target passes its tests. Points to settle: the
-   number of slots is fixed by the chip, and the soft kernel's skipped instances may not
-   map onto slots. The work is in Escapement's repository, through its pull requests.
+   `Escapement.h` from here once that target passes its tests. Then the other
+   schedulers, each with a little hardware: "All of Escapement's schedulers in
+   hardware" above gives what each needs and the order. The work is in Escapement's
+   repository, through its pull requests.
 
 Set aside for now. A DMA: nothing in Escapement's port or in the Forth asks for one,
 the UART's 256-byte FIFO and its interrupt serve the console, and it would be a third

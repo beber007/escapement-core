@@ -40,7 +40,9 @@ earliest deadline, if it is earlier than the running task's.
   made by the unit. One that finds the slot active, or a release already waiting, is
   kept and releases the slot when its instance ends, as Escapement's
   `OSScheduleSuspendedTask` leaves its `SIGNAL` marker for a task not suspended; a
-  second one is lost, as a second signal is. `EDFREL` ignores a periodic slot. The unit
+  second one is lost, as a second signal is. Escapement keeps that marker per event,
+  which several tasks may wait on; the unit keeps it per slot, the same only with one
+  task per event. `EDFREL` ignores a periodic slot. The unit
   makes one such release a cycle: that of `EDFREL` or `EDFDONE` first, then the waiting
   slot of lowest number. These releases do not come early with `EDFLEAD`.
 - **Overruns.** If a periodic task is still active when its next instance arrives, the
@@ -115,9 +117,12 @@ The build stops with an error if Xh3edf is configured without Xh3irq, with fewer
   with one difference: the hook runs a few cycles after the arrival rather than in the
   same pass of the timer interrupt, so two overruns of one task within those cycles
   count as one.
-- **Event-driven tasks.** An instance always runs from the task's start: Escapement's
-  suspended tasks, which go on from where they waited, are not implemented. Their
-  deadlines are Escapement's.
+- **Event-driven tasks.** An instance always runs from the task's start, as in
+  Escapement: `OSSuspendSynchronousTask` ends the instance and drops its stack
+  (`EscapementHard.c`, `ServeSuspendRequest`). Their deadlines are Escapement's, by the
+  same formula, but releases made at the same moment are served in another order, and
+  the server being shared, their deadlines are swapped. Between ready tasks of equal
+  deadlines, Escapement runs the last to arrive, the unit the lowest slot.
 - **Period.** It must be below 2^31 ticks, about 36 minutes at one tick per
   microsecond. Escapement allows up to 2^46.
 - **Number of tasks.** A fixed number of slots. Escapement allocates tasks as long as
@@ -171,11 +176,11 @@ hook, or unless the hook returns `OS_OVERRUN_CONTINUE`, it stops the system, as
 Escapement does: interrupts stay off and it loops for ever. The tasks run with
 interrupts on, so the handler preempts any of them.
 
-Not implemented: the (m,k)-firm and power-aware kernels, suspended tasks
-(`OSCreateSynchronousTask`; an event-driven task here always runs from its start, but
-gets its deadlines as Escapement's do),
-creating and deleting tasks while running, deadline-monotonic scheduling, the second
-core, and the FIFO queues and buffers.
+Not implemented: the (m,k)-firm and power-aware kernels, Escapement's API of events
+(`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
+`OSReleaseTask` take their place), creating and deleting tasks while running,
+deadline-monotonic scheduling, the second core, and the FIFO queues and buffers.
+`OSEndTask` returns from the task, where Escapement's does not return.
 
 ## Early release
 
