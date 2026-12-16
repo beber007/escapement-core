@@ -146,6 +146,61 @@ as it is; the Pico 2 has not run these images.
     whose tasks never change.
 41. **Clockless logic** for the idle task and the wake-up.
 
+## Masking less (reviewed 2026-12-16)
+
+Interrupts are masked today in two places. The kernel masks around each access to a
+slot (`EDFSEL`, then the slot's registers, `sw/edf/edf.c`), because a task that
+preempts could change `EDFSEL` in between. Applications mask around shared data, as
+the Forth does for the ring its slots print into (`ForthMask`), through a system call
+in U-mode. A review of what could replace this, read from the code, nothing yet
+simulated:
+
+- **Measure first.** The sections around `EDFSEL` are 5 to 8 instructions. The longest
+  are probably elsewhere: the handler's entry until it unmasks, the overrun handler
+  with its hooks, the Forth's `Measure`. A monitor in `soc_sim` would count the cycles
+  where an interrupt is pending and not taken, by the PC where the masking began, under
+  `CheckEDFW`, `LatencyTickW` and the U-mode Forth running `hub.fs`.
+- **`EDFSEL` without masking, with no hardware.** Stacking `EDFSEL` with the running
+  tasks would not be enough: the overrun hook is not a task, and `OSGetTaskCycles`
+  writes `EDFSEL`. Since tasks and hooks nest and run to completion, a rule is enough:
+  each function does `old = csrrw EDFSEL, slot`, its accesses, then `csrw EDFSEL, old`.
+  As many instructions as the masking today, and it covers the overrun hook and the
+  exceptions too. A debugger must save `EDFSEL` itself. Creating a task can stay
+  masked: `amoadd` alone does not keep the slot count bounded, and the first arrival
+  must be set at once.
+- **The Forth's ring without masking**: each byte's place reserved by `amoadd`. The
+  console that empties it runs only when no slot does.
+- **A "hold" bit in the unit, written from U-mode**: while set, no task preempts; the
+  unit puts it back at `EDFDONE`; the timer's interrupt, which cuts a task at its
+  budget, still comes. It saves the two system calls of a critical section, some 60
+  cycles, and leaves the other interrupts on. U-mode must not clear a hold it found
+  set. Full SRP, a ceiling per resource, adds little over it, about the length of a
+  section, and does not fit the event-driven tasks as it is: their relative deadline
+  comes from the server and has no bound, so they would need the lowest level.
+
+Other hardware for the kernel, ranked, the gains estimated:
+
+42. **The hold bit** above.
+43. **The task's entry and argument returned by the claim**: two loads fewer in the
+    handler, 4 to 6 cycles of 22 to 26. On the read of the CSRs, part of the critical
+    path.
+44. **A stack pointer for each privilege**, as the Cortex-M's MSP and PSP: 3 to 4 cycles
+    back to M-mode tasks under `EDF_UMODE`, 6 to 8 for U-mode tasks.
+45. **`mepc`, `mstatus` and `meicontext` per register window**: 3 cycles of latency, 6
+    per switch, at a risk to the clock (`mepc` to the PC). Close to items 1 and 5.
+46. **Counters on the board**: the cycles an interrupt waits, the latency from release
+    to claim per slot. No cycle saved, but the measure on the board itself.
+47. **A hardware wait for `EDFSTART`**, a `wfi` woken by the arrival: the early
+    release's jitter of 8 to 9 cycles made constant. Part of item 16.
+48. **The deepest the stack went**, to size the one stack (the U-mode Forth has 1.6 KiB
+    to spare).
+49. **`EDFDONE` and the claim in one**: 1 to 2 cycles, at a high risk to the clock. Not
+    recommended.
+
+43 to 45 together might bring the latency without early release to 13 to 15 cycles,
+a sum of estimates to be checked on the bench. The order: the measure, then the
+`EDFSEL` rule and the ring by `amoadd`, which need no hardware, then 42, 43 and 44.
+
 ## The road from here (2026-12-16)
 
 With U-mode built (`docs/umode.md`), the order chosen for what comes next, after a
