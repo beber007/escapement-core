@@ -166,9 +166,13 @@ $(BUILD)/SoakEDFForce.elf: $(SOAK_DEPS)
 # Escapement's own port to the RP2350's Hazard3, not this kernel, for the board's SoC:
 # its examples built by its Makefile, unchanged, into build-port/, linked to the SoC's
 # 64 KiB of SRAM. The SoC answers what they reach of the RP2350 (fpga/README.md).
+# PORT_KERNEL=SOFT builds its soft kernel instead, into build-port-soft/: KERNEL is
+# this Makefile's own sources.
+PORT_KERNEL ?=
+PORT_B      := build-port$(if $(PORT_KERNEL),-$(shell echo $(PORT_KERNEL) | tr A-Z a-z))
 port: build-port/soc.ld
-	$(MAKE) -C $(PICO2) ARCH=riscv B=$(abspath build-port) \
-		LINKERFILE=$(abspath build-port/soc.ld)
+	$(MAKE) -C $(PICO2) ARCH=riscv $(if $(PORT_KERNEL),KERNEL=$(PORT_KERNEL)) \
+		B=$(abspath $(PORT_B)) LINKERFILE=$(abspath build-port/soc.ld)
 
 build-port/soc.ld: $(ESCAPEMENT)/Escapement/RISC-V/RP2350/RP2350_SRAM.ld Makefile
 	mkdir -p build-port
@@ -177,6 +181,6 @@ build-port/soc.ld: $(ESCAPEMENT)/Escapement/RISC-V/RP2350/RP2350_SRAM.ld Makefil
 		{ rm -f $@; echo "$<: no LENGTH = 520K to cut" >&2; exit 1; }
 
 clean:
-	rm -rf build build-fpga build-port
+	rm -rf build build-fpga build-port build-port-soft
 
 .PHONY: all fpga port clean

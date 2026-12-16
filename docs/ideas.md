@@ -267,7 +267,8 @@ instance. The fix is a bit of `EDFCFG` that clears `pending` and `signal`, a few
 to be built with the rest of step 9's hardware.
 
 The soft kernel builds for RISC-V today (`make ARCH=riscv KERNEL=SOFT`, EDF and DMS) and
-has run on the Pico 2's Hazard3, but `make port` does not pass `KERNEL`.
+has run on the Pico 2's Hazard3; `make port PORT_KERNEL=SOFT` builds it for the SoC, and
+it ran on the board on 2026-12-16 (`fpga/README.md`, "On the board").
 
 The order: run `make port KERNEL=SOFT` on the SoC as the software reference; the
 target for the hard kernel under EDF, with no new hardware; the stored key and DMS; the
@@ -332,7 +333,8 @@ review by Fable of a first draft:
    And `sw/edf/Escapement.h` rewrites the part of the API that periodic tasks use, over
    Xh3edf; it was taken from v0.2.0-rc1 and does not follow Escapement as it changes.
    First, the soft kernel on the SoC: the RISC-V port already builds it
-   (`KERNEL=SOFT`), but it has never run here. Then a target for this core in
+   (`KERNEL=SOFT`), and it ran on the board on 2026-12-16, 573.0 cycles from the arrival
+   to the task where the hard kernel takes 460.0. Then a target for this core in
    Escapement itself, which keeps Escapement's API whole and gives only the scheduling
    to the core. Periodic tasks go to the slots, as now. Synchronous tasks and their
    events go to the unit's event tasks (TBS). `OSCreateTaskLive` and `OSDeleteTaskLive`

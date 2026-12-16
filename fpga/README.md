@@ -393,6 +393,15 @@ TICK_US=8`, a tick of 150 cycles, placed and routed at 22.29 to 23.33 MHz on see
 | 9. `LitmusPico2`, 20 s | 445,664 rounds of each test, none weak |
 | 9. `FourSlotCoresPico2`, `ThreeSlotCoresPico2` | overrun, as at 12.5 MHz: 23 and 22 reads ("Escapement's port") |
 
+Escapement's soft kernel, the same evening at 18.75 MHz: `make -C sw/edf port
+PORT_KERNEL=SOFT`, against v0.2.0, the bitstream of the run above.
+
+| Image | Result |
+|---|---|
+| `LatencyPico2` | **573.0 cycles**, 571 to 573; the hard kernel 460.0 |
+| `SoakPico2`, `IPCPico2`, `FIFOCoresPico2` | pass `pico2_check.py`'s criteria |
+| `SoakFirmPico2` | passes `SoakPico2`'s criteria; over 30 s its (m,k)-firm task ran 2,403 mandatory and 3,407 optional instances, dropped 196, no error, 4,117 us at worst from an arrival to the end |
+
 Three faults found on the board, none in the core's scheduling:
 
 - **The unit's time ran on while the debugger halted the core.** Only the budget's
