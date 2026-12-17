@@ -1,7 +1,7 @@
 # Getting started
 
-This tutorial takes you from a fresh clone to four results, all in simulation, with
-no board:
+This tutorial takes you from a fresh clone to four results, all in simulation; no
+board is needed:
 
 1. the latency of the scheduler in the core, about 22 cycles;
 2. the same test on the RP2350's own core, with Escapement's kernel scheduling in
@@ -9,7 +9,7 @@ no board:
 3. a schedule checked against earliest deadline first, cycle by cycle;
 4. the two-core SoC simulated, with a Forth console on it.
 
-Allow an hour, most of it compiling: each simulator is one large C++ file.
+Allow about an hour, mostly for compiling: each simulator is one large C++ file.
 
 ## 1. What you need
 
@@ -42,9 +42,9 @@ riscv64-elf-gcc --version
 
 ## 2. Get the sources
 
-escapement-core builds two of its images from Escapement's own latency test, so it
-needs a checkout of Escapement at the version it is pinned to, v0.2.0. The Makefiles
-look for it in `~/projects/escapement`.
+Two of the images are built from Escapement's own latency test, so you need a
+checkout of Escapement at the pinned version, v0.2.0. The Makefiles look for it in
+`~/projects/escapement`.
 
 ```sh
 git clone https://github.com/beber007/escapement-core
@@ -53,14 +53,14 @@ git -C ~/projects/escapement checkout v0.2.0
 cd escapement-core
 ```
 
-A checkout elsewhere works too: add `ESCAPEMENT=<dir>` to each `make -C sw/edf`
-below. If the checkout is at another commit, the build warns and goes on.
+If your checkout is elsewhere, add `ESCAPEMENT=<dir>` to each `make -C sw/edf`
+below. If it is at another commit, the build prints a warning and continues.
 
 All the commands below run from the root of escapement-core.
 
 ## 3. Measure the scheduler in the core
 
-Build the bench for the core with the scheduler and register windows, and the
+Build the bench for the core with the scheduler and register windows, then the
 images:
 
 ```sh
@@ -68,8 +68,8 @@ make -C sim/rp2350 tb-edfw
 make -C sw/edf
 ```
 
-The first command compiles for several minutes. Then run Escapement's latency test,
-`LatencyPico2.c`, built unchanged against the kernel of `sw/edf`:
+The first command takes several minutes. Then run Escapement's latency test,
+`LatencyPico2.c`, built unchanged against the `sw/edf` kernel:
 
 ```sh
 sim/rp2350/tb-edfw sw/edf/build/LatencyEDFW.elf --instances 30
@@ -82,21 +82,21 @@ After about three minutes it prints:
 Results: Count 30, Sum 437, Min 21, Max 24, Last 21, mean 21.9 over the 20 after the first ten
 ```
 
-A periodic task arrives every 1,000 ticks. Each number is the cycles from the idle
-loop's last time stamp before the arrival to the task's first instruction: about 22.
-The first ten instances are left out of the mean, as Escapement's test does. Over
-100 instances, the default, the mean is 22.0.
+A periodic task arrives every 1,000 ticks. Each number counts the cycles from the
+idle loop's last timestamp before the arrival to the task's first instruction: about
+22. As in Escapement's test, the first ten instances are left out of the mean. With
+the default of 100 instances, the mean is 22.0.
 
-What happened in those 22 cycles: the unit in the core released the task, found it
-had the earliest deadline, and raised an interrupt; the core switched to a fresh
-register window; a short handler claimed the task and called it.
+In those 22 cycles, the unit in the core released the task, saw that it had the
+earliest deadline and raised an interrupt; the core switched to a fresh register
+window; and a short handler claimed the task and called it.
 [architecture.md](architecture.md#from-an-arrival-to-a-task) has the steps.
 
 ## 4. Compare with the kernel in software
 
-The figure to compare with is the same test on the RP2350's core as it is, under
-Escapement's own kernel. That needs the bench of the stock core, and Escapement's
-RISC-V build of its examples:
+For comparison, run the same test on the unmodified RP2350 core under Escapement's
+own kernel. This needs the bench of the stock core and Escapement's RISC-V build of
+its examples:
 
 ```sh
 make -C sim/rp2350 tb
@@ -104,16 +104,15 @@ make -C ~/projects/escapement/Escapement/CORTEX-Mx/RP2350/Examples/pico2 ARCH=ri
 sim/rp2350/tb ~/projects/escapement/Escapement/CORTEX-Mx/RP2350/Examples/pico2/build-riscv/LatencyPico2.elf --instances 30
 ```
 
-The mean is about 480 cycles. A Pico 2 measures 474 on the same test: the bench
-models the RP2350's bus closely enough to come within 1.5 cycles of the chip on its
-calibration ([results.md](results.md#calibration-of-the-bench)).
+The mean is about 480 cycles. A real Pico 2 measures 474 on the same test; on its
+calibration runs the bench comes within 1.5 cycles of the chip ([results.md](results.md#calibration-of-the-bench)).
 
 ## 5. Check a schedule
 
-A latency says nothing about whether the scheduler picks the right task. `CheckEDFW`
-runs six periodic tasks at a density of 0.99 and an event-driven one, and logs every
-start, end and release with the cycle. `tools/check_edf.py` replays that trace
-against EDF:
+A low latency says nothing about whether the scheduler picks the right task.
+`CheckEDFW` runs six periodic tasks at a density of 0.99 plus one event-driven task,
+and logs every start, end and release with its cycle. `tools/check_edf.py` replays
+that trace against EDF:
 
 ```sh
 sim/rp2350/tb-edfw sw/edf/build/CheckEDFW.elf --cycles 13000000 --dump CheckTasks 24 \
@@ -121,7 +120,7 @@ sim/rp2350/tb-edfw sw/edf/build/CheckEDFW.elf --cycles 13000000 --dump CheckTask
     --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
 ```
 
-The run takes some ten minutes, then the checker prints:
+The run takes about ten minutes, then the checker prints:
 
 ```
 3412 events over ticks 20 to 86651, 993 starts, 7 tasks; the longest start after due, 53 cycles
@@ -129,14 +128,16 @@ event-driven releases: 217 at once, 217 waited, 217 kept, 0 lost; the server's l
 ok: every start, preemption, end and deadline as EDF orders them, ties preempt, as in Escapement
 ```
 
-It lists an error, and exits with a non-zero status, for any start that EDF would not
-have made, deadline missed, or register changed across a preemption. [verification.md](verification.md) describes what it checks, and how the
-checker itself is checked with injected faults.
+It reports an error, and exits with a non-zero status, for any start EDF would not
+have made, any missed deadline, and any register changed across a preemption.
+[verification.md](verification.md) describes what it checks, and how the checker
+itself is tested with injected faults.
 
 ## 6. Run the SoC
 
-The bench is one core on a model of the RP2350's bus. `fpga/` is a whole SoC, two
-cores and peripherals at the RP2350's addresses, and it simulates too:
+The bench is a single core on a model of the RP2350's bus. `fpga/` holds a complete
+SoC, with two cores and peripherals at the RP2350's addresses, and it can be simulated
+too:
 
 ```sh
 make -C fpga sim
@@ -144,16 +145,16 @@ make -C sw/edf fpga
 fpga/build-sim/soc_sim sw/edf/build-fpga/LatencyEDFW.elf --instances 30
 ```
 
-The mean is 23.0 cycles, every instance the same: the SoC's bus has no wait state,
-so nothing varies. This is the figure a ULX3S board gives too
+The mean is 23.0 cycles, identical for every instance: the SoC's bus has no wait
+states, so nothing varies. A ULX3S board gives the same figure
 ([results.md](results.md#on-the-board)).
 
-The simulated SoC runs some 32,000 cycles a second, so the 30 instances, 4.5 million
-cycles, take a few minutes.
+The simulated SoC runs about 32,000 cycles per second, so the 30 instances (4.5
+million cycles) take a few minutes.
 
 ## 7. Talk to it
 
-Escapement Forth runs on the SoC, its words in U-mode behind the PMP. It needs a
+Escapement Forth runs on the SoC, its words in U-mode behind the PMP. You need a
 checkout of [escapement-forth](https://github.com/beber007/escapement-forth) at the
 commit `sw/deps.mk` names:
 
@@ -164,14 +165,15 @@ make -C sw/forth
 fpga/build-sim/soc_sim sw/forth/build/forth.elf --console --cycles 4000000000
 ```
 
-Your keys go to the SoC's UART; Ctrl-] quits. The simulation is several hundred
-times slower than the board, so each line takes seconds to answer. Try:
+What you type goes to the SoC's UART; Ctrl-] quits. The simulation is several
+hundred times slower than the board, so each line takes a few seconds to answer. Try:
 
 ```
 1 2 + .
 ```
 
-`tools/check_forth.py` types a longer session and checks it, in some ten minutes.
+`tools/check_forth.py` types a longer session and checks the replies, in about ten
+minutes.
 
 ## Where next
 

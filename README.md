@@ -26,19 +26,19 @@
 
 **A RISC-V core, derived from [Hazard3](https://github.com/Wren6991/Hazard3), that
 schedules the tasks of the [Escapement](https://github.com/beber007/escapement)
-real-time kernel itself.**
+real-time kernel in hardware.**
 
-- **EDF in hardware.** A unit in the core, Xh3edf, keeps each task's arrival, period
-  and deadline, picks the ready task with the earliest deadline and raises it as an
-  interrupt. The task runs as the interrupt's handler: no scheduler runs in software
-  on the way.
-- **Register windows.** Taking an interrupt switches to a fresh set of registers and
-  saves none to memory.
-- **Tasks in user mode.** A task, or the Forth at the console, runs in U-mode behind
-  the PMP. A fault ends that task, not the system.
-- **Measured, then run on a board.** A simulation bench calibrated to within 1.5 cycles
-  of a Raspberry Pi Pico 2, then a two-core SoC on a ULX3S board that reproduces the
-  simulation's cycle counts exactly.
+- **EDF in hardware.** A unit in the core, Xh3edf, tracks each task's arrival, period
+  and deadline. It picks the ready task with the earliest deadline and raises it as an
+  interrupt. The task runs as the interrupt handler, with no software scheduler in
+  between.
+- **Register windows.** On an interrupt, the core switches to a fresh set of
+  registers instead of saving the old ones to memory.
+- **Tasks in user mode.** Tasks, and the Forth console, run in U-mode behind the PMP.
+  A faulting task is stopped; the rest of the system keeps running.
+- **Measured, then built.** A simulation bench matches a Raspberry Pi Pico 2 to within
+  1.5 cycles. A two-core SoC on a ULX3S FPGA board then reproduces the simulated cycle
+  counts exactly.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/latency-dark.svg">
@@ -53,18 +53,18 @@ are in [docs/results.md](docs/results.md).</sub>
 ## Why it works
 
 Escapement is a single-stack kernel: every task instance runs to completion, and a
-preempted task waits under the one that preempted it. Tasks therefore nest exactly as
-interrupt handlers do. escapement-core uses that: a task *is* an interrupt handler
-whose priority is its deadline, and earliest-deadline-first (EDF) scheduling becomes
-the way the core arbitrates interrupts. The kernel's ready queue, arrival queue, timer
-driver and context switch reduce to one rule in hardware.
+preempted task waits until the task that preempted it finishes. Tasks therefore nest
+exactly like interrupt handlers. escapement-core takes this literally: a task *is* an
+interrupt handler whose priority is its deadline, so earliest-deadline-first (EDF)
+scheduling becomes the way the core arbitrates interrupts. The kernel's ready queue,
+arrival queue, timer driver and context switch all collapse into one rule in hardware.
 [docs/edf.md](docs/edf.md) explains the design.
 
 ## Try it
 
-The simulation needs no board: [Yosys](https://github.com/YosysHQ/yosys) with its
-CXXRTL backend, a C++17 compiler, a RISC-V GCC (`riscv64-elf-gcc`), and a checkout of
-Escapement, whose latency test the images build unchanged.
+No board is needed for the simulation. You need [Yosys](https://github.com/YosysHQ/yosys)
+with its CXXRTL backend, a C++17 compiler, a RISC-V GCC (`riscv64-elf-gcc`), and a
+checkout of Escapement, whose latency test is built unchanged.
 
 ```sh
 brew install yosys riscv64-elf-gcc       # macOS; see docs/getting-started.md for others
@@ -76,14 +76,15 @@ make -C sw/edf                           # the kernel over Xh3edf, and its test 
 sim/rp2350/tb-edfw sw/edf/build/LatencyEDFW.elf --instances 30
 ```
 
-The last command runs Escapement's own latency test on the core with the scheduler and
-register windows, and prints a mean of about 22 cycles from a task's arrival to its
-first instruction. [docs/getting-started.md](docs/getting-started.md) goes on from
-there: checking a schedule against EDF, the simulated SoC, the Forth console.
+The last command runs Escapement's own latency test on the core with the scheduler
+and register windows. It prints a mean of about 22 cycles from a task's arrival to its
+first instruction. [docs/getting-started.md](docs/getting-started.md) continues from
+there: checking a schedule against EDF, simulating the SoC, and using the Forth
+console.
 
-On a ULX3S, [fpga/README.md](fpga/README.md) builds the SoC, loads it and runs
-Escapement's own port or Escapement Forth at the console;
-[fpga/BOARD-CHECKS.md](fpga/BOARD-CHECKS.md) is the procedure that checks a board.
+With a ULX3S board, [fpga/README.md](fpga/README.md) explains how to build and load
+the SoC and run Escapement or Escapement Forth on it.
+[fpga/BOARD-CHECKS.md](fpga/BOARD-CHECKS.md) is the step-by-step board check.
 
 ## Results
 
@@ -99,38 +100,39 @@ Cycles from a task's arrival to its first instruction:
 | Xh3edf and register windows | ULX3S | 23.0 |
 | The same, released one tick early | bench | 8.3 |
 
-The bench (`sim/rp2350`) models the RP2350's bus, with its wait states; the SoC has
-none, so their figures differ by about a cycle. The figures shift by up to about 2.5
-cycles with where the code sits in memory. On an ECP5 FPGA, Xh3edf adds about 9,100
-logic cells to the core and lowers its maximum frequency by 20 %.
-[docs/results.md](docs/results.md) gives every figure, its date and how it was
-measured; [docs/verification.md](docs/verification.md) says how the scheduler was
-checked.
+The bench (`sim/rp2350`) models the RP2350's bus and its wait states; the SoC has no
+wait states, so the two differ by about a cycle. All figures move by up to about 2.5
+cycles depending on where the code sits in memory. On an ECP5 FPGA, Xh3edf adds about
+9,100 logic cells to the core and costs 20 % of its maximum frequency.
+[docs/results.md](docs/results.md) lists every figure with its date and method, and
+[docs/verification.md](docs/verification.md) explains how the scheduler was
+verified.
 
 ## Status
 
-Version 0.1. The scheduler, the register windows, the budgets and U-mode are built,
-checked in simulation, and have run on a ULX3S 85F at 12.5 MHz and at 18.75 MHz, the
-SoC's clock. Every check of `fpga/BOARD-CHECKS.md` passed on the board except the I2C
-check, which has not been run for want of a sensor. The board gave the simulation's
-cycle counts, and found one fault the simulation could not: the scheduler's time ran
-on while the debugger halted the core. It now stops.
+Version 0.1. The scheduler, register windows, budgets and U-mode support are built,
+verified in simulation, and run on a ULX3S 85F at 18.75 MHz, the SoC's clock (and
+earlier at 12.5 MHz). Every check in `fpga/BOARD-CHECKS.md` passed on the board except
+the I2C check, which is waiting for a sensor. The board matched the simulated cycle
+counts, and found one bug the simulation could not: the scheduler's clock kept running
+while the debugger halted the core. It now stops.
 
-What the kernel over Xh3edf (`sw/edf`) does not implement of Escapement: the
-(m,k)-firm and power-aware kernels, deadline-monotonic scheduling, Escapement's event
-descriptors, tasks created or deleted while running, the second core, and the FIFO
-queues and buffers. Escapement's own RISC-V port, which has them all, runs on the SoC
-unchanged, scheduling in software.
+The kernel over Xh3edf (`sw/edf`) does not yet implement these parts of Escapement:
+the (m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event
+descriptors, creating or deleting tasks at run time, the second core, and the FIFO
+queues and buffers. Escapement's own RISC-V port, which has all of them, runs on the
+SoC unchanged, with scheduling in software.
 
-Next: booting from the board's flash, then its SDRAM. [ROADMAP.md](ROADMAP.md) has the
-order; [CHANGELOG.md](CHANGELOG.md) what each version holds.
+Next: booting from the board's flash, then using its SDRAM. See
+[ROADMAP.md](ROADMAP.md) for the plan and [CHANGELOG.md](CHANGELOG.md) for what each
+version contains.
 
 ## Aim
 
-Neither the core nor the kernel is held back: the aim is the most efficient result,
-and either may change as far as that takes, the kernel rewritten for this core if need
-be. [docs/ideas.md](docs/ideas.md) gathers the changes considered, and
-[docs/beyond.md](docs/beyond.md) the six ideas the design came from.
+The aim is the most efficient result, so neither the core nor the kernel is frozen:
+either may change as much as needed, up to rewriting the kernel for this core.
+[docs/ideas.md](docs/ideas.md) collects the changes under consideration, and
+[docs/beyond.md](docs/beyond.md) the six ideas the design started from.
 
 ## In the repository
 
@@ -166,8 +168,8 @@ escapement-core is under the Apache License 2.0: see [LICENSE](LICENSE) and
 
 The core is [Hazard3](https://github.com/Wren6991/Hazard3) by Luke Wren, the processor
 of the Raspberry Pi RP2350, at its tag v1.0-rc1, under the Apache License 2.0
-(`hazard3/LICENSE`). Everything here stands on it: its interrupt controller, its
-debug module, its ECP5 JTAG transport, its documentation. The kernel's interrupt
-handler derives, through Escapement, from the pico-sdk's, under the BSD 3-Clause
+(`hazard3/LICENSE`). This project builds on all of it: its interrupt controller, its
+debug module, its ECP5 JTAG transport and its documentation. The kernel's interrupt
+handler is derived, through Escapement, from the pico-sdk's, under the BSD 3-Clause
 licence kept in `sw/edf/edf_a.S`. The board's pin constraints come from
 [emard/ulx3s](https://github.com/emard/ulx3s).

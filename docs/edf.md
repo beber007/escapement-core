@@ -1,9 +1,9 @@
 # Xh3edf: the core schedules the tasks
 
-The core runs an earliest-deadline-first (EDF) scheduler. It releases the tasks, picks
-the one to run, and preempts. Each task runs as the handler of an interrupt the core
-raises. This page explains the design: the scheduler unit, the register windows, the
-kernel that drives them, early release and budgets.
+The core contains an earliest-deadline-first (EDF) scheduler. It releases tasks,
+picks the one to run, and preempts. Each task runs as the handler of an interrupt
+that the core raises. This page explains the design: the scheduler unit, the register
+windows, the kernel that drives them, early release, and budgets.
 
 For the registers bit by bit, see the [Xh3edf reference](xh3edf.md). For tasks in
 U-mode, see [umode.md](umode.md). The terms are defined in the
@@ -25,17 +25,19 @@ U-mode, see [umode.md](umode.md). The terms are defined in the
 
 ## Why a task can be a handler
 
-In Escapement, tasks nest like interrupt handlers. All tasks share one stack, and each
-task instance runs to completion: a preempted task waits under the one that preempted
-it until that one ends ([beyond.md](beyond.md), "What the code says, and the ideas rest on"). An interrupt
-controller with preemption levels nests its handlers the same way.
+In Escapement, tasks nest like interrupt handlers. All tasks share one stack, and
+each task instance runs to completion: a preempted task waits until the task that
+preempted it has finished
+([beyond.md](beyond.md), "What the code says, and the ideas rest on").
+An interrupt controller with preemption levels nests its handlers in exactly the same
+way.
 
-So a task can be a handler. The kernel's ready queue, arrival queue, timer driver and
+So a task can simply be an interrupt handler. The kernel's ready queue, arrival queue, timer driver and
 context switch then shrink to one rule in hardware: run the ready task with the
 earliest deadline, if it is earlier than the running task's.
 
-This is idea 2 of [beyond.md](beyond.md); the register windows are its idea 1, and
-early release its idea 3.
+This is idea 2 of [beyond.md](beyond.md); register windows are idea 1 and early
+release idea 3.
 
 ## The unit
 
@@ -46,15 +48,15 @@ The unit is `hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under
   task. A slot holds the task's next arrival, its period (0 for an event-driven task),
   its relative deadline and, once released, its absolute deadline. It has three flags:
   periodic, ready, and active (released and not yet ended).
-- **Time.** A 32-bit counter of ticks, one tick every `EDFCTRL[31:16] + 1` cycles: 150
-  on the bench, a microsecond at 150 MHz, and 150 on the SoC, 8 us at 18.75 MHz.
+- **Time.** A 32-bit tick counter, advancing every `EDFCTRL[31:16] + 1` cycles: 150
+  on the bench (one microsecond at 150 MHz) and 150 on the SoC (8 µs at 18.75 MHz).
   Comparisons are wrap-safe as long as no two times compared are 2^31 ticks apart, so
   Escapement's handling of the 2^30 wrap (`_OSTimerIsOverflow`, alarm 1) has no
   counterpart here.
 - **The time under a debugger.** The time stops while the debugger halts the core, as
-  `dcsr.stoptime`, which Hazard3 reads as 1, says. The tick and the cycles toward it
-  (`EDFPHASE`) both hold, so the time goes on at the cycle where it stopped: no
-  release comes and no slot overruns for the halt. A single step runs the time for the
+  `dcsr.stoptime` (which Hazard3 reads as 1) requires. Both the tick and the cycles
+  toward the next one (`EDFPHASE`) freeze, so time resumes at the exact cycle where it
+  stopped: a halt causes no release and no overrun. A single step runs the time for the
   cycles of its instruction. Each core's unit stops with its own core, while the SoC's
   TIMER0 stops when either core is halted: after a halt of one core, the two cores'
   `EDFTIME` differ by its length.
