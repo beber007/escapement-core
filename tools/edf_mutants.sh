@@ -32,8 +32,8 @@ OSS_CAD=${OSS_CAD:-$HOME/opt/oss-cad-suite-20261212}
 # name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
 MUTANTS='
 latest#hazard3_edf.v#s/before\(absdl\[i\], best_dl_c\)/before(best_dl_c, absdl[i])/#edf#CheckEDF
-tie#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl == absdl[top])/#edf#CheckTiesStrict
-strict#hazard3_edf.v#s/\(ties && best_dl == absdl\[top\]\)/(best_dl != best_dl)/#edf#CheckTies
+tie#hazard3_edf.v#s/\(ties && best_dl == top_dl\)/(best_dl == top_dl)/#edf#CheckTiesStrict
+strict#hazard3_edf.v#s/\(ties && best_dl == top_dl\)/(best_dl != best_dl)/#edf#CheckTies
 deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
 reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
 nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
