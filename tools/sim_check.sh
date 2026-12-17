@@ -1,0 +1,122 @@
+#!/bin/sh
+# Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
+#
+# Every check that needs no board, from a clean tree, against the versions sw/deps.mk
+# pins (STRICT=1): what the CI runs on each commit of main (docs/ideas.md, "The three
+# projects together"), and what a release asks before its tag.
+#
+#   tools/sim_check.sh [--mutants]     # some 40 min; with the mutants, hours more
+#
+# ESCAPEMENT and FORTH name the checkouts of Escapement and escapement-forth, as for
+# make; they must be at the pinned commits. Each step's output goes to $LOG
+# (sim-check.log by default); the script prints one line a step and stops at the
+# first that fails, with the end of its output.
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+LOG=${LOG:-$ROOT/sim-check.log}
+SIM=$ROOT/sim/rp2350
+SW=$ROOT/sw/edf
+MUTANTS=""; [ "${1:-}" = --mutants ] && MUTANTS=1
+: > "$LOG"
+
+step() {
+	name=$1; shift
+	echo "== $name" >> "$LOG"
+	if "$@" >> "$LOG" 2>&1; then
+		echo "$name: ok"
+	else
+		echo "$name: FAILED" >&2
+		tail -20 "$LOG" >&2
+		exit 1
+	fi
+}
+
+# An image of sw/edf/build run on a bench of sim/rp2350, read by its checker, as
+# tools/edf_mutants.sh runs them.
+image() {
+	bench=$1; image=$2; elf=$SW/build/$image.elf
+	case "$image" in
+	CheckOverrun*)
+		"$SIM/$bench" "$elf" --cycles 200000 --dump Starts 8 --dump Arrivals 8 \
+			--symbol Instances --symbol Ends --symbol HookCalls --symbol HookArgument \
+			--symbol HookTime --symbol Overruns --symbol TaskOverruns --symbol KeptArrival \
+			--symbol Progress --symbol OtherRuns --symbol CheckStop |
+			python3 -I "$ROOT/tools/check_overrun.py" ;;
+	CheckBudget*)
+		"$SIM/$bench" "$elf" --cycles 1500000 --dump Used0 4 --dump Preempted0 4 \
+			--dump Used1 40 --dump Elapsed1 40 --dump HookArgument 4 --dump HookRun 4 \
+			--dump MaxCycles 4 --symbol HookCalls --symbol BudgetOverruns --symbol Overruns \
+			--symbol Instances0 --symbol Instances1 --symbol CheckConfig |
+			python3 -I "$ROOT/tools/check_budget.py" ;;
+	UmodeCheck|CheckUser)
+		"$SIM/$bench" "$elf" --cycles 1500000 --dump Results 11 |
+			python3 -I "$ROOT/tools/check_umode.py" ;;
+	*)
+		"$SIM/$bench" "$elf" --cycles 13000000 --dump CheckTasks 24 --dump TraceCount 1 \
+			--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
+			--symbol RegisterFault --symbol CheckConfig |
+			python3 -I "$ROOT/tools/check_edf.py" ;;
+	esac
+}
+
+# The images of the SoC's memories and pins on soc_sim, each with its own criteria.
+SOC=$ROOT/fpga/build-sim/soc_sim
+FPGA=$SW/build-fpga
+results() {   # the Results that soc_sim dumped, as words: dump NAME INDEX VALUE
+	awk '$1 == "dump" && $2 == "Results" { printf "%s ", $4 }'
+}
+soc() {
+	out=$("$SOC" "$FPGA/$1.elf" --cycles 40000000 2>&1) || return 1
+	echo "$out"
+	echo "$out" | grep -q "^done" && ! echo "$out" | grep -qi "error\|fail"
+}
+boot() {
+	image=$(mktemp)
+	python3 -I "$ROOT/tools/mkflash.py" "$FPGA/LatencyEDFW.elf" "$image" &&
+	"$SOC" "$FPGA/LatencyEDFW.elf" --instances 30 --flash "$image" | tee /dev/stderr |
+		grep -q "Min 23, Max 23"
+	ok=$?; rm -f "$image"; return $ok
+}
+dual() {
+	r=$("$SOC" "$FPGA/MemDual.elf" --cycles 6000000 --set Duration 40 --set Words 1024 \
+		--dump Results 7 | results)
+	echo "MemDual: $r"
+	set -- $r
+	[ "$1" = 0x4d445541 ] && [ "$3" = 0x00000000 ] && [ "$6" = 0x00000000 ] &&
+		[ "$4" != 0x00000000 ] && [ "$7" != 0x00000000 ]
+}
+pins() {
+	r=$("$SOC" "$FPGA/GpioCheck.elf" --cycles 700000 --set GpioWait 20 \
+		--pins-at 200000 0x400 --pins-at 300000 0 --dump Results 4 | results)
+	echo "GpioCheck: $r"; [ "$r" = "0x4750494f 0x0000000f 0x00000000 0x00000002 " ] || return 1
+	r=$("$SOC" "$FPGA/PwmCheck.elf" --cycles 600000 --dump Results 7 | results)
+	echo "PwmCheck: $r"; [ "$(echo $r | cut -d' ' -f1,3)" = "0x50574d20 0x00000000" ] || return 1
+	r=$("$SOC" "$FPGA/SpiCheck.elf" --cycles 300000 --dump Results 6 --spi-loop | results)
+	echo "SpiCheck: $r"; [ "$(echo $r | cut -d' ' -f1,3)" = "0x53504930 0x00000000" ] || return 1
+	for i in DeviceTask DeviceTaskW; do
+		r=$("$SOC" "$FPGA/$i.elf" --cycles 400000 --dump Results 6 | results)
+		echo "$i: $r"
+		[ "$(echo $r | cut -d' ' -f1-4)" = "0x44455654 0x00000014 0x00000014 0x00000000" ] ||
+			return 1
+	done
+}
+
+step "sw/edf, STRICT=1" make -C "$SW" -B STRICT=1 all fpga
+step "sim/rp2350's benches" make -C "$SIM"
+for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckOverrun CheckBudget; do
+	step "$i on tb-edf" image tb-edf $i
+done
+for i in CheckEDFW CheckTBSWL CheckBudgetWL UmodeCheck CheckUser; do
+	step "$i on tb-edfw" image tb-edfw $i
+done
+step "fpga's unit benches" make -C "$ROOT/fpga" test
+step "sw/forth, STRICT=1" make -C "$ROOT/sw/forth" -B STRICT=1
+step "soc_sim" make -C "$ROOT/fpga" sim
+step "the flash and the SDRAM on soc_sim" soc MemCheck
+step "both cores on the SDRAM, on soc_sim" dual
+step "booting from the flash on soc_sim" boot
+step "the pins on soc_sim" pins
+step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
+[ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
+echo "all ok"

@@ -10,13 +10,14 @@ the cycles of each stretch, then the cycles of each function over the window.
 """
 
 import bisect
+import os
 import subprocess
 import sys
 
 
 def functions(elf):
     """The text symbols of ELF, as sorted starts and their names, from riscv64-elf-nm."""
-    out = subprocess.run(["riscv64-elf-nm", "-n", elf], capture_output=True, text=True,
+    out = subprocess.run([os.environ.get("NM", "riscv64-elf-nm"), "-n", elf], capture_output=True, text=True,
                          check=True).stdout
     starts, names = [], []
     for line in out.splitlines():

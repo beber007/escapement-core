@@ -6,7 +6,8 @@
 ESCAPEMENT ?= $(HOME)/projects/escapement
 include ../deps.mk
 PICO2      := $(ESCAPEMENT)/Escapement/CORTEX-Mx/RP2350/Examples/pico2
-CC         := riscv64-elf-gcc
+RV         ?= riscv64-elf-
+CC         := $(RV)gcc
 ARCH       := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
 CFLAGS     := $(ARCH) -O2 -g -ffreestanding -nostdlib -Wall -I.
 KERNEL     := edf_a.S edf.c
@@ -108,8 +109,10 @@ include ../../fpga/clock.mk
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 \
 		-DEDF_TICK_CYCLES=$(EDF_TICK_CYCLES) -DSOC_KHZ=$(SOC_KHZ)u" \
-		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/SoakEDF.elf \
-		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/GpioCheck.elf build-fpga/PwmCheck.elf build-fpga/SpiCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/SoakEDF.elf \
+		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf \
+		build-fpga/MemCheck.elf build-fpga/MemAll.elf build-fpga/MemDual.elf build-fpga/DeviceTask.elf \
+		build-fpga/DeviceTaskW.elf $(if $(FLASH_IMAGE),build-fpga/FlashWrite.elf)
 
 # The console, on the SoC's UART: for the SoC only.
 $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
@@ -119,6 +122,49 @@ $(BUILD)/UartEcho.elf: UartEcho.c uart.h $(DEPS)
 $(BUILD)/I2cCheck.elf: I2cCheck.c uart.h $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/MemCheck.elf: MemCheck.c uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/MemDual.elf: MemDual.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/MemAll.elf: MemCheck.c uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DSTRIDE=1 -T edf.ld $(KERNEL) $< -o $@
+
+# A boot image of tools/mkflash.py, built in, for the board's flash (FlashWrite.c):
+# built each time, as another FLASH_IMAGE may be older than the last one.
+$(BUILD)/FlashWrite.elf: FlashWrite.c $(FLASH_IMAGE) $(DEPS) FORCE
+	@test -n "$(FLASH_IMAGE)" || { echo "FlashWrite: give FLASH_IMAGE=file"; exit 1; }
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DFLASH_IMAGE='"$(abspath $(FLASH_IMAGE))"' -T edf.ld $(KERNEL) $< -o $@
+
+# The pins' interrupts, the PWM and SPI0, each from an image without the kernel, with
+# its own trap handler (io.h): for the SoC only.
+$(BUILD)/GpioCheck.elf: GpioCheck.c io.h uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/PwmCheck.elf: PwmCheck.c io.h uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/SpiCheck.elf: SpiCheck.c io.h uart.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# A pin's edge that releases a task of the kernel (EDF_DEVICES): without windows and
+# with them. For the SoC only.
+$(BUILD)/DeviceTask.elf: DeviceTask.c io.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_DEVICES -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/DeviceTaskW.elf: DeviceTask.c io.h $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_DEVICES -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
 
 # U-mode tasks, the kernel's side (docs/umode.md, edf_a.S with EDF_UMODE): tb-edfw.
 $(BUILD)/CheckUser.elf: CheckUser.c $(DEPS)
@@ -171,7 +217,7 @@ $(BUILD)/SoakEDFForce.elf: $(SOAK_DEPS)
 PORT_KERNEL ?=
 PORT_B      := build-port$(if $(PORT_KERNEL),-$(shell echo $(PORT_KERNEL) | tr A-Z a-z))
 port: build-port/soc.ld
-	$(MAKE) -C $(PICO2) ARCH=riscv $(if $(PORT_KERNEL),KERNEL=$(PORT_KERNEL)) \
+	$(MAKE) -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) $(if $(PORT_KERNEL),KERNEL=$(PORT_KERNEL)) \
 		B=$(abspath $(PORT_B)) LINKERFILE=$(abspath build-port/soc.ld)
 
 build-port/soc.ld: $(ESCAPEMENT)/Escapement/RISC-V/RP2350/RP2350_SRAM.ld Makefile
@@ -184,3 +230,5 @@ clean:
 	rm -rf build build-fpga build-port build-port-soft
 
 .PHONY: all fpga port clean
+
+FORCE:

@@ -26,12 +26,14 @@
 //
 // The GPIO and RISCV_SOFTIRQ are shared: written by both cores in one cycle, core 0's
 // write applies first, then core 1's. gpio is GPIO_OUT where GPIO_OE is set, 0
-// elsewhere: the pins IO_BANK0 would give SIO, whatever FUNCSEL says. soft_irq[n] is
+// elsewhere: what SIO drives on the pins IO_BANK0 gives it (soc.v). soft_irq[n] is
 // core n's MSIP.
 //
-// GPIO_IN reads pins, the levels the board brings in, ORed with gpio: a pin driven
-// reads what it drives, as on a chip's pad. pins is not of this clock, so it goes
-// through two registers first. Nothing debounces it: a button's bounces are software's.
+// GPIO_IN reads pins, the pads' levels: what the board brings in ORed with what the SoC
+// drives (soc.v), so that a pin driven reads what it drives, as on a chip's pad. pins is
+// not of this clock, so it goes through two registers first; pins_in is their output,
+// for IO_BANK0's interrupts (soc_io.v). Nothing debounces it: a button's bounces are
+// software's.
 //
 // SIO has no atomic aliases. AHB-Lite slave on each port, zero wait states; hsel covers
 // 0xd0000000 to 0xdfffffff, the 4 KiB at its base mirrored throughout.
@@ -59,6 +61,7 @@ module soc_sio (
 	output reg  [31:0] hrdata1,
 
 	input  wire [31:0] pins,
+	output wire [31:0] pins_in,
 	output wire [31:0] gpio,
 	output wire [1:0]  soft_irq
 );
@@ -134,16 +137,17 @@ end
 
 assign gpio = out & oe;
 
-reg [31:0] pins_meta, pins_in;
+reg [31:0] pins_meta, pins_q;
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		pins_meta <= 32'h0;
-		pins_in <= 32'h0;
+		pins_q <= 32'h0;
 	end else begin
-		pins_meta <= pins | gpio;
-		pins_in <= pins_meta;
+		pins_meta <= pins;
+		pins_q <= pins_meta;
 	end
 end
+assign pins_in = pins_q;
 assign soft_irq = softirq;
 
 // The FIFOs: fifo_a carries core 0's words to core 1, fifo_b core 1's to core 0.

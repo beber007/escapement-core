@@ -82,10 +82,13 @@ localparam REGFILE_WINDOWS     = 1;
 localparam IRQ_PRIORITY_BITS   = 4;
 localparam IRQ_INPUT_BYPASS    = {NUM_IRQS{1'b1}};
 `ifdef ESCAPEMENT_FPGA
-// The SoC drives TIMER0's four alarms, lines 0 to 3, UART0's, 33, and the scheduler
-// its 16; the six spare lines, 46 to 51, are kept for software to force (Escapement's
-// soft timer is 46). The RP2350's other lines have no logic there (fpga/README.md).
+// The SoC drives TIMER0's four alarms, lines 0 to 3, the PWM's wrap, 8, the pins'
+// events, 21, UART0's, 33, and the scheduler its 16; the six spare lines, 46 to 51, are
+// kept for software to force (Escapement's soft timer is 46). The RP2350's other lines
+// have no logic there (fpga/README.md).
 localparam IRQ_IMPLEMENTED     = {{NUM_IRQS-4{1'b0}}, 4'hf} |
+                                 ({{NUM_IRQS-1{1'b0}}, 1'b1} << 8) |
+                                 ({{NUM_IRQS-1{1'b0}}, 1'b1} << 21) |
                                  ({{NUM_IRQS-1{1'b0}}, 1'b1} << 33) |
                                  ({{NUM_IRQS-6{1'b0}}, 6'h3f} << 46) |
                                  ({{NUM_IRQS-16{1'b0}}, 16'hffff} << EDF_IRQ_BASE);

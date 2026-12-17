@@ -82,6 +82,15 @@ void OSInitializeSystemClocks(void);
 ** receives the argument the task was created with, and must be short. */
 void OSSetOverrunHook(UINT8 (*hook)(void *argument));
 
+/* OSSetDeviceHandler: With EDF_DEVICES, the function the kernel calls on the interrupt
+** of a device's line, below the scheduler's (the RP2350's: IO_IRQ_BANK0 is 21), and the
+** line enabled at the highest priority, 15: it preempts any task but one of line 15.
+** The handler runs in M-mode with interrupts off: it must be short, clear its device's
+** interrupt, and leave the work to an event-driven task it releases (OSReleaseTask).
+** Returns FALSE for a line of the scheduler's or without EDF_DEVICES. Call it before
+** OSStartMultitasking. Not in Escapement's API. */
+BOOL OSSetDeviceHandler(UINT32 line, void handler(void));
+
 /* OSGetOverruns: The overruns of all tasks since the start. */
 UINT32 OSGetOverruns(void);
 

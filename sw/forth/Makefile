@@ -15,7 +15,8 @@ FORTH   ?= $(HOME)/projects/escapement-forth
 include ../deps.mk
 include ../../fpga/clock.mk
 EDF     := ../edf
-CC      := riscv64-elf-gcc
+RV      ?= riscv64-elf-
+CC      := $(RV)gcc
 ARCH    := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
 SIZES   := -DFORTH_WORDS=384 -DFORTH_CODE=4096 -DFORTH_NAMES=3072
 CFLAGS  := $(ARCH) -O2 -g -std=c99 -ffreestanding -nostdlib -Wall -fwrapv \
@@ -36,14 +37,28 @@ machine: $(MBUILD)/forth.elf
 $(MBUILD)/forth.elf: $(SOURCES) $(HEADERS) Makefile $(EDF)/edf.ld
 	mkdir -p $(MBUILD)
 	$(CC) $(CFLAGS) $(SOURCES) $(LDFLAGS) -o $@
-	riscv64-elf-size $@
+	$(RV)size $@
 
 # In U-mode (docs/umode.md, step 4), the default: each source an object of its own, for
 # forth_u.ld to put the Forth's data in the high half.
 UBUILD  ?= build
-# The code space 2 KiB less, 14 KiB, for the Forth's data and a 4 KiB U-mode stack to fit
-# in the high half.
-UCFLAGS := $(subst -DFORTH_CODE=4096,-DFORTH_CODE=3584,$(CFLAGS)) -DEDF_UMODE $(UEXTRA)
+# SDRAM says what of the Forth lies in the SDRAM (forth_u.ld), behind soc_sdram's cache:
+# all, the default, the code space, the dictionary and the contexts, at the Forth's own
+# sizes, the Pico's (64 KiB of code, 1024 words), 7 % slower than in the SRAM; words, the
+# dictionary's entries, the names, the PAD and the control stack, as fast as the SRAM,
+# 1024 words, 14 KiB of code; far, only the names, the PAD and the control stack, 384
+# words (a loop of 100,000 DO LOOP turns on the board, 2026-12-17: 0.659 s all in the
+# SRAM, 0.664 s far or words, 0.707 s all; without the cache 0.732 s words, 1.487 s all).
+# What stays in the SRAM shares its high half with a 4 KiB U-mode stack.
+SDRAM   ?= all
+INSDRAM := __attribute__((section(".sdram")))
+USIZES_far   := -DFORTH_WORDS=384 -DFORTH_CODE=3584 '-DFORTH_KEEP_FAR=$(INSDRAM)'
+USIZES_words := -DFORTH_CODE=3584 '-DFORTH_KEEP_FAR=$(INSDRAM)' '-DFORTH_KEEP_WORDS=$(INSDRAM)'
+USIZES_all   := '-DFORTH_KEEP=$(INSDRAM)'
+ifeq ($(USIZES_$(SDRAM)),)
+$(error sw/forth: SDRAM=$(SDRAM), not far, words or all)
+endif
+UCFLAGS := $(filter-out $(SIZES),$(CFLAGS)) -DEDF_UMODE $(USIZES_$(SDRAM)) $(UEXTRA)
 UOBJS   := $(UBUILD)/platform_core.o $(UBUILD)/forth.o $(UBUILD)/slots.o \
            $(UBUILD)/edf.o $(UBUILD)/edf_a.o
 
@@ -64,7 +79,7 @@ $(UBUILD)/%.o: $(EDF)/%.S $(HEADERS) Makefile
 
 $(UBUILD)/forth.elf: $(UOBJS) forth_u.ld
 	$(CC) $(UCFLAGS) $(UOBJS) -T forth_u.ld -lgcc -o $@
-	riscv64-elf-size -A $@ | grep -E "^\.(text|data|bss|ustack|udata|ubss) "
+	$(RV)size -A $@ | grep -E "^\.(text|data|bss|ustack|udata|ubss) "
 
 clean:
 	rm -rf $(MBUILD) $(UBUILD)

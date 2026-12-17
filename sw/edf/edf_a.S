@@ -11,6 +11,11 @@
 ** (EDFDONE) and claims again: a task that now preempts the one below runs at once,
 ** without leaving and entering again.
 **
+** With EDF_DEVICES a line below the scheduler's, a device's, calls the handler
+** OSSetDeviceHandler gave it, interrupts off, then the handler takes the next line: a
+** device's handler releases an event-driven task (OSReleaseTask), which the claim runs
+** under the scheduler as any other.
+**
 ** With EDF_UMODE (docs/umode.md), which needs EDF_WINDOWS, a task whose entry has bit 0
 ** set runs in U-mode, in the window and at the level of the handler that claimed it:
 ** the handler pushes its trap's CSRs and mscratch on its own stack, enters the task by
@@ -124,8 +129,19 @@ entered:
     sw   a1, 68(sp)
     sw   a2, 72(sp)
 #endif
+next:
     csrrsi a0, MEINEXT, 1           /* the line, meicontext's level set to it */
     bltz a0, done
+#ifdef EDF_DEVICES
+    srli t0, a0, 2
+    li   t1, EDF_IRQ_BASE
+    bgeu t0, t1, claim
+    la   t1, _EDFDevices
+    sh2add t1, t0, t1
+    lw   t1, 0(t1)
+    jalr t1
+    j    next
+#endif
 claim:
     csrr a1, EDFNEXT
     bltz a1, done

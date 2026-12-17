@@ -13,7 +13,8 @@
 ** ForthNow counts microseconds from the tick and its phase.
 **
 ** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
-** U-mode, the PMP keeping them to the high half of the SRAM for writes (forth_u.ld). A
+** U-mode, the PMP keeping them to the high half of the SRAM and to the SDRAM for writes
+** (forth_u.ld); the dictionary lies in the SDRAM, at the Forth's own sizes, the Pico's. A
 ** word that faults stops there: in a slot, the kernel ends the task and the word is
 ** stopped, its error FORTH_STALLED; at the console, the interpreter starts again, its
 ** stacks emptied, after a line that says the fault. A slot's task has a kernel budget
@@ -129,7 +130,9 @@ void ForthBarrier(void)
 
 /* ForthMemory: The SRAM, and in words the SoC's registers that Escapement Forth's I2C
 ** examples reach at the RP2350's addresses (fpga/soc.v): the chip's, from SYSINFO to
-** PADS_BANK0, the UART, and the two I2C controllers. */
+** PADS_BANK0, IO_BANK0 and its interrupts among them, the UART, and the two I2C
+** controllers; and SPI0 and the PWM, each with its atomic aliases, for words that
+** drive them. */
 static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t length)
 {
   return address >= base && address - base < length && size <= length - (address - base);
@@ -138,11 +141,14 @@ static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t leng
 int ForthMemory(uintptr_t address, size_t size, int write)
 {
 #ifdef EDF_UMODE
-  /* All of the SRAM to read, the high half above the U-mode stack to write. */
+  /* All of the SRAM to read, the high half above the U-mode stack to write, and the
+  ** SDRAM's first 16 MiB, region 0. */
   extern char _ustack_top[];
   if (Within(address,size,0x20000000u,0x10000u))
      return !write || Within(address,size,(uintptr_t)_ustack_top,
                              0x20010000u - (uintptr_t)_ustack_top);
+  if (Within(address,size,0x11000000u,0x1000000u))
+     return 1;
 #else
   extern char _stack_top[];
   (void)write;
@@ -153,7 +159,8 @@ int ForthMemory(uintptr_t address, size_t size, int write)
      return 0;
   return Within(address,size,0x40000000u,0x40000u) ||
          Within(address,size,UART_BASE,UART_SIZE) ||
-         Within(address,size,0x40090000u,0x100) || Within(address,size,0x40098000u,0x100);
+         Within(address,size,0x40090000u,0x100) || Within(address,size,0x40098000u,0x100) ||
+         Within(address,size,0x40080000u,0x4000u) || Within(address,size,0x400a8000u,0x4000u);
 }
 
 /* ForthBreak: A Ctrl-C received since the last asked, taken. On the console, the bytes
@@ -170,22 +177,182 @@ int ForthBreak(void)
   return 1;
 }
 
-/* The store: none; SAVE answers that it could not. */
+/* The store of SAVE: the flash's last 128 KiB, read through the XIP, written through
+** QMI's direct mode (fpga/soc_qmi.v) as the pico-sdk's flash functions drive it, the
+** console in U-mode reaching both through PMP region 0. While the direct mode is on the
+** XIP answers ERROR, so nothing reads it: the image runs from the SRAM. As on the Pico
+** (escapement-forth, pico/store.c), the first page, which holds the header, is written
+** last, so that a reset meanwhile leaves the store empty. */
+#define STORE_OFFSET  0xfe0000u
+#define STORE_ROOM    0x20000u
+#define XIP_BASE      0x10000000u
+#define PAGE          256u
+#define SECTOR        4096u
+#define QMI_CSR       0x400d0000u
+#define QMI_TX        0x400d0004u
+#define QMI_RX        0x400d0008u
+#define CSR_EN        0x1u
+#define CSR_BUSY      0x2u
+#define CSR_CS        0x4u
+#define CSR_TXFULL    0x400u
+#define TX_NOPUSH     0x100000u
+#define QMI(a)        (*(volatile uint32_t *)(a))
+
+typedef char Fits[24 + FORTH_WORDS * sizeof(Word) + FORTH_CODE * sizeof(Cell) + FORTH_NAMES
+                  <= STORE_ROOM ? 1 : -1];
+
+static uint8_t First[PAGE], Page[PAGE];
+static int Stuck;   /* the flash stayed busy: the store failed */
+
+static void Out(uint32_t byte)
+{
+  while (QMI(QMI_CSR) & CSR_TXFULL)
+     ;
+  QMI(QMI_TX) = byte;
+}
+
+/* Spi: A command, its address if it has one, then n bytes out; the last pushed, read
+** back, if keep. */
+static uint8_t Spi(uint8_t command, int address, uint32_t at, const uint8_t *data, size_t n,
+                   int keep)
+{
+  size_t i;
+  QMI(QMI_CSR) = CSR_EN | CSR_CS;
+  Out(command | TX_NOPUSH);
+  if (address) {
+     Out((at >> 16 & 0xff) | TX_NOPUSH);
+     Out((at >> 8 & 0xff) | TX_NOPUSH);
+     Out((at & 0xff) | TX_NOPUSH);
+  }
+  for (i = 0; i < n; i += 1)
+     Out(data[i] | (keep && i == n - 1 ? 0 : TX_NOPUSH));
+  while (QMI(QMI_CSR) & CSR_BUSY)
+     ;
+  QMI(QMI_CSR) = CSR_EN;
+  return keep ? (uint8_t)QMI(QMI_RX) : 0;
+}
+
+/* Write: An erase or a page programmed, the write enabled before, the flash's status
+** polled till it is done, or for some seconds, past which the flash is Stuck and the
+** rest of the store skipped. */
+static void Write(uint8_t command, uint32_t at, const uint8_t *data, size_t n)
+{
+  static const uint8_t zero = 0;
+  uint32_t polls = 0;
+  if (Stuck)
+     return;
+  Spi(0x06,0,0,0,0,0);
+  Spi(command,1,at,data,n,0);
+  while (Spi(0x05,0,0,&zero,1,1) & 1)
+     if (++polls == 1000000u) {
+        Stuck = 1;
+        return;
+     }
+}
+
+static void Leave(void)
+{
+  QMI(QMI_CSR) = CSR_EN;
+}
+
+static void Enter(void)
+{
+  QMI(QMI_CSR) = 0;
+}
+
+/* ForthBuild: The sum of the image's code and constants, from the SRAM's start to
+** _etext (forth_u.ld). */
+uint32_t ForthBuild(void)
+{
+  extern const uint8_t _etext[];
+  const uint8_t *p = (const uint8_t *)0x20000000u;
+  uint32_t sum = 2166136261u;
+  for (; p < _etext; p += 1)
+     sum = (sum ^ *p) * 16777619u;
+  return sum;
+}
+
 const void *ForthStored(size_t *room)
 {
-  *room = 0;
-  return 0;
+  Enter();
+  *room = STORE_ROOM;
+  return (const void *)(XIP_BASE + STORE_OFFSET);
+}
+
+/* Put: A byte into the page it falls in, the first kept for last, each other programmed
+** once full; the sum of what is programmed kept, the first page's apart. */
+static void Put(size_t at, uint8_t byte, uint32_t sum[2])
+{
+  uint8_t *page = at < PAGE ? First : Page;
+  page[at % PAGE] = byte;
+  sum[at >= PAGE] = (sum[at >= PAGE] ^ byte) * 16777619u;
+  if (at >= PAGE && at % PAGE == PAGE - 1)
+     Write(0x02,STORE_OFFSET + at - (PAGE - 1),Page,PAGE);
+}
+
+static uint32_t Read(size_t from, size_t to)
+{
+  const volatile uint8_t *stored = (const volatile uint8_t *)(XIP_BASE + STORE_OFFSET);
+  uint32_t sum = 2166136261u;
+  for (; from < to; from += 1)
+     sum = (sum ^ stored[from]) * 16777619u;
+  return sum;
 }
 
 int ForthStore(const void *const part[], const size_t size[], int parts)
 {
-  (void)part; (void)size; (void)parts;
-  return 0;
-}
-
-uint32_t ForthBuild(void)
-{
-  return 0;
+  uint32_t sum[2] = {2166136261u, 2166136261u};
+  size_t total = 0, at = 0, i, j, first, erase;
+  int k, stored;
+  for (k = 0; k < parts; k += 1)
+     total += size[k];
+  if (total > STORE_ROOM)
+     return 0;
+  first = total < PAGE ? total : PAGE;
+  Stuck = 0;
+  Leave();
+  erase = total == 0 ? SECTOR : (total + SECTOR - 1) / SECTOR * SECTOR;
+  for (i = 0; i < erase; i += SECTOR)
+     Write(0x20,STORE_OFFSET + i,0,0);
+  /* A word at a time where the part is of words: a variable a slot writes meanwhile is
+  ** stored whole, as it was before or after. */
+  for (k = 0; k < parts; k += 1) {
+     const uint8_t *from = part[k];
+     for (i = 0; i < size[k]; ) {
+        if ((uintptr_t)(from + i) % 4 == 0 && size[k] - i >= 4) {
+           uint32_t word = *(const volatile uint32_t *)(from + i);
+           for (j = 0; j < 4; j += 1)
+              Put(at++,(uint8_t)(word >> (8 * j)),sum);
+           i += 4;
+        }
+        else
+           Put(at++,from[i++],sum);
+     }
+  }
+  if (at > PAGE && at % PAGE != 0) {
+     for (j = at % PAGE; j < PAGE; j += 1)
+        Page[j] = 0xff;
+     Write(0x02,STORE_OFFSET + at - at % PAGE,Page,PAGE);
+  }
+  Enter();
+  stored = Read(PAGE < total ? PAGE : total,total) == sum[1];
+  if (stored && total > 0) {
+     for (j = first; j < PAGE; j += 1)
+        First[j] = 0xff;
+     Leave();
+     Write(0x02,STORE_OFFSET,First,PAGE);
+     Enter();
+     stored = Read(0,first) == sum[0];
+     if (!stored) {
+        Leave();
+        Write(0x20,STORE_OFFSET,0,0);
+        Enter();
+     }
+  }
+  else if (stored)   /* emptied: the header's room erased */
+     for (i = 0; i < PAGE; i += 1)
+        stored &= ((const volatile uint8_t *)(XIP_BASE + STORE_OFFSET))[i] == 0xff;
+  return stored && !Stuck;
 }
 
 #ifdef EDF_UMODE
@@ -510,15 +677,17 @@ static void Idle(void)
   EDFEnterUser(Console,0);
 }
 
-/* The PMP (docs/umode.md): region 1 the high half, RW; region 2 the low half, R and X;
-** region 3 the peripherals, 1 MiB, RW. R in bit 2 and X in bit 0, as the core reads
-** them (the RP2350's erratum E6). */
+/* The PMP (docs/umode.md): region 0 the XIP and the SDRAM's first 16 MiB, 32 MiB, RW,
+** for SAVE's store and the dictionary (the XIP answers a write ERROR); region 1 the high
+** half, RW; region 2 the low half, R and X; region 3 the peripherals, 1 MiB, RW. R in bit
+** 2 and X in bit 0, as the core reads them (the RP2350's erratum E6). */
 static void Protect(void)
 {
+  __asm volatile ("csrw pmpaddr0, %0" :: "r"((0x10000000u | (0x2000000 / 2 - 1)) >> 2));
   __asm volatile ("csrw pmpaddr1, %0" :: "r"((0x20008000u | (0x8000 / 2 - 1)) >> 2));
   __asm volatile ("csrw pmpaddr2, %0" :: "r"((0x20000000u | (0x8000 / 2 - 1)) >> 2));
   __asm volatile ("csrw pmpaddr3, %0" :: "r"((0x40000000u | (0x100000 / 2 - 1)) >> 2));
-  __asm volatile ("csrs pmpcfg0, %0" :: "r"(0x1eu << 8 | 0x1du << 16 | 0x1eu << 24));
+  __asm volatile ("csrs pmpcfg0, %0" :: "r"(0x1eu | 0x1eu << 8 | 0x1du << 16 | 0x1eu << 24));
 }
 #define SLOT_TASK EDF_USER_TASK(SlotTask)
 #else

@@ -5,9 +5,12 @@
 //
 //   0x40000000 SYSINFO CHIP_ID: an RP2350's part number, which i2c.fs tells the chip by
 //   0x40020000 RESETS: RESET at 0x0, RESET_DONE at 0x8; bits 4 and 5 hold the I2C
-//              controllers in reset (i2c_held), as on the RP2350, the other bits nothing
-//   0x40028000 IO_BANK0 and 0x40038000 PADS_BANK0: written and read back, a word each;
-//              the SoC's pins are fixed, so they do nothing
+//              controllers in reset (i2c_held), as on the RP2350, bit 16 the PWM
+//              (pwm_held) and bit 18 SPI0 (spi_held), the other bits nothing
+//   0x40038000 PADS_BANK0: written and read back, a word each; the SoC's pads are
+//              the board's, so they do nothing
+//
+// IO_BANK0, at 0x40028000 in this range, is soc_io's: this block reads 0 there.
 //
 // and those Escapement's port to the RP2350 waits on as it sets its clocks up, so that
 // it runs unchanged. The SoC has one clock, from the board's PLL (clock.mk): these change
@@ -55,6 +58,8 @@ module soc_chip (
 	output reg  [31:0] hrdata,
 
 	output wire [1:0]  i2c_held,
+	output wire        pwm_held,
+	output wire        spi_held,
 	output wire        proc1_off
 );
 
@@ -87,7 +92,6 @@ wire [11:0] reg_off = dp_addr[11:0];
 wire is_sysinfo = block == 5'h00 && dp_addr[13:0] == 14'h0;
 wire is_reset   = block == 5'h08 && reg_off == 12'h000;
 wire is_done    = block == 5'h08 && reg_off == 12'h008;
-wire is_io      = block == 5'h0a && reg_off[11:8] == 4'h0;
 wire is_pads    = block == 5'h0e && reg_off[11:7] == 5'h0;
 wire is_clocks  = block == 5'h04 && reg_off[11:7] == 5'h0;
 wire is_ref_sel = block == 5'h04 && reg_off == 12'h038;
@@ -109,7 +113,6 @@ function [31:0] aliased(input [31:0] old, input [31:0] value, input [1:0] how);
 endfunction
 
 reg [31:0] reset;
-reg [31:0] io [0:63];
 reg [31:0] pads [0:31];
 reg [31:0] clocks [0:31];
 reg [31:0] xosc [0:3];
@@ -123,8 +126,6 @@ always @ (posedge clk or negedge rst_n) begin
 end
 
 always @ (posedge clk) begin
-	if (wen && is_io)
-		io[reg_off[7:2]] <= aliased(io[reg_off[7:2]], hwdata, alias);
 	if (wen && is_pads)
 		pads[reg_off[6:2]] <= aliased(pads[reg_off[6:2]], hwdata, alias);
 	if (wen && is_clocks)
@@ -140,6 +141,8 @@ wire [31:0] clk_sys_ctrl = clocks[15];   // 0x3c
 wire        xosc_on = xosc[0][23:12] == 12'hfab;
 
 assign i2c_held = reset[5:4];
+assign pwm_held = reset[16];
+assign spi_held = reset[18];
 
 reg frce_proc1;
 always @ (posedge clk or negedge rst_n) begin
@@ -159,8 +162,6 @@ always @ (*) begin
 			hrdata = reset;
 		else if (is_done)
 			hrdata = ~reset & RESET_ALL;
-		else if (is_io)
-			hrdata = io[reg_off[7:2]];
 		else if (is_pads)
 			hrdata = pads[reg_off[6:2]];
 		else if (is_ref_sel)

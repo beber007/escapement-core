@@ -44,13 +44,13 @@ wire [31:0] m_hwdata;
 
 soc_arbiter arbiter (
 	.clk (clk), .rst_n (rst_n), .live1 (live1),
-	.hsel0 (1'b1), .haddr0 (32'h40000000), .hwrite0 (1'b1), .htrans0 (a_htrans0),
+	.hsel0 (1'b1), .haddr0 (32'h40000000), .hwrite0 (1'b1), .hsize0 (3'd2), .htrans0 (a_htrans0),
 	.hready0 (a_ready0), .hwdata0 (32'h0), .hready_resp0 (a_ready0), .hresp0 (a_resp0),
 	.hrdata0 (a_hrdata0),
-	.hsel1 (1'b1), .haddr1 (32'h40000004), .hwrite1 (1'b1), .htrans1 (a_htrans1),
+	.hsel1 (1'b1), .haddr1 (32'h40000004), .hwrite1 (1'b1), .hsize1 (3'd2), .htrans1 (a_htrans1),
 	.hready1 (a_ready1), .hwdata1 (32'h0), .hready_resp1 (a_ready1), .hresp1 (a_resp1),
 	.hrdata1 (a_hrdata1),
-	.m_haddr (m_haddr), .m_hwrite (m_hwrite), .m_htrans (m_htrans), .m_hready (m_hready),
+	.m_haddr (m_haddr), .m_hwrite (m_hwrite), .m_hsize (), .m_htrans (m_htrans), .m_hready (m_hready),
 	.m_hwdata (m_hwdata), .m_hready_resp (1'b1), .m_hresp (1'b0), .m_hrdata (32'h0)
 );
 

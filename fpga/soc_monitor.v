@@ -20,8 +20,9 @@
 //
 // HEXOKAY is registered for the data phase: 1 for an exclusive read of the SRAM, an
 // exclusive write's success, and anything else, which Hazard3 ignores; 0 for an
-// exclusive access outside the SRAM, which has no monitor, so that an lr.w there
-// faults, as Hazard3 does when the monitor refuses a reservation.
+// exclusive access outside the SRAM, which has no monitor. That faults an AMO there,
+// not an lr.w, whose sc.w would then fail for ever: soc.v gives such an access AHB's
+// ERROR instead, and sends it nowhere.
 
 `default_nettype none
 

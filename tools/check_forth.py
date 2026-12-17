@@ -2,7 +2,7 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 """Check Escapement Forth on the SoC, simulated (sw/forth, fpga/soc_sim.cpp).
 
-    tools/check_forth.py [--i2c | --accel | --display] [SOC_SIM [ELF]]
+    tools/check_forth.py [--i2c | --accel | --display | --pins] [SOC_SIM [ELF]]
 
 Types a session at the console through the UART and checks what comes back:
 
@@ -28,6 +28,14 @@ device flat, none bad; and i2c.fs, hub.fs and oled.fs, one word serving the SHT4
 ADXL345 and the display at $3C on one bus, whose values must read the same, with no
 write of the display lost. hub.fs serves the bus every 10 ms on every chip, since
 escapement-forth's pull request #64.
+
+With --pins, the session is the words of fpga/BOARD-CHECKS.md's step 10, typed in
+U-mode at the RP2350's addresses: the PWM taken out of reset and slice 4's channel B
+given to GPIO 25, which soc_sim's log of the pins must then show high 250 cycles of
+every 1,000; the edges of GPIO 10, a button soc_sim presses and lets go before the
+session looks, kept in IO_BANK0's INTR1 until cleared; a frame through SPI0 looped
+inside, then on its lines, where soc_sim's flash answers $FF to what is not its
+identification. A few minutes.
 
 The SoC runs at about 32,000 cycles a second simulated: this takes some ten minutes,
 twenty with --i2c or --accel, forty with --display.
@@ -121,8 +129,59 @@ def check_display(out, errors):
         errors.append(f"hub: {x} {y} {z} mg, {bad} bad, {lost} writes lost")
 
 
+PINS_SESSION = [
+    "$40020000 constant resets",
+    "$10000 resets $3000 + !",
+    "$400a8050 constant slice",
+    "$80 slice 4 + !   999 slice $10 + !",
+    "250 16 lshift slice $c + !",
+    "4 $400280cc !   1 slice !",
+    "5 ms",
+    "$40028234 @ .",
+    "-1 $40028234 !   $40028234 @ .",
+    "$40000 resets $3000 + !",
+    "2 $40080010 !   7 $40080000 !   3 $40080004 !",
+    "$a5 $40080008 !   $40080008 @ .",
+    "2 $40080004 !",
+    "$a5 $40080008 !   $40080008 @ .",
+    "5 $400280cc !",
+    "overruns . dropped .",
+]
+
+
+def check_pins(out, log, errors, expect):
+    # INTR1: GPIO 10 to 15's levels low, $111111 above the two pins the board lacks,
+    # and GPIO 10's two edges, $c more in its four bits.
+    expect(r"^\$40028234 @ \. 286334208  ok$", "GPIO 10's two edges kept in INTR1")
+    expect(r"^-1 \$40028234 !   \$40028234 @ \. 286331136  ok$", "INTR1 cleared")
+    frames = re.findall(r"^\$a5 \$40080008 !   \$40080008 @ \. (\d+)  ok$", out, re.M)
+    if frames != ["165", "255"]:
+        errors.append(f"SPI0: {frames} read, not 165 looped inside then 255 from its lines")
+    final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
+    if final and final.groups() != ("0", "0"):
+        errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
+    # GPIO 25 in the log: each time high and each time low between two changes, but
+    # the first time high, the slice still stopped, its counter at 0, below CC, and
+    # the last, which the pin given back to SIO ends.
+    spans, level, since = {0: [], 1: []}, 0, None
+    for line in log.splitlines():
+        cycle, value = line.split()
+        bit = int(value, 16) >> 25 & 1
+        if bit != level:
+            if since is not None:
+                spans[level].append(int(cycle) - since)
+            level, since = bit, int(cycle)
+    high, low = spans[1][1:-1], spans[0][:-1]
+    if len(high) < 50 or set(high) != {250} or set(low) != {750}:
+        errors.append(f"PWM: GPIO 25 high {len(high)} times, for {sorted(set(high))} "
+                      f"cycles, low for {sorted(set(low))}; not 250 and 750")
+    return len(high)
+
+
 def main():
     args = sys.argv[1:]
+    pins = "--pins" in args
+    args = [a for a in args if a != "--pins"]
     i2c = "--i2c" in args
     accel = "--accel" in args
     display = "--display" in args
@@ -138,6 +197,24 @@ def main():
             errors.append(f"{what}: no line matches {pattern!r}")
         return m
 
+    if pins:
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            log = f.name
+        try:
+            out = run(sim, elf, PINS_SESSION, 3_500_000,
+                      ("--gpio-log", log, "--pins-at", "100000", "0x400",
+                       "--pins-at", "150000", "0"))
+            with open(log) as f:
+                periods = check_pins(out, f.read(), errors, expect)
+        finally:
+            os.unlink(log)
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print(f"ok: in U-mode, the PWM on GPIO 25 for {periods} periods, a quarter high, "
+              "a button's edges kept, SPI0 looped inside and on its lines")
+        return
     if accel or display:
         if accel:
             lines = example("i2c.fs") + example("adxl345.fs") + ["2500 ms", "overruns . dropped ."]

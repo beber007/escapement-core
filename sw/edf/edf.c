@@ -80,6 +80,30 @@ void OSSetOverrunHook(UINT8 (*hook)(void *argument))
   OverrunHook = hook;
 }
 
+#ifdef EDF_DEVICES
+void (*_EDFDevices[EDF_IRQ_BASE])(void);   /* edf_a.S: the handler of each device's line */
+#endif
+
+BOOL OSSetDeviceHandler(UINT32 line, void handler(void))
+{
+#ifdef EDF_DEVICES
+  UINT32 window;
+  if (line >= EDF_IRQ_BASE)
+     return FALSE;
+  _EDFDevices[line] = handler;
+  /* meipra and meiea are read and written a window at a time: the window's index in
+  ** bits 4:0, its 16 bits of value in 31:16. */
+  __asm volatile ("csrrs %0, 0xbe3, %1" : "=r"(window) : "r"(line / 4));
+  window = (window >> 16 & ~(0xfu << 4 * (line % 4))) | 0xfu << 4 * (line % 4);
+  __asm volatile ("csrw 0xbe3, %0" :: "r"(window << 16 | line / 4));
+  __asm volatile ("csrs 0xbe0, %0" :: "r"(1u << (16 + line % 16) | line / 16));
+  return TRUE;
+#else
+  (void)line; (void)handler;
+  return FALSE;
+#endif
+}
+
 UINT32 OSGetOverruns(void)
 {
   return TotalOverruns;

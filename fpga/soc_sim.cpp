@@ -16,7 +16,21 @@
 // and a display at $3C. They answer at the level of the lines, as a slave does: what
 // the controller puts on the bus is what they see. --i2c-log prints each byte on the bus
 // to stderr.
+//
+// The board's SPI flash (soc_qmi.v) and SDRAM (soc_sdram.v) are models at the level of
+// their pins, as fpga/test's for Icarus but written apart, so that each checks the
+// other's reading of the datasheets: the flash an IS25LP128, erased unless --flash gives
+// the image core 0 boots (tools/mkflash.py), at 0x400000; the SDRAM 32 MiB, CAS latency
+// 2, which counts any command it should not take. Without --flash the ROM finds no image
+// and starts the one loaded into the SRAM, as before the flash.
+//
+// On SPI0's lines (soc_spi.v) is a serial flash of the 25 series, as much of it as its
+// identification: selected, it takes a command byte on the clock's rising edges, and
+// after $9F gives its three bytes, $EF $40 $18, changing its line on the falling ones,
+// which suits modes 0 and 3. With --spi-loop the lines are instead the board's jumper,
+// the data out wired to the data in. --spi-log prints each byte to stderr.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -89,7 +103,7 @@ struct Memories {
 
 struct Elf {
 	std::vector<uint8_t> bytes;
-	std::map<std::string, uint32_t> symbols;
+	std::map<std::string, uint32_t> symbols, sizes;
 
 	static bool fail(const char *path, const char *why) {
 		fprintf(stderr, "soc_sim: %s: %s\n", path, why);
@@ -118,8 +132,8 @@ struct Elf {
 				continue;
 			uint32_t off = u32(p + 4), paddr = u32(p + 12), filesz = u32(p + 16);
 			uint32_t memsz = u32(p + 20);
-			if (memsz == 0)
-				continue;
+			if (memsz == 0 || filesz == 0 && paddr >> 24 == 0x11)
+				continue;   // nothing, or the SDRAM's, which the image fills in itself
 			if (!fits(off, filesz))
 				return fail(path, "a segment lies past its end");
 			if (paddr < SRAM_BASE || (uint64_t)paddr - SRAM_BASE + memsz > SRAM_SIZE) {
@@ -138,7 +152,10 @@ struct Elf {
 			for (uint64_t e = u32(s + 16); e + 16 <= (uint64_t)u32(s + 16) + u32(s + 20) && fits(e, 16); e += 16) {
 				uint64_t name = strtab + u32(e);
 				if (fits(name, 1) && memchr(&bytes[name], 0, bytes.size() - name))
+				{
 					symbols[(const char *)&bytes[name]] = u32(e + 4);
+					sizes[(const char *)&bytes[name]] = u32(e + 8);
+				}
 			}
 		}
 		return true;
@@ -340,6 +357,48 @@ struct Bus {
 	}
 };
 
+// The flash on SPI0, as much as its identification: a byte each way every eight rising edges of the clock while it is
+// selected, the first its command.
+struct SpiId {
+	bool last_sck = false, last_csn = true, miso = true, log = false;
+	int bits = 0, bytes = 0;
+	uint8_t in = 0, out = 0xff, sent = 0xff, next = 0xff, command = 0;
+
+	void step(bool sck, bool csn, bool mosi) {
+		static const uint8_t id[3] = {0xef, 0x40, 0x18};
+		if (csn) {
+			if (!last_csn && log)
+				fprintf(stderr, "spi0 let go%s\n", bits ? ", a byte cut short" : "");
+			miso = true;
+		} else {
+			if (last_csn) {
+				bits = bytes = 0;
+				out = sent = next = 0xff;
+			}
+			if (sck && !last_sck) {
+				in = (uint8_t)(in << 1 | mosi);
+				if (++bits == 8) {
+					if (bytes == 0)
+						command = in;
+					if (log)
+						fprintf(stderr, "spi0 %02x in, %02x out\n", in, sent);
+					bits = 0;
+					next = command == 0x9f && bytes < 3 ? id[bytes] : 0xff;
+					bytes++;
+				}
+			}
+			if (!sck && last_sck) {
+				if (bits == 0)
+					out = sent = next;
+				miso = out >> 7;
+				out = (uint8_t)(out << 1 | 1);
+			}
+		}
+		last_sck = sck;
+		last_csn = csn;
+	}
+};
+
 // The far end of the UART's lines: a byte at a time, each bit for the cycles IBRD and
 // FBRD give, 16 times IBRD + FBRD / 64 rounded, read from the design each time a byte
 // starts.
@@ -417,6 +476,181 @@ struct Serial {
 };
 
 struct termios saved_terminal;
+// ----------------------------------------------------------------------------
+// The SPI flash, mode 0, single width: READ, JEDEC ID, RDSR, WREN, WRDI, PAGE PROGRAM,
+// SECTOR ERASE and BLOCK ERASE, as fpga/test/spi_flash.v. step() takes the pins after
+// each clock edge; miso is what the flash drives, changed after SCK falls.
+struct Flash {
+	std::vector<uint8_t> mem = std::vector<uint8_t>(1 << 24, 0xff);
+	bool csn = true, sck = false, miso = true;
+	int bitn = 0, outbit = -1;
+	uint8_t cmd = 0, in = 0, out = 0, status = 0;
+	uint32_t addr = 0;
+	uint64_t busy_until = 0;
+	unsigned errors = 0;
+
+	void error(const char *what, uint64_t cycle) {
+		if (errors++ < 10)
+			fprintf(stderr, "flash: %s, cycle %llu\n", what, (unsigned long long)cycle);
+	}
+
+	void step(bool new_csn, bool new_sck, bool mosi, uint64_t cycle) {
+		if (status & 1 && cycle >= busy_until)
+			status &= ~1;
+		if (new_csn != csn && new_sck)
+			error("SCK high as CS changes", cycle);
+		if (!csn && new_csn) {   // CS rises: a program or erase starts
+			if (bitn >= 32 && (cmd == 0x20 || cmd == 0xd8)) {
+				if (!(status & 2))
+					error("erase without WREN", cycle);
+				else {
+					uint32_t size = cmd == 0x20 ? 4096 : 65536;
+					std::fill_n(mem.begin() + (addr & ~(size - 1) & 0xffffff), size, 0xff);
+					status = 1;
+					busy_until = cycle + 2000;
+				}
+			} else if (bitn >= 40 && cmd == 0x02) {
+				status = 1;
+				busy_until = cycle + 2000;
+			}
+			miso = true;
+		}
+		if (csn && !new_csn) {
+			bitn = 0;
+			cmd = 0;
+			outbit = -1;
+		}
+		csn = new_csn;
+		if (!csn && new_sck && !sck) {   // SCK rises: MOSI taken
+			in = in << 1 | mosi;
+			bitn++;
+			if (bitn == 8) {
+				cmd = in;
+				if (status & 1 && cmd != 0x05)
+					error("a command while busy", cycle);
+				if (cmd == 0x06)
+					status |= 2;
+				else if (cmd == 0x04)
+					status &= ~2;
+				else if (cmd == 0x02 && !(status & 2))
+					error("program without WREN", cycle);
+			} else if (bitn == 16 || bitn == 24 || bitn == 32) {
+				addr = (addr << 8 | in) & 0xffffff;
+			} else if (bitn > 32 && bitn % 8 == 0 && cmd == 0x02 && status & 2) {
+				mem[addr] &= in;
+				addr = (addr & ~0xffu) | ((addr + 1) & 0xff);
+			}
+		}
+		if (!csn && !new_sck && sck) {   // SCK falls: MISO's next bit
+			if (bitn % 8 == 0) {
+				if (cmd == 0x03 && bitn >= 32)
+					out = mem[addr++ & 0xffffff];
+				else if (cmd == 0x9f)
+					out = bitn == 8 ? 0x9d : bitn == 16 ? 0x60 : 0x18;
+				else if (cmd == 0x05)
+					out = status;
+				outbit = 7;
+			}
+			bool driving = (cmd == 0x03 && bitn >= 32) || ((cmd == 0x9f || cmd == 0x05) && bitn >= 8);
+			miso = driving && outbit >= 0 ? out >> outbit-- & 1 : true;
+		}
+		sck = new_sck;
+	}
+};
+
+// ----------------------------------------------------------------------------
+// The SDRAM, 4 banks of 8192 rows of 512 columns of 16 bits, in soc_sdram's mode: CAS
+// latency 2, read bursts of 8 that wrap within their 8 columns, single location writes.
+// step() takes the command the SoC registered at a clock edge, on the pins in the cycle
+// after it; dq() gives what the SDRAM drives in a cycle, a READ's first beat in the
+// cycle after it, then the burst's others.
+struct Sdram {
+	std::vector<uint16_t> mem = std::vector<uint16_t>(1 << 24, 0);
+	bool open[4] = {}, mode_set = false, pre_all = false;
+	uint16_t row[4] = {};
+	uint64_t act_at[4] = {}, free_at[4] = {}, ref_at = 0, last_ref = 0;
+	unsigned refs = 0, errors = 0;
+	std::map<uint64_t, uint16_t> reads;   // cycle -> data
+	uint64_t max_ref_gap = 0;
+
+	void error(const char *what, uint64_t cycle) {
+		if (errors++ < 10)
+			fprintf(stderr, "sdram: %s, cycle %llu\n", what, (unsigned long long)cycle);
+	}
+
+	void put(unsigned bank, uint16_t r, uint32_t col, uint16_t data, unsigned dqm) {
+		uint16_t &w = mem[bank << 22 | r << 9 | (col & 511)];
+		if (!(dqm & 1)) w = (w & 0xff00) | (data & 0xff);
+		if (!(dqm & 2)) w = (w & 0x00ff) | (data & 0xff00);
+	}
+
+	// The command on the pins in cycle c, with DQ and DQM as the SoC drives them.
+	void step(uint64_t c, bool cke, unsigned cmd, unsigned ba, unsigned a, unsigned dqm,
+	          uint16_t dq) {
+		reads.erase(reads.begin(), reads.lower_bound(c));
+		if (cmd == 0x7 || cmd >= 0x8)   // NOP, or CS# high
+			return;
+		if (!cke)
+			error("a command with CKE low", c);
+		if (c < ref_at)
+			error("a command within tRFC", c);
+		switch (cmd) {
+		case 0x3:   // ACTIVE
+			if (!mode_set) error("ACTIVE before the init's end", c);
+			if (open[ba]) error("ACTIVE to an open bank", c);
+			if (c < free_at[ba]) error("ACTIVE within tRP or tWR+tRP", c);
+			if (c - act_at[ba] < 2 && act_at[ba]) error("ACTIVE within tRC", c);
+			open[ba] = true; row[ba] = a; act_at[ba] = c;
+			break;
+		case 0x5: case 0x4: {   // READ, WRITE
+			if (!open[ba]) { error("READ or WRITE to a closed bank", c); break; }
+			uint32_t col = a & 511;
+			if (cmd == 0x5) {
+				// CL 2 on the SDRAM's clock, half a cycle late: each beat is out
+				// for the SoC's edge a cycle earlier than CL counts (soc_sdram.v).
+				if (!reads.empty() && reads.rbegin()->first >= c)
+					error("READ during a read burst", c);
+				for (uint32_t k = 0; k < 8; k++)
+					reads[c + 1 + k] = mem[ba << 22 | row[ba] << 9 | (col & ~7u) | ((col + k) & 7)];
+				if (a & 0x400) { open[ba] = false; free_at[ba] = c + 9; }
+			} else {
+				if (!reads.empty() && reads.rbegin()->first >= c)
+					error("WRITE during a read burst", c);
+				put(ba, row[ba], col, dq, dqm);
+				// tWR, 2 clocks, then tRP, 1
+				if (a & 0x400) { open[ba] = false; free_at[ba] = c + 2 + 1; }
+			}
+			break;
+		}
+		case 0x2:   // PRECHARGE
+			for (int b = 0; b < 4; b++)
+				if (a & 0x400 || (unsigned)b == ba) { open[b] = false; free_at[b] = c + 1; }
+			if (a & 0x400) pre_all = true;
+			break;
+		case 0x1:   // AUTO REFRESH
+			for (int b = 0; b < 4; b++)
+				if (open[b] || c < free_at[b]) error("AUTO REFRESH with a bank not idle", c);
+			if (!pre_all) error("AUTO REFRESH before PRECHARGE ALL", c);
+			if (mode_set && last_ref && c - last_ref > max_ref_gap) max_ref_gap = c - last_ref;
+			last_ref = c;
+			ref_at = c + 2;   // 66 ns
+			refs++;
+			break;
+		case 0x0:   // LOAD MODE REGISTER
+			if (refs < 2) error("LOAD MODE before two AUTO REFRESH", c);
+			if (a != 0x223 || ba) error("a mode other than 0x223", c);
+			mode_set = true;
+			ref_at = c + 2;
+			break;
+		}
+	}
+
+	uint16_t dq(uint64_t c) {
+		auto it = reads.find(c);
+		return it == reads.end() ? 0xdead : it->second;
+	}
+};
+
 bool raw_terminal = false;
 int saved_flags = -1;   // stdin's, which the shell shares: O_NONBLOCK taken off again
 
@@ -437,10 +671,11 @@ void usage() {
 		"               [--set NAME VALUE]... [--gpio-log FILE]\n"
 		"               [--input FILE [--paced] [--input-after N]]\n"
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
-		"               [--tick-cycles N] [--pins VALUE]\n"
+		"               [--tick-cycles N] [--pins VALUE] [--pins-at CYCLE VALUE]...\n"
+		"               [--spi-loop] [--spi-log] [--flash FILE]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
-		"  With an image that has Results, stops once it counts N instances (default 100)\n"
-		"  and prints them. --symbol: the word at NAME, printed at the end. --dump NAME\n"
+		"  With a latency image's Results, of 5 words, stops once it counts N instances\n"
+		"  (default 100) and prints them; with a check's, once its marker is written. --symbol: the word at NAME, printed at the end. --dump NAME\n"
 		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\". --set NAME\n"
 		"  VALUE: the word at NAME written before the core starts. --gpio-log FILE: each\n"
 		"  change of the GPIO, as \"CYCLE VALUE\", VALUE in hex (tools/check_gpio.py).\n"
@@ -452,7 +687,12 @@ void usage() {
 		"  at the end as \"peek CYCLE NAME VALUE\", and every N cycles with\n"
 		"  --peek-every N. --tick-cycles N: the timers' microsecond N cycles,\n"
 		"  whatever the image sets; 150 as a Pico 2's. --pins VALUE: the levels\n"
-		"  brought to the pins, which GPIO_IN reads; 0 unless given.\n");
+		"  brought to the pins, which GPIO_IN reads; 0 unless given. --pins-at CYCLE\n"
+		"  VALUE: the levels from that cycle on, a button pressed or let go.\n"
+		"  --spi-loop: SPI0's data out wired to its data in, in place of the flash that\n"
+		"  answers $9F there. --spi-log: each byte on SPI0, to stderr. --flash FILE: the\n"
+		"  image core 0 boots, at 0x400000 in the flash (tools/mkflash.py); the SRAM\n"
+		"  then starts at 0, the ELF giving only the symbols, and --set is refused.\n");
 	exit(2);
 }
 
@@ -474,6 +714,9 @@ int main(int argc, char **argv) {
 	uint64_t peek_every = 0;
 	uint32_t tick_cycles = 0;
 	uint32_t pins = 0;
+	const char *flash_image = nullptr;
+	std::vector<std::pair<uint64_t, uint32_t>> pins_at;
+	bool spi_loop = false, spi_log = false;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -510,6 +753,16 @@ int main(int argc, char **argv) {
 			tick_cycles = strtoul(argv[++i], nullptr, 0);
 		else if (a == "--pins" && i + 1 < argc)
 			pins = strtoul(argv[++i], nullptr, 0);
+		else if (a == "--flash" && i + 1 < argc)
+			flash_image = argv[++i];
+		else if (a == "--pins-at" && i + 2 < argc) {
+			uint64_t at = strtoull(argv[++i], nullptr, 0);
+			pins_at.emplace_back(at, strtoul(argv[++i], nullptr, 0));
+		}
+		else if (a == "--spi-loop")
+			spi_loop = true;
+		else if (a == "--spi-log")
+			spi_log = true;
 		else if (a[0] != '-' && !path)
 			path = argv[i];
 		else
@@ -529,6 +782,12 @@ int main(int argc, char **argv) {
 	Elf elf;
 	if (!elf.load(path, mem))
 		return 2;
+	if (flash_image) {
+		if (!sets.empty())
+			usage();
+		for (uint32_t k = 0; k < SRAM_SIZE; k++)
+			mem.write_byte(k, 0);
+	}
 	for (auto &s : sets) {
 		auto it = elf.symbols.find(s.first);
 		if (it == elf.symbols.end() || !in_sram(it->second, 4)) {
@@ -568,9 +827,13 @@ int main(int argc, char **argv) {
 		atexit(restore_terminal);
 	}
 	setvbuf(stdout, nullptr, _IONBF, 0);
-	bool latency = elf.symbols.count("Results");
-	uint32_t results = latency ? elf.symbols["Results"] : 0;
-	if (latency && !in_sram(results, 20)) {
+	// Results of 5 words: a latency image's (Escapement's LatencyPico2). Any other size:
+	// a check's, its first word a marker written last, at which the run stops.
+	bool has_results = elf.symbols.count("Results");
+	bool latency = has_results && elf.sizes["Results"] == 20;
+	bool marked = has_results && !latency;
+	uint32_t results = has_results ? elf.symbols["Results"] : 0;
+	if (has_results && !in_sram(results, latency ? 20 : 4)) {
 		fprintf(stderr, "soc_sim: Results is not in the SRAM\n");
 		return 2;
 	}
@@ -637,8 +900,26 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	Flash flash;
+	if (flash_image) {
+		std::ifstream f(flash_image, std::ios::binary);
+		std::vector<char> bytes((std::istreambuf_iterator<char>(f)), {});
+		if (!f.good() && !f.eof()) {
+			fprintf(stderr, "soc_sim: %s: cannot read it\n", flash_image);
+			return 2;
+		}
+		if (bytes.empty() || bytes.size() > (1u << 24) - 0x400000) {
+			fprintf(stderr, "soc_sim: %s: empty, or past the flash's end\n", flash_image);
+			return 2;
+		}
+		std::copy(bytes.begin(), bytes.end(), flash.mem.begin() + 0x400000);
+	}
+	Sdram sdram;
+
 	Bus buses[2] = {Bus(0), Bus(1)};
 	buses[0].log = buses[1].log = i2c_log;
+	SpiId spi_id;
+	spi_id.log = spi_log;
 	uint64_t cycle = 0;
 	bool quit = false;
 	for (; cycle < max_cycles && !quit; ++cycle) {
@@ -659,10 +940,28 @@ int main(int argc, char **argv) {
 			top.p_i2c__scl__in.set<uint32_t>(scl_in);
 			top.p_i2c__sda__in.set<uint32_t>(sda_in);
 		}
+		top.p_flash__miso.set<bool>(flash.miso);
+		top.p_sdram__dq__i.set<uint16_t>(sdram.dq(cycle));
+		for (auto &change : pins_at)
+			if (change.first == cycle)
+				top.p_pins.set<uint32_t>(change.second);
+		{
+			bool mosi = top.p_spi__tx.get<bool>(), csn = top.p_spi__csn.get<bool>();
+			spi_id.step(top.p_spi__sck.get<bool>(), csn, mosi);
+			top.p_spi__rx.set<bool>(spi_loop ? mosi : csn || spi_id.miso);
+		}
 		top.p_clk.set<bool>(true);
 		top.step();
 		top.p_clk.set<bool>(false);
 		top.step();
+		flash.step(top.p_flash__csn.get<bool>(), top.p_flash__sck.get<bool>(),
+		           top.p_flash__mosi.get<bool>(), cycle);
+		sdram.step(cycle + 1, top.p_sdram__cke.get<bool>(),
+		           (top.p_sdram__csn.get<bool>() << 3) | (top.p_sdram__rasn.get<bool>() << 2) |
+		           (top.p_sdram__casn.get<bool>() << 1) | top.p_sdram__wen.get<bool>(),
+		           top.p_sdram__ba.get<uint32_t>(), top.p_sdram__a.get<uint32_t>(),
+		           top.p_sdram__dqm.get<uint32_t>(),
+		           top.p_sdram__dq__oe.get<bool>() ? top.p_sdram__dq__o.get<uint16_t>() : 0xbeef);
 		if (gpio_file && top.p_gpio.get<uint32_t>() != gpio) {
 			gpio = top.p_gpio.get<uint32_t>();
 			fprintf(gpio_file, "%llu %08x\n", (unsigned long long)cycle, gpio);
@@ -687,11 +986,18 @@ int main(int argc, char **argv) {
 			print_peeks(cycle);
 		if (latency && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) >= instances)
 			break;
+		if (marked && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) != 0)
+			break;
 	}
 
 	restore_terminal();
 	if (gpio_file)
 		fclose(gpio_file);
+	if (sdram.max_ref_gap > (uint64_t)SOC_KHZ * 78 / 10000)
+		sdram.error("refreshes further apart than 7.8 us", cycle);
+	if (flash.errors || sdram.errors)
+		fprintf(stderr, "soc_sim: the flash's model counted %u errors, the SDRAM's %u\n",
+			flash.errors, sdram.errors);
 	if (console)
 		printf("\n");
 	printf("%llu cycles\n", (unsigned long long)cycle);
@@ -713,6 +1019,8 @@ int main(int argc, char **argv) {
 			printf("dump %s %u 0x%08x\n", d.first.c_str(), k,
 				mem.word(it->second - SRAM_BASE + 4 * k));
 	}
+	if (flash.errors || sdram.errors)
+		return 3;
 	if (latency) {
 		uint32_t r = results - SRAM_BASE;
 		uint32_t count = mem.word(r), sum = mem.word(r + 4), min = mem.word(r + 8);

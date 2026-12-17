@@ -4,6 +4,9 @@ file soc_sram.v
 file soc_uart.v
 file soc_i2c.v
 file soc_chip.v
+file soc_io.v
+file soc_pwm.v
+file soc_spi.v
 file soc_watchdog.v
 file soc_timer.v
 file soc_ticks.v
@@ -11,6 +14,8 @@ file soc_sio.v
 file soc_arbiter.v
 file soc_monitor.v
 file soc_rom.v
+file soc_qmi.v
+file soc_sdram.v
 list $HDL/hazard3.f
 list $HDL/debug/dm/hazard3_dm.f
 file $HDL/debug/cdc/hazard3_reset_sync.v

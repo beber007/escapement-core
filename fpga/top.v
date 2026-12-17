@@ -13,8 +13,21 @@
 // J1, for a logic analyser.
 //
 // The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT, btn[1] to btn[6], high when
-// pressed, are GPIO 10 to 15 for SIO's GPIO_IN, undebounced. btn[0], the power button,
-// is left to the board.
+// pressed, are GPIO 10 to 15 for SIO's GPIO_IN and IO_BANK0's interrupts, undebounced.
+// btn[0], the power button, is left to the board. FIRE1 held as the cores leave reset
+// keeps core 0 from booting the flash's image (rom.S).
+//
+// A pin given to PWM by its FUNCSEL carries its slice's channel instead: led 1 and
+// gp[2], GPIO 25, are slice 4's B; GPIO 2, 3 and 4 slice 1's A and B and slice 2's A.
+//
+// SPI0 is on gp[6] (TX, the data out), gn[6] (RX, the data in, pulled up), gp[7] (SCK)
+// and gn[7] (CSn) of J1: a jumper across gp[6] and gn[6] loops it on itself.
+//
+// The SPI flash the bitstream is loaded from, once the FPGA is configured: SCK through
+// USRMCLK, the only way to its pin; WP# and HOLD# held high, single width only. The
+// SDRAM: its clock the SoC's, inverted by an output DDR register, so that it takes each
+// command in the middle of the cycle the SoC sends it in (soc_sdram.v); DQ driven while
+// the SoC writes.
 
 `default_nettype none
 
@@ -28,10 +41,29 @@ module top #(
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
 	input  wire ftdi_txd,    // from its TX: the console's input
 	input  wire [6:1] btn,   // GPIO 10 to 15
+	output wire spi0_sck,
+	output wire spi0_tx,
+	output wire spi0_csn,
+	input  wire spi0_rx,
 	inout  wire i2c0_sda,
 	inout  wire i2c0_scl,
 	inout  wire i2c1_sda,
-	inout  wire i2c1_scl
+	inout  wire i2c1_scl,
+	output wire flash_csn,
+	output wire flash_mosi,
+	input  wire flash_miso,
+	output wire flash_wpn,
+	output wire flash_holdn,
+	output wire sdram_clk,
+	output wire sdram_cke,
+	output wire sdram_csn,
+	output wire sdram_wen,
+	output wire sdram_rasn,
+	output wire sdram_casn,
+	output wire [12:0] sdram_a,
+	output wire [1:0]  sdram_ba,
+	output wire [1:0]  sdram_dqm,
+	inout  wire [15:0] sdram_d
 );
 
 wire clk;
@@ -53,6 +85,9 @@ always @ (posedge clk)
 wire rst_n = por[4];
 
 wire [1:0]  scl_low, sda_low;
+wire        flash_sck;
+wire [15:0] sdram_dq_o;
+wire        sdram_dq_oe;
 wire [31:0] gpio;
 wire [3:0]  shown = {gpio[4], gpio[3], gpio[2], gpio[25]};
 
@@ -65,11 +100,46 @@ soc #(
 	.uart_rx     (ftdi_txd),
 	.gpio        (gpio),
 	.pins        ({16'h0, btn, 10'h0}),
+	.spi_sck     (spi0_sck),
+	.spi_tx      (spi0_tx),
+	.spi_csn     (spi0_csn),
+	.spi_rx      (spi0_rx),
 	.i2c_scl_low (scl_low),
 	.i2c_sda_low (sda_low),
 	.i2c_scl_in  ({i2c1_scl, i2c0_scl}),
-	.i2c_sda_in  ({i2c1_sda, i2c0_sda})
+	.i2c_sda_in  ({i2c1_sda, i2c0_sda}),
+	.flash_csn   (flash_csn),
+	.flash_sck   (flash_sck),
+	.flash_mosi  (flash_mosi),
+	.flash_miso  (flash_miso),
+	.sdram_cke   (sdram_cke),
+	.sdram_csn   (sdram_csn),
+	.sdram_rasn  (sdram_rasn),
+	.sdram_casn  (sdram_casn),
+	.sdram_wen   (sdram_wen),
+	.sdram_ba    (sdram_ba),
+	.sdram_a     (sdram_a),
+	.sdram_dqm   (sdram_dqm),
+	.sdram_dq_o  (sdram_dq_o),
+	.sdram_dq_oe (sdram_dq_oe),
+	.sdram_dq_i  (sdram_d)
 );
+
+USRMCLK usrmclk (
+	.USRMCLKI  (flash_sck),
+	.USRMCLKTS (1'b0)
+);
+assign flash_wpn = 1'b1;
+assign flash_holdn = 1'b1;
+
+ODDRX1F sdram_clock (
+	.SCLK (clk),
+	.RST  (1'b0),
+	.D0   (1'b0),
+	.D1   (1'b1),
+	.Q    (sdram_clk)
+);
+assign sdram_d = sdram_dq_oe ? sdram_dq_o : 16'hzzzz;
 
 assign i2c0_scl = scl_low[0] ? 1'b0 : 1'bz;
 assign i2c0_sda = sda_low[0] ? 1'b0 : 1'bz;

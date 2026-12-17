@@ -31,15 +31,15 @@ SOC_SRC := $(shell cd $(HERE) && HDL=$(HDL) $(ROOT)/tools/listfiles soc.f || ech
 ifneq ($(filter LISTFILES-FAILED,$(TOP_SRC) $(SOC_SRC)),)
 $(error tools/listfiles failed on $(HERE)/top.f or soc.f)
 endif
-HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh $(HERE)/core1_rom.vh \
-           $(GEN)/core1_config_inst.vh $(GEN)/soc_khz
+HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh $(HERE)/rom.vh \
+           $(GEN)/soc_config_inst.vh $(GEN)/soc_khz
 CXXRTL  := $(shell yosys-config --datdir)/include/backends/cxxrtl/runtime
 
 all: $(OUT)/top.bit
 
-# Core 1's parameters: Hazard3's own, but for its reset vector, its ROM's at 0. The
+# The cores' parameters: Hazard3's own, but for their reset vector, the ROM's at 0. The
 # substitution must take, and change that one line.
-$(GEN)/core1_config_inst.vh: $(HDL)/hazard3_config_inst.vh Makefile
+$(GEN)/soc_config_inst.vh: $(HDL)/hazard3_config_inst.vh Makefile
 	mkdir -p $(GEN)
 	sed 's/^\.RESET_VECTOR *(RESET_VECTOR),$$/.RESET_VECTOR        (32'"'"'h00000000),/' $< > $@
 	test "$$(diff $< $@ | grep -c '^[<>]')" = 2 || \
@@ -57,15 +57,15 @@ $(GEN)/soc_pll.v: $(GEN)/soc_khz
 	grep -qx 'clkout0 frequency: $(SOC_MHZ) MHz' $(GEN)/ecppll.log || \
 		{ rm -f $@; echo "ecppll cannot make $(SOC_MHZ) MHz from 25:" >&2; cat $(GEN)/ecppll.log >&2; exit 1; }
 
-# Core 1's ROM, from core1_rom.S. core1_rom.vh is kept in the repository, so that the
-# bitstream needs no RISC-V toolchain; make rom makes it again.
+# The cores' ROM, from rom.S. rom.vh is kept in the repository, so that the bitstream
+# needs no RISC-V toolchain; make rom makes it again.
 RV      ?= riscv64-elf-
 rom:
 	mkdir -p $(GEN)
-	$(RV)as -march=rv32i_zicsr -mabi=ilp32 -o $(GEN)/core1_rom.o $(HERE)/core1_rom.S
-	$(RV)ld -m elf32lriscv -Ttext=0 -o $(GEN)/core1_rom.elf $(GEN)/core1_rom.o
-	$(RV)objcopy -O binary $(GEN)/core1_rom.elf $(GEN)/core1_rom.bin
-	$(ROOT)/tools/rom_vh.py $(GEN)/core1_rom.bin 64 > $(HERE)/core1_rom.vh
+	$(RV)as -march=rv32im_zicsr_zifencei -mabi=ilp32 -o $(GEN)/rom.o $(HERE)/rom.S
+	$(RV)ld -m elf32lriscv -Ttext=0 -o $(GEN)/rom.elf $(GEN)/rom.o
+	$(RV)objcopy -O binary $(GEN)/rom.elf $(GEN)/rom.bin
+	$(ROOT)/tools/rom_vh.py $(GEN)/rom.bin 128 > $(HERE)/rom.vh
 
 $(OUT)/top.json: $(TOP_SRC) $(HEADERS) $(HERE)/top.f $(HERE)/soc.f $(BRD)/board.mk
 	mkdir -p $(OUT)
@@ -77,7 +77,7 @@ $(OUT)/top.config: $(OUT)/top.json $(BRD)/$(BOARD).lpf
 		--textcfg $@ --log $(OUT)/nextpnr.log
 
 $(OUT)/top.bit: $(OUT)/top.config
-	$(BIN)/ecppack --compress $< $@
+	$(BIN)/ecppack --compress --freq 38.8 $< $@
 
 prog: $(OUT)/top.bit
 	$(BIN)/openFPGALoader -b $(LOADER_BOARD) $<
@@ -97,14 +97,18 @@ sim: $(HERE)/build-sim/soc_sim
 clean:
 	rm -rf $(HERE)/build-*
 
-# The benches of the blocks the two cores share, of the UART and of the microsecond,
-# and of the EDF unit while the debugger halts the core (sim/unit/tb_edf_halt.v), under
+# The benches of the blocks the two cores share, of the UART, of the microsecond, of the
+# pins' interrupts, the PWM and SPI, of the flash's and the SDRAM's controllers against
+# models of the board's parts, and of the EDF unit while the debugger halts the core
+# (sim/unit/tb_edf_halt.v), under
 # Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
-	set -e; for b in sram sio arbiter monitor live1 uart ticks; do \
+	set -e; for b in sram sio arbiter monitor live1 uart ticks io pwm spi qmi sdram; do \
 		case $$b in monitor) v="monitor sram";; live1) v="sram arbiter";; *) v=$$b;; esac; \
-		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v \
+		case $$b in qmi) x=$(HERE)/test/spi_flash.v;; sdram) x=$(HERE)/test/sdr_sdram.v;; \
+			*) x=;; esac; \
+		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v $$x \
 			$$(for m in $$v; do echo $(HERE)/soc_$$m.v; done); \
 		$(BIN)/vvp -n $(HERE)/build-test/tb_$$b > $(HERE)/build-test/tb_$$b.log; \
 		echo "tb_$$b: $$(tail -1 $(HERE)/build-test/tb_$$b.log)"; \

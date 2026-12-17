@@ -30,7 +30,7 @@ soc_sio dut (
 	.hready0 (1'b1), .hwdata0 (hwdata0), .hrdata0 (hrdata0),
 	.hsel1 (hsel1), .haddr1 (haddr1), .hwrite1 (hwrite1), .htrans1 (htrans1),
 	.hready1 (1'b1), .hwdata1 (hwdata1), .hrdata1 (hrdata1),
-	.pins (pins), .gpio (gpio), .soft_irq (soft_irq)
+	.pins (pins | gpio), .pins_in (), .gpio (gpio), .soft_irq (soft_irq)
 );
 
 integer errors = 0;
@@ -124,7 +124,7 @@ initial begin
 	@(posedge clk); #1;
 	check("gpio, OE cleared", gpio, 32'h00ff00fc);
 
-	// GPIO_IN: the pins ORed with gpio, two registers late.
+	// GPIO_IN: the pads, here the pins ORed with gpio as soc.v does, two registers late.
 	@(posedge clk); @(posedge clk);
 	rd0(12'h004); check("GPIO_IN, the pins driven", r0, 32'h00ff00fc);
 	@(negedge clk); pins = 32'h80000a00;
