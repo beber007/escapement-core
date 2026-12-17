@@ -1,0 +1,162 @@
+# The kernel over Xh3edf
+
+A small kernel for the core's scheduler, and the images that measure and check it.
+[docs/edf.md](../../docs/edf.md) explains the design and
+[docs/xh3edf.md](../../docs/xh3edf.md) the registers; this page is how to build it and
+use it.
+
+- [Files](#files)
+- [Build](#build)
+- [The API](#the-api)
+- [Build options](#build-options)
+- [The images](#the-images)
+- [Escapement's own port](#escapements-own-port)
+
+## Files
+
+| File | |
+|---|---|
+| `Escapement.h` | the API: the part of Escapement's that periodic tasks of its hard kernel use, with event-driven tasks and budgets |
+| `edf.h` | the unit's CSR numbers, the configuration, and the U-mode API |
+| `edf.c` | the kernel: creating tasks, starting the time, the overrun and budget handler |
+| `edf_a.S` | an image's entry, the vector table, the handler of the scheduler's interrupt, the U-mode entry and system calls |
+| `edf.ld` | the linker script: an image in SRAM at 0x20000000 |
+| `uart.h`, `watchdog.h` | the SoC's UART and watchdog, for the images that use them |
+| `Check*.c`, `Latency*.c`, `Soak*.c`, `*.S` | the images, below |
+
+## Build
+
+You need `riscv64-elf-gcc` and a checkout of
+[Escapement](https://github.com/beber007/escapement) at the commit `../deps.mk` names,
+its tag v0.2.0: `LatencyEDF.elf` is Escapement's `LatencyPico2.c`, unchanged, built
+against this kernel.
+
+```sh
+make -C sw/edf                     # for the bench, into build/
+make -C sw/edf fpga                # for the SoC, into build-fpga/
+make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
+make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
+make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
+```
+
+Without `STRICT=1` a checkout at another commit, or with changes, gives a warning
+and the build goes on.
+
+The images for the SoC differ in two ways: the stack starts at the top of 64 KiB of
+SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
+
+## The API
+
+`Escapement.h` documents each call. In short:
+
+| Call | |
+|---|---|
+| `OSCreateTask(task, periodCycles, periodOffset, deadline, argument)` | a periodic task, as Escapement's hard kernel takes it; the period, `periodCycles * 2^30 + periodOffset` ticks, must stay below 2^31 |
+| `OSCreateEventTask(task, workLoad, argument)` | an event-driven task under the total bandwidth server; returns its slot, or -1 |
+| `OSReleaseTask(slot)` | releases an event-driven task; one CSR write, callable from a task or an interrupt handler |
+| `OSEndTask()` | ends the instance; it is the task's `return` and must be its last statement |
+| `OSStartMultitasking(f, argument)` | starts the time, the first instances arriving together `EDF_START_LEAD` ticks on (20), and runs the idle loop, `_OSIdleHook` if set |
+| `OSInitializeSystemClocks()` | nothing here; kept so that Escapement's examples build |
+| `OSSetOverrunHook(hook)`, `OSGetOverruns()`, `OSGetTaskOverruns()` | overruns, as in Escapement's hard kernel |
+| `OSSetBudget(slot, ticks)`, `OSSetBudgetHook(hook)`, `OSGetBudgetOverruns()` | budgets, which Escapement's hard kernel does not have |
+| `OSGetMaxCycles(slot)`, `OSGetTaskCycles(slot)`, `OSGetCycles()` | the cycles the unit counted for a task |
+
+Slots are numbered from 0 in the order of creation, periodic and event-driven alike.
+The kernel has 8 (`EDF_SLOTS` in `edf.h`, which must match the core's) and frees
+none.
+
+A minimal image:
+
+```c
+#include "Escapement.h"
+
+static void Blink(void *argument)
+{
+  /* the work of one instance */
+  OSEndTask();
+}
+
+int main(void)
+{
+  OSInitializeSystemClocks();
+  OSCreateTask(Blink, 0, 1000, 1000, NULL);   /* every 1000 ticks, deadline 1000 */
+  return OSStartMultitasking(NULL, NULL);
+}
+```
+
+Not implemented: Escapement's (m,k)-firm and power-aware kernels, deadline-monotonic
+scheduling, event descriptors, live tasks, the second core, the FIFO queues and
+buffers. `Escapement.h` was taken from Escapement v0.2.0-rc1 and is frozen: the plan
+is a target for this core in Escapement itself
+([ROADMAP.md](../../ROADMAP.md), step 9).
+
+### U-mode
+
+With `EDF_UMODE`, declared in `edf.h` ([docs/umode.md](../../docs/umode.md)):
+
+| | |
+|---|---|
+| `EDF_USER_TASK(task)` | marks a task given to `OSCreateTask` or `OSCreateEventTask` as running in U-mode |
+| `EDFSetUserStack(top)` | the top of the U-mode stack, set before `OSStartMultitasking` |
+| `EDFEnterUser(entry, argument)` | the code under the tasks goes on in U-mode, in `entry`, and never comes back |
+| `EDFUserStub` | where the code under the tasks goes after a fault, in U-mode |
+| `EDFUserFaultHook`, `EDFUserFault` | a hook called at each fault from U-mode, and the record of the last one: count, cause, PC, `EDFDONE` |
+| `EDFUserMask()`, `EDFUserUnmask()` | system calls 1 and 2: hold the external interrupts, and let them in again |
+| `EDFUserPins(reg, value)` | system call 3: read SIO's GPIO_IN, or write one of its set, clear and XOR registers |
+
+The kernel does not set the PMP: the image does, as `sw/forth/platform_core.c` and
+`UpmpCheck.S` do.
+
+## Build options
+
+Passed with `-D` on the compiler's command line; the Makefile sets them per image,
+and `EXTRA=` adds more.
+
+| Define | Effect |
+|---|---|
+| `EDF_WINDOWS` | the handler for a core with register windows, and `MWINDOWS` enabled; run on `tb-edfw` or the SoC |
+| `EDF_LEAD=n` | early release, n ticks before each arrival (1 to 65535) |
+| `EDF_TIES_STRICT` | a task of equal deadline does not preempt |
+| `EDF_UMODE` | U-mode tasks; needs `EDF_WINDOWS` |
+| `EDF_TICK_CYCLES=n` | the cycles of a tick, 150 by default; the `fpga` target takes it from `fpga/clock.mk` |
+| `SOC_KHZ=n` | the SoC's clock, for the images that compute a baud rate or a time |
+
+## The images
+
+`make` builds those marked bench; `make fpga` builds them all for the SoC, except
+`CheckUser`. The command that runs and checks each one is at the top of its source.
+A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with `EDF_LEAD=1` too.
+
+| Image | Source | For | What it does | Checked by |
+|---|---|---|---|---|
+| `LatencyEDF`, `LatencyEDFW` | Escapement's `LatencyPico2.c` | bench, SoC | the cycles from the idle loop's last stamp to a task's first instruction | the `Results:` line |
+| `LatencyTick`, `LatencyTickW`, `LatencyTickWL` | `LatencyTick.c` | bench, SoC | the same, timed from the arrival's tick by the unit's own clock | the `Results:` line |
+| `CheckEDF`, `CheckEDFW`, `CheckEDFWL` | `CheckEDF.c` | bench, SoC | six periodic tasks at density 0.99 and an event-driven one, with a trace of every start, end and release | `tools/check_edf.py` |
+| `CheckTies`, `CheckTiesStrict` | `CheckEDF.c`, `CHECK_TIES` | bench, SoC | two tasks whose deadlines fall equal, under each tie rule | `tools/check_edf.py` |
+| `CheckTBS`, `CheckTBSWL` | `CheckEDF.c`, `CHECK_TBS` | bench, SoC | two event-driven tasks sharing the server | `tools/check_edf.py` |
+| `CheckOverrun`, `CheckOverrunW`, `CheckOverrunStop` | `CheckOverrun.c` | bench, SoC | a task that overruns twice; the hook going on, or stopping the system | `tools/check_overrun.py` |
+| `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
+| `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |
+| `CheckUser` | `CheckUser.c` | `tb-edfw` | U-mode tasks: stacks, faults contained, system calls, a budget cutting a task | `tools/check_umode.py` |
+| `UpmpCheck` | `UpmpCheck.S` | SoC | what U-mode may and may not reach with the PMP set as for the Forth | `tools/check_umode.py` |
+| `PmpCheck` | `PmpCheck.c` | SoC | the PMP's refusals in M-mode, as Escapement's stack guard uses them | its `Results` |
+| `UartEcho` | `UartEcho.c` | SoC | a greeting, then each byte received sent back in capitals | by eye, or `soc_sim --input` |
+| `I2cCheck` | `I2cCheck.c` | SoC | scans both buses, reads the SHT4x and the ADXL345, prints a line a second | by eye |
+| `SoakEDF` | `SoakEDF.c` | SoC | the endurance test, with the watchdog; a second of 1 s | `tools/check_soak.py` |
+| `SoakEDFSim`, `SoakEDFHang`, `SoakEDFForce` | `SoakEDF.c` | simulated SoC | the same with a second of 4,000 ticks; a task that hangs; a reset through TRIGGER | `tools/check_soak.py` |
+
+`CheckUser.elf` and `UmodeCheck.elf` for the bench are not in `make`'s default
+target; build them by name:
+
+```sh
+make -C sw/edf build/CheckUser.elf build/UmodeCheck.elf
+```
+
+## Escapement's own port
+
+`make -C sw/edf port` does not build this kernel. It runs Escapement's own Makefile
+for its RP2350 RISC-V port, with a linker script cut to the SoC's 64 KiB, and puts
+Escapement's examples in `build-port/`. `PORT_KERNEL=SOFT` builds its soft kernel
+instead, into `build-port-soft/`. These images schedule in software and run on the
+simulated SoC and the board
+([fpga/README.md](../../fpga/README.md#escapements-port)).

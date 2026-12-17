@@ -1,0 +1,73 @@
+# Changelog
+
+What each version of escapement-core holds. [docs/history.md](docs/history.md) tells
+how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
+
+## 0.1 (not yet tagged)
+
+The first version: the scheduler in the core, checked in simulation and run on a
+board.
+
+### The core
+
+- Hazard3 at v1.0-rc1 with the two fixes the RP2350 carries as metal ECOs.
+- **Xh3edf**, an earliest-deadline-first scheduler unit: up to 16 slots (8
+  configured), periodic tasks released by the unit, event-driven tasks under a total
+  bandwidth server, overruns, a stack of running tasks up to 16 deep, and a choice of
+  tie rule ([docs/edf.md](docs/edf.md), [docs/xh3edf.md](docs/xh3edf.md)).
+- **Register windows**: up to 16, switched on trap entry and `mret`, with `MWINDOWS`.
+- **Early release** of periodic tasks, `EDFLEAD`.
+- **Budgets**: a count of cycles per task, with an interrupt on the first cycle past
+  the budget, and the longest instance recorded.
+- **U-mode support**: `MWINDOWS.KEEP`, an `ecall` from U-mode that moves no window, a
+  window overflow bit, and the scheduler's time readable from U-mode
+  ([docs/umode.md](docs/umode.md)).
+- The scheduler's time and counts stop while a debugger halts the core.
+- For the FPGA: only the interrupt lines that exist, the load and store stall freed
+  from the PMP's check, hardwired PMP regions read only.
+
+### Software
+
+- `sw/edf`: a kernel over Xh3edf with the part of Escapement's API that periodic
+  tasks of the hard kernel use, plus event-driven tasks, budgets, and tasks in U-mode
+  with faults contained and system calls.
+- `sw/forth`: Escapement Forth on the SoC, its words in U-mode behind the PMP.
+- Test images for the schedule, overruns, budgets, ties, the server, U-mode, the PMP,
+  the UART, the I2C and the watchdog.
+
+### Simulation and tools
+
+- `sim/rp2350`: a bench of one core on a model of the RP2350's bus, calibrated to
+  within 1.5 cycles of a Pico 2.
+- `tools/check_edf.py`, which replays a schedule against EDF to the cycle, and the
+  checkers of overruns, budgets, U-mode, the Forth, the UART, the GPIO, the litmus
+  tests and the endurance test.
+- `tools/edf_mutants.sh`: 28 faults injected into the unit and the windows.
+- `tools/fmax.sh`: the core placed and routed alone on an ECP5.
+
+### The SoC
+
+- `fpga/`: two cores, 64 KiB of SRAM with four ports, a global exclusive monitor, and
+  peripherals at the RP2350's addresses with its registers: a PL011 UART, two I2C
+  controllers, TIMER0, SIO with the GPIO and the FIFOs between the cores, the
+  watchdog. Escapement's own RP2350 port runs on it unchanged, on both cores.
+- `soc_sim`, the SoC simulated whole; benches of its blocks.
+- A ULX3S 85F board at 18.75 MHz, with a tick of 150 cycles.
+- `tools/fpga_run.py`, which runs an image on the board, and
+  [fpga/BOARD-CHECKS.md](fpga/BOARD-CHECKS.md), the procedure that checks a board.
+
+### Measured
+
+- 22.0 cycles from a task's arrival to its first instruction on the bench, 23.0 on
+  the board, 8.3 when released a tick early; 480.9 for Escapement's hard kernel in
+  software on the same bench ([docs/results.md](docs/results.md)).
+- Every board check passed at 12.5 MHz and at 18.75 MHz, except the I2C check, not
+  run.
+
+### Known limits
+
+- The kernel of `sw/edf` does not implement the (m,k)-firm and power-aware kernels,
+  deadline-monotonic scheduling, Escapement's event descriptors, live tasks, the
+  second core, or the FIFO queues and buffers.
+- An image is loaded through the debugger and is lost at power-off.
+- The I2C controllers have not been checked with a real sensor.

@@ -1,18 +1,37 @@
 # Beyond the list: six ideas for escapement-core
 
-Written on 2026-12-12 by an agent of Claude (Fable) after reading `docs/ideas.md` (the
-41 ideas), the README, the bench (`sim/rp2350`), Hazard3's RTL, and Escapement's hard
-kernel, RISC-V port and timer driver.
+The proposal the design came from. It was written on 2026-12-12, before any of it was
+built, after a reading of the 41 ideas of [ideas.md](ideas.md), the bench
+(`sim/rp2350`), Hazard3's RTL, and Escapement's hard kernel, RISC-V port and timer
+driver. It is kept as written, apart from the notes that say what became of each idea,
+because the reasoning still explains the design.
 
-Every cycle figure for a design that does not exist yet is an estimate, and is marked as
-a guess where it is one. Prior art is cited from memory; I did not search the literature
-online, so "I know of none" means only that.
+Read it as a proposal: every cycle figure for a design that did not exist yet is an
+estimate, and is marked as a guess where it is one. The table below, and
+[results.md](results.md), say what was measured since. Prior art is cited from memory,
+without a search of the literature, so "none known" means only that. The text was
+drafted with an AI assistant.
+
+## What became of the six
+
+| Idea | Status | Estimated | Measured |
+|---|---|---|---|
+| 1. The context stack: register windows | built ([edf.md](edf.md), "Register windows"), with one difference: `mepc`, `mstatus` and `meicontext` are not stacked with the windows, the handler keeps them | 478 to about 360 cycles with the kernel unchanged | not measured in that form: Escapement's port does not run with windows on |
+| 2. Tasks are deadline-ordered interrupts | built: Xh3edf ([edf.md](edf.md)), with a handler in software between the interrupt and the task rather than a trap straight to the task | 5 to 8 cycles | 22.0 cycles with windows, 43.9 without |
+| 3. Anticipated release | built: early release ([edf.md](edf.md), "Early release"), the wait in the handler rather than in the core | 0, no jitter | 8.3 cycles, 8 to 9 |
+| 4. A reservation with a lease | not built | | |
+| 5. Laxity as a register | in part: budgets, counted per slot ([edf.md](edf.md), "Budgets"); no zero-laxity trap | | |
+| 6. A flight recorder | not built | | |
+
+The "Sloth floor" the proposal asks for, a task that is the alarm's handler on the
+stock core, was measured at 37.7 cycles, against a guess of 60 to 70.
 
 ## What the code says, and the ideas rest on
 
-**The profile, run again.** I ran `sim/rp2350/tb LatencyPico2.elf --profile LatencyTask 10
-| tools/profile.py` on the image found in Escapement's `build-riscv/` (its commit not
-checked). It counts 475 cycles, against the 478 of `ideas.md`, in the same proportions:
+**The profile, run again.** `sim/rp2350/tb LatencyPico2.elf --profile LatencyTask 10
+| tools/profile.py LatencyPico2.elf`, on the image found in Escapement's `build-riscv/` (its commit not
+checked), counts 475 cycles, against the 478 of the first profile
+([results.md](results.md#where-the-cycles-go-in-software)), in the same proportions:
 
 | Stretch | Cycles |
 |---|---:|
@@ -51,7 +70,7 @@ time over the APB, pops the arrival queue, computes `NextDeadline = arrival + De
 walks the ready queue (`InsertQueue`, an indirect call to `TestKey` per node), computes
 the next arrival, walks the arrival queue, and arms the alarm (`_OSSetTimer`: an APB
 read, a write, a read). Its worst case is not this path but the 2^30 wrap, which walks
-every queue (`docs/riscv.md`: the round of `TaskLEDPico2`, max 849 against a mean of 286).
+every queue (Escapement's `docs/riscv.md`: the round of `TaskLEDPico2`, max 849 against a mean of 286).
 
 **Hazard3 already has the hooks.** The register file reads synchronously and, with
 `RESET_REGFILE = 0`, infers a block RAM (`hazard3_regfile_1w2r.v`); `hazard3_irq_ctrl.v`
@@ -77,8 +96,8 @@ interrupts but not the 102-cycle task switch, because on any other kernel tasks 
 nest. Here they do, so the same stack of windows holds the preempted tasks too:
 "start a new task above the preempted one" is a push, "the task ended" is a pop. SPARC
 has windows per call and Itanium a register stack engine; a window per preemption,
-covering both interrupts and tasks, needs a single-stack kernel and I know of no core
-that does it. On an FPGA the storage costs no logic: 16 windows are 512 words of block
+covering both interrupts and tasks, needs a single-stack kernel; no core known to the author
+does it. On an FPGA the storage costs no logic: 16 windows are 512 words of block
 RAM, in the RAM the register file already infers.
 
 **In Hazard3.**
@@ -113,7 +132,7 @@ Dual core: nothing shared, one stack per core.
 **Measuring.** The bench as it is: `tb LatencyPico2.elf --instances 30`, then
 `--profile LatencyTask N`, with the port rebuilt against the new CSRs. `SuspendPico2`
 gives the second figure (555 today). `IPCPico2` with its mutant that corrupts `s5`
-(`docs/riscv.md`) is the right correctness test. First experiment: windows on trap
+(Escapement's `docs/riscv.md`) is the right correctness test. First experiment: windows on trap
 entry and `mret` only, the external handler stripped of its saves, the context switch
 untouched; it should show entry and exit at 6 and 8 and total about 435.
 
@@ -146,7 +165,7 @@ interrupt, no context switch, and no 2^30 wrap. EDF is the core's interrupt arbi
 **Why it is new.** Threads as interrupts is known for fixed priorities (the Sloth
 kernels on the interrupt controllers of existing chips; RTIC in Rust). Hardware
 schedulers are known as coprocessors next to a core that still runs a kernel and still
-switches contexts (Renesas' HW-RTOS, nMPRA, idea 12 of the list). What I have not seen is
+switches contexts (Renesas' HW-RTOS, nMPRA, idea 12 of the list). What seems new is
 an interrupt controller whose priority is a deadline that the hardware computes from
 time, in a core whose windows make the dispatch free. It works only because Escapement
 is single-stack; that restriction, usually a limit, here is the lever. It merges the
@@ -166,9 +185,9 @@ list's ideas 9, 10, 11, 12, 13, 14, 15 and 35 into one mechanism rather than sev
 - For the soft kernel a key bit "optional" above the deadline, so optional instances run
   only when no mandatory one is ready, and the (m,k) pattern counter per slot (idea 34).
 
-**In Escapement.** This did not fit "the kernel stays as it is" of the README, which
-the user lifted on 2026-12-12 on reading this, for any change to the core or the
-kernel: it needs a fourth kernel file beside `EscapementHard.c`,
+**In Escapement.** This did not fit the project's first rule, "the kernel stays as it
+is", which was lifted on reading this proposal, for any change to the core or the
+kernel. It needs a fourth kernel file beside `EscapementHard.c`,
 `EscapementHardPA.c` and `EscapementSoft.c`, with the same API. What it keeps: admission
 (`ValidTiming`, the utilisation test), `OSCreateTask` (now filling a slot), the event
 descriptors, the FIFO queues and slot buffers, the overrun hook, live tasks. What it
@@ -179,11 +198,12 @@ instruction), `RescheduleSynchronousTaskList` and its LL/SC loops, `Escapement_T
 alarm 0 and alarm 1, and all of `_OSContextSwapHandler`. `OSScheduleSuspendedTask`
 becomes one CSR write, "pend slot k"; the hardware computes the total-bandwidth deadline
 (`max(d, now) + WorkLoad`, an adder and a comparator) and preempts the caller at once if
-it must, which is the reason the soft timer interrupt exists today. (Done: `docs/edf.md`, "Event-driven tasks".)
+it must, which is the reason the soft timer interrupt exists today. (Built: [edf.md](edf.md),
+"Event-driven tasks".)
 
 **Effect on the path.** From the comparator's match to the task's first instruction in
 decode: the match (1 cycle), the selection (1 or 2), the trap's jump and fetch (about 3).
-My guess is 5 to 8 cycles when the core is idle, against 478, with a few more when a
+The guess is 5 to 8 cycles when the core is idle, against 478, with a few more when a
 running task must finish an instruction (a division, an APB write of 4 cycles). The
 round (268), the driver (49), the entry and exit (56) and the switch (100) all go. The
 figure is a guess until the RTL exists, but the order of magnitude is structural: no
@@ -197,7 +217,7 @@ Other effects, perhaps worth more than the cycles:
   N cycles" is a property of the RTL alone, which a bounded model check can prove with
   the tools Hazard3's assertions already use.
 - **Dual core.** Give each core its controller: core 1, where "no kernel runs" today
-  (`docs/architecture.md`), gets EDF with no kernel code, and a signal across cores is a
+  (Escapement's `docs/architecture.md`), gets EDF with no kernel code, and a signal across cores is a
   write to the other core's "pend" register.
 - **Energy.** The core knows the next arrival, so the idle sleep until it (ideas 16, 30)
   needs nothing armed.
@@ -215,7 +235,7 @@ kernels.
 
 First experiment, with no RTL change at all: the "Sloth floor". Build an image in which
 the task is the handler of TIMER0's alarm, on the Hazard3 as it is. It measures what
-tasks-as-interrupts gives on stock hardware; I expect 60 to 70 cycles (entry 26 plus the
+tasks-as-interrupts gives on stock hardware; the expectation is 60 to 70 cycles (entry 26 plus the
 dispatch). The distance from 478 to that is what the kernel's bookkeeping costs; the
 distance from that to 5-8 is what windows and the in-core time base add. Second
 experiment: the controller with 4 slots, EDF, periodic tasks only, checked against the
@@ -233,8 +253,9 @@ C kernel.
   the software kernel does not have.
 - The power-aware kernel chooses a speed at every round; it needs a hook (a low-key trap
   on each scheduling event) or idea 5.
-- Area: my guess is one to three thousand LUTs for 16 slots, of the order of the core
-  itself. Not measured.
+- Area: the guess is one to three thousand LUTs for 16 slots, of the order of the core
+  itself. (Measured since: 6,283 LUT4 for 8 slots, 12,066 for 16;
+  [results.md](results.md#the-unit-alone-by-number-of-slots).)
 
 ---
 
@@ -249,7 +270,7 @@ cycle T exactly. The release latency is zero and so is its jitter.
 
 **Why it is unusual.** PRET machines have instructions by which a *program* waits for a
 time (`delay_until`, the list's ideas 16 and 38). Here the *interrupt controller*
-anticipates, for code that knows nothing of it. I know of no core that enters an
+anticipates, for code that knows nothing of it. No core is known that enters an
 interrupt early so that the handler starts on time. For a control loop, sampling jitter
 matters more than latency; a task released at the exact cycle, every period, is something
 no microcontroller offers.
@@ -280,8 +301,8 @@ with a busy task underneath (`SuspendPico2`'s shape).
 First experiment, in software, with the kernel and the core as they are, to learn
 whether the idea survives contact: arm alarm 0 early by the path's length (4 µs covers
 478 cycles at 150 MHz), run the round "as of T", and spin on `mcycle` at the end of
-`_OSContextSwapHandler` until T minus the constant tail. In the idle case I expect the
-latency to fall from 478 to within 2 to 4 cycles of zero, the spin loop's grain. It is
+`_OSContextSwapHandler` until T minus the constant tail. In the idle case the
+latency should fall from 478 to within 2 to 4 cycles of zero, the spin loop's grain. It is
 only a demonstration: the spin runs with interrupts masked, and a release visible before
 T confuses a round that an event raises in between. That is why the real thing belongs in
 the hardware of idea 2.
@@ -314,8 +335,8 @@ the exclusive monitor (granule of 16 bytes, `docs/riscv.md`) stalls the other co
 store to a leased granule until the lease ends.
 
 **Why it is unusual.** RISC-V only promises that a constrained LR/SC loop succeeds
-eventually. Rocket, from memory, holds off cache probes of other cores for a fixed number
-of cycles after an LR, for the same reason; I know of no core that bounds interrupts the
+eventually. Rocket, cited from memory, holds off cache probes of other cores for a fixed number
+of cycles after an LR, for the same reason; no core is known that bounds interrupts the
 same way and states the bound. It turns "lock-free, retries unbounded in principle" into
 "wait-free in L cycles", which is the property a hard real-time kernel wants to state.
 
@@ -327,7 +348,7 @@ ours (in the bench, `tb.cpp`).
 **In Escapement.** No change is needed to gain the bound. Then, optionally: the retry
 loops become straight-line code; `InterruptibleINT32CAS2` and `InterruptibleMixCAS2` of
 the power-aware kernel become real two-word swaps; the helping descriptors of the FIFO
-queue (`FIFOEnqueueHelper`, `FIFODequeueHelper`) could be simplified, which I have not
+queue (`FIFOEnqueueHelper`, `FIFODequeueHelper`) could be simplified, which has not been
 worked out.
 
 **Effect on the path.** None: on this path the one LL and the one SC never fail (they
@@ -374,9 +395,9 @@ counter steps by the current speed's ratio.
 (m,k)-firm kernel: an optional instance can be admitted on the measured slack, and
 dropped by the zero-laxity trap of a mandatory one rather than by a conservative test.
 Power-aware kernel: `UpdateRemainingWork` and `LastRemainingWorkUpdate` are replaced by
-reading a CSR. I have not checked that DRA's simulated schedule
-(`DRASimUpdateElapseTime`) can be fed from these counters alone; that is an open
-question, not a claim.
+reading a CSR. Whether DRA's simulated schedule
+(`DRASimUpdateElapseTime`) can be fed from these counters alone has not been checked;
+that is an open question, not a claim.
 
 **Effect on the path.** None on the 478 cycles. On energy, be careful: slowing the clock
 without lowering the voltage saves nothing over running fast and sleeping, so this gives
@@ -401,7 +422,7 @@ board after an hour replays, cycle for cycle, with every signal visible.
 
 **Why it is unusual.** Record and replay is common for software and for big
 processors; for a microcontroller core with a calibrated cycle-accurate model of itself,
-I know of none. It is the list's idea 31 with a different aim: not to observe the
+none is known. It is the list's idea 31 with a different aim: not to observe the
 scheduler but to make the board's soak tests (`SoakPico2`, `tools/endurance.sh`) as
 debuggable as the host's. Ideas 2 and 3 make the log small, since most interrupts become
 releases at times the core already knows.
@@ -423,18 +444,21 @@ peripheral reads may need a fast port.
 
 ---
 
-## How the cycles would fall (estimates)
+## How the cycles would fall (estimates of 2026-12-12)
 
 | Core | Alarm to task | Status of the figure |
 |---|---:|---|
-| Hazard3 as on the RP2350 | 478 | measured on the bench (475 on the image I ran) |
+| Hazard3 as on the RP2350 | 478 | measured on the bench (475 on a second image) |
 | Cortex-M33 of the same chip | 371 | measured on the Pico 2 |
 | + idea 1, the kernel unchanged | about 360 | guess, from the profile's stretches |
 | "Sloth floor": the task as the alarm's handler, stock core | 37.7 | measured on the bench, 2026-12-12 (`sim/rp2350/sloth`); guessed 60 to 70 |
-| + idea 2 | 5 to 8, constant | guess, structural |
-| + idea 3 | 0, no jitter, in the common case | by construction, to be shown |
+| + idea 2 | 5 to 8, constant | guess, structural; measured since: 22.0 |
+| + idea 3 | 0, no jitter, in the common case | by construction, to be shown; measured since: 8.3 |
 
 ## Ranking
+
+The order proposed then. Since then ideas 1 and 2 were built together, then 3, then
+the budgets of 5.
 
 **Build first: idea 1, the context stack.** It is self-contained, it leaves the portable
 kernel untouched, the existing images and the existing bench

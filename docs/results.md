@@ -1,0 +1,498 @@
+# Results
+
+Every figure measured on escapement-core, with its date, its platform and the way it
+was taken. [verification.md](verification.md) says how correctness was checked; this
+page is about cycles, cells and megahertz.
+
+- [How the figures are taken](#how-the-figures-are-taken)
+- [Calibration of the bench](#calibration-of-the-bench)
+- [Where the cycles go in software](#where-the-cycles-go-in-software)
+- [Latency](#latency)
+- [Cost](#cost)
+- [Escapement's port on the simulated SoC](#escapements-port-on-the-simulated-soc)
+- [On the board](#on-the-board)
+
+## How the figures are taken
+
+**Three platforms.** Figures come from the bench, the simulated SoC, or the board.
+
+| Platform | What it is | Wait states |
+|---|---|---|
+| the bench, `sim/rp2350` (`tb`, `tb-edf`, `tb-edfw`) | one core on a model of the RP2350's bus, simulated | the RP2350's: APB wait states, and contention between the core's two ports on an SRAM bank |
+| the simulated SoC, `fpga/build-sim/soc_sim` | the two-core SoC of `fpga/`, simulated whole | none |
+| the board | the same SoC on a ULX3S 85F | none |
+
+The board, `soc_sim` and `tb-edfw --no-contention` should give the same cycle counts
+for the same image, and on 2026-12-16 they did. The bench with contention differs from
+them by about a cycle on the scheduler's path.
+
+**Latency.** The latency is the number of cycles from a task's arrival to its first
+instruction. Two images measure it, from two references:
+
+- Escapement's `LatencyPico2.c`, built unchanged (`LatencyEDF`, `LatencyEDFW`),
+  measures from the idle loop's last timestamp before the task starts.
+- `sw/edf/LatencyTick.c` measures from the tick of the arrival, with `EDFTIME`,
+  `EDFPHASE` and `EDFSTART`. Only this one holds with an early release, which
+  interrupts the idle loop before the arrival.
+
+Unless said otherwise, an Xh3edf figure is the mean of 90 instances, the first 10
+discarded.
+
+**Code placement moves the figures.** They shift by up to about 2.5 cycles, either
+way, with where the code sits in memory: a 32-bit instruction that is not aligned on 4
+bytes takes a cycle more to fetch. Changes elsewhere in the kernel move the code, and
+so the figures. Before the overrun handler was added, the same images measured 42.0
+and 26.9; the sources of commit f8cbd3c gave 41.5 and 24.5, with the handler's path
+unchanged. The tables give the current sources as built by `make -C sw/edf`.
+
+**Versions.** `sw/deps.mk` pins the versions of Escapement and escapement-forth the
+figures are measured against: Escapement's tag v0.2.0 and escapement-forth at
+60d488c. `tools/fpga_run.py` prints the three projects' commits beside a board run.
+Earlier figures, on Escapement v0.2.0-rc1 (e94b33b), say so.
+
+## Calibration of the bench
+
+The bench is one Hazard3 core configured as the RP2350's (its datasheet, table 387)
+on a model of the chip's bus and of the peripherals an Escapement image touches. The
+Pico 2 measured its Hazard3 cores at 150 MHz, under Escapement's hard kernel and EDF
+(Escapement's `docs/riscv.md`). On 2026-12-12 the bench ran the same images, built
+again at the commits measured. Means of 20 instances (the scheduling round: of 30):
+
+| Image, Escapement's commit | Pico 2 | Bench | Without contention |
+|---|---:|---:|---:|
+| `LatencyPico2`, de4661f (2026-11-06) | 474 | 474.0 | 469.1 |
+| the same with the counters of the round | 531 | 532.5 | 523.0 |
+| its scheduling round, in those counters | 231 | 232.3 | 224.0 |
+| `SuspendPico2` of 30fe275, the hard kernel of abdce7c | 307 | 305.5 | 304.0 |
+| `SuspendPico2`, the hard kernel of #102, 30fe275 (2026-11-21) | 555 | 553.5 | 549.0 |
+
+The bench comes within 1.5 cycles of the chip in each, once it models what the
+datasheet says of the bus:
+
+- an APB access takes three cycles to read and four to write (2.1.4);
+- the core's instruction and data ports, two managers of one priority, take turns on
+  an SRAM bank both reach at once (2.1.1);
+- SRAM0-3 and SRAM4-7 are striped on the address's bits 3:2 (2.2.3).
+
+Without that contention (`--no-contention`) the bench counted 3 to 8 cycles fewer.
+`LatencyPico2` of v0.2.0-rc1 (e94b33b), which the chip has not run, counts 480.9.
+
+## Where the cycles go in software
+
+From an alarm of TIMER0 to the first instruction of `LatencyTask`, Escapement
+v0.2.0-rc1 (e94b33b), hard kernel and EDF, on the bench (`tools/profile.py`,
+2026-12-12):
+
+| Stretch | Cycles |
+|---|---:|
+| the kernel's round, `_OSSoftTimerInterrupt` to `_OSSetTimer` | 268 |
+| the context switch to the task | 100 |
+| the timer driver: dispatch, `_OSIOHandler`, `Alarm0Handler` | 49 |
+| the interrupt's return, its registers restored | 30 |
+| the interrupt's entry, its registers saved | 26 |
+| the soft interrupt taken, the idle loop | 5 |
+| **total** | **478** |
+
+The kernel's round is the largest stretch, 56 % of the path. The Cortex-M33 of the
+same chip takes 371 cycles for the same path (Escapement's `docs/riscv.md`,
+2026-11-06).
+
+A second run of the profile, on another build of the image (its commit not recorded),
+counted 475 cycles in the same proportions, in finer stretches:
+
+| Stretch | Cycles |
+|---|---:|
+| `ExternalHandler` + `ExternalSaveContext` (entry, 16 registers, `mepc`, `mstatus`) | 26 |
+| dispatch, `_OSIOHandler`, `Alarm0Handler` | 36 |
+| back to `ExternalDispatch`, `_OSIOHandler` again, for the soft interrupt | 14 |
+| `_OSSoftTimerInterrupt` | 14 |
+| `_OSTimerInterruptHandler` up to `_OSSetTimer` (of which `_OSGetActualTime` 11, `_OSTimerIsOverflow` 7, LL and SC 9) | 166 |
+| `_OSSetTimer` | 31 |
+| the handler's tail (clear the soft interrupt, `MoreToServe`, `_OSScheduleTask`, epilogue) | 53 |
+| `ExternalDone` (restore, `mret`) | 30 |
+| `_OSContextSwapHandler`, `SwapCreateNewContext`, `SwapEnd` | 102 |
+
+**What needs no change to the core.** On 2026-12-12 the bench weighed three changes
+to the build alone on `LatencyPico2` of v0.2.0-rc1, the core unchanged, means of 20
+instances ([ideas.md](ideas.md), ideas 17 to 19):
+
+| Build | Cycles |
+|---|---:|
+| as built | 480.9 |
+| with the RP2350's extensions (Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp) (19) | 476.4 |
+| `.data`, `.bss` and the stack guard in SRAM4-7, the code in SRAM0-3 (17) | 475.9 |
+| the vector table, `Escapement_RISCV_a.o`, `Escapement_Interrupts.o` and `Escapement_Timer.o` in SRAM8 (18) | 478.2 |
+| 19 and 17 together | 471.1 |
+| 17 and 18 | 473.9 |
+| all three | 472.1 |
+
+Some 10 cycles, 2 %, on the chip as it is. The Pico 2 has not run these images.
+
+## Latency
+
+### On the bench
+
+On `sim/rp2350` on 2026-12-15 (the first rows on 2026-12-13), 150 cycles per tick.
+
+| Kernel and core | Bench | Cycles | Range |
+|---|---|---:|---:|
+| Escapement v0.2.0-rc1, hard kernel, EDF (`LatencyPico2`, e94b33b) | `tb` | 480.9 | 477-484 |
+| the same, built with the core's extensions and data in SRAM4-7 (above) | `tb` | 471.1 | 471-473 |
+| Cortex-M33 of the same chip, on the Pico 2 (Escapement, 2026-11-06) | | 371 | |
+| no kernel: the task is the alarm's handler (`sim/rp2350/sloth`) | `tb` | 37.7 | 36-39 |
+| **Xh3edf** (`LatencyEDF`) | `tb-edf` | **43.9** | 42-45 |
+| **Xh3edf and windows** (`LatencyEDFW`) | `tb-edfw` | **22.0** | 21-24 |
+| **Xh3edf, windows, released a tick early** (`LatencyTickWL`) | `tb-edfw` | **8.3** | 8-9 |
+
+`LatencyEDF` and `LatencyEDFW` measure from the idle loop's last timestamp.
+`LatencyTick` measures from the tick of the arrival: 40.0 cycles without windows
+(`LatencyTick`), 20.0 with (`LatencyTickW`). The early-release figure is a
+`LatencyTick` one too: the handler is already waiting at the arrival tick, so the 8.3
+cycles cover leaving the wait loop and calling the task.
+
+The "no kernel" row is the Sloth floor: a task that is the handler of TIMER0's alarm,
+on the stock core. Of the 32 cycles from the alarm to the task's first instruction, 24
+are the entry's saves and 6 the dispatch (`sim/rp2350/sloth/sloth.S`).
+
+Escapement's `LatencyPico2` of v0.2.0-rc1, built for its own port, still measures
+480.9 on `tb-edf` and `tb-edfw`: with `MWINDOWS` off, the extended core runs
+Escapement unchanged.
+
+### On the SoC
+
+Without wait states or contention, the SoC's figures are not the bench's. The same
+sources, built for its memory (`make -C sw/edf fpga`):
+
+| Image | Simulated SoC | Board |
+|---|---:|---:|
+| `LatencyEDF` | 43.0 | |
+| `LatencyEDFW` | 23.0 | 23.0, every instance 23 |
+| `LatencyTickWL` | 9.0 | |
+| Escapement's port, hard kernel, `LatencyPico2` (v0.2.0) | 460.0 | 460.0, 459 to 462 |
+| Escapement's port, soft kernel, `LatencyPico2` (v0.2.0) | | 573.0, 571 to 573 |
+
+The simulated figures are of 2026-12-15, the board's of 2026-12-16. The SoC,
+simulated whole, and `tb-edfw --no-contention` agreed to the cycle at a tick of 150.
+
+The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler
+moved the code, which shows how much placement matters without wait states.
+
+For Escapement's port, the bench counts `LatencyPico2` of v0.2.0 at 460.9 cycles with
+`--no-contention --apb-waits 0 0`, that is without its wait states, and 491.9 with
+them. The 480.9 above was v0.2.0-rc1's.
+
+### What U-mode costs M-mode tasks
+
+Built with `EDF_UMODE`, the handler tests `MPP` at its entry and the U bit before it
+calls the task. On `tb-edfw`, 2026-12-16:
+
+| Image | Without `EDF_UMODE` | With |
+|---|---:|---:|
+| `LatencyEDFW` | 22.0 | 26.0 |
+| `LatencyTickW` | 20.0 | 25.0 |
+| `LatencyTickWL` | 8.3 | 11.0 |
+
+The stacks are swapped out of line, so that from M-mode no branch is taken; in line,
+`LatencyEDFW` was 28.4. Built without `EDF_UMODE`, the handler is the same
+instructions as before.
+
+## Cost
+
+### The core alone
+
+Placed and routed on 2026-12-13 for an ECP5 LFE5U-85F, speed grade 6 (the FPGA of the
+ULX3S 85F), with nextpnr-ecp5 0.11.1 from YosysHQ's OSS CAD Suite of 2026-12-12
+(`tools/fmax.sh`). The core is configured as on the RP2350, except that the register
+file has no reset, so it can sit in RAM. A wrapper, `sim/fmax/fmax_top.v`, feeds the
+core's ports from a shift register and folds its outputs into one pin, so nothing is
+optimised away and every path runs from register to register.
+
+| Core | Max frequency, seeds 1, 2, 3 (MHz) | Logic cells | Flip-flops | Block RAMs |
+|---|---|---:|---:|---:|
+| Hazard3 as on the RP2350 | 20.12, 19.91, 20.67 | 12,818 | 1,872 | 0 |
+| with Xh3edf, 8 slots | 15.80, 16.15, 15.65 | 21,903 | 3,336 | 0 |
+| with Xh3edf and 16 windows | 16.44, 16.33, 16.31 | 22,070 | 3,352 | 2 |
+
+- **Area.** Xh3edf adds about 9,100 logic cells and 1,500 flip-flops: about two thirds
+  more cells and four fifths more flip-flops. Most of it is 8 slots of four 32-bit
+  registers, three comparisons with the time per slot, and the selection's chain of 8
+  deadline comparisons.
+- **Frequency.** It lowers the maximum frequency by 20 % on the mean of three seeds;
+  the seeds alone vary by up to 4 %. Before the total bandwidth server it was 11 to
+  12 % (17.9 MHz). The server's own paths are not the cause: with its two comparisons
+  with the time taken from registers instead, the unit made 16.45, 15.71 and 15.52
+  MHz, no faster. The longest paths run through the multiplier and the CSR unit's
+  interrupt logic. Probably the extra logic spreads the rest of the design out.
+- **The windows.** The 16 windows take two of the 208 block RAMs and little logic: 167
+  cells in this run, 835 and 93 in the two before, within the noise below. With the
+  register file reset, as on the RP2350, they would be 16,384 flip-flops instead,
+  which is why `tb-edfw` builds without that reset.
+- **The base.** About 19 MHz is slow even for the plain core: this configuration was
+  written for the RP2350's silicon, not for an FPGA. A configuration suited to an FPGA
+  has not been tried.
+- **Room.** The largest variant uses 22,070 of the LFE5U-85F's 83,640 logic cells,
+  about a quarter.
+
+**The synthesis itself moves these figures.** Adding a wire tied to 0 to the CSR unit,
+for the overrun line, took the plain core from 13,282 cells and 19.3 MHz on average to
+12,818 and 20.2, with the same logic: yosys and abc depend on the order of the
+netlist. A difference of a few percent between two variants is within that noise.
+
+### Where the frequency goes
+
+On 2026-12-14, on the unit with windows, seeds 1 and 2 (15.34 and 15.77 MHz as it
+was):
+
+- A flip-flop on the unit's interrupt lines, between the test that the best slot
+  preempts and Hazard3's interrupt controller, gave 18.06 and 17.02 MHz, as much as
+  the lines cut off altogether (17.71 and 16.89). That path is the comparison of the
+  best deadline with that of the task on top, then the priority of 80 interrupts,
+  which Hazard3 takes unregistered here (`IRQ_INPUT_BYPASS`), then the trap. The
+  flip-flop would cost every preemption a cycle, and is not in.
+- Beyond it nothing single stood out: taking `EDFNEXT`, `EDFSTART` or the claim out of
+  the unit, on top of the flip-flop, left 16.6 to 18.4 MHz.
+- 4 slots instead of 8 made no difference, and 2 slots gave 17.2 and 17.3.
+- Nor did a slower multiplier, no branch predictor or the slower branch comparison
+  help: Hazard3's options gave 15.3 to 16.4 MHz.
+
+### The unit alone, by number of slots
+
+The unit alone under yosys, `synth_ecp5` (2026-12-16):
+
+| Slots | LUT4 | FF |
+|---|---:|---:|
+| 2 | 2,243 | 727 |
+| 4 | 3,797 | 1,210 |
+| 8 | 6,283 | 2,159 |
+| 12 | 9,272 | 3,108 |
+| 16 | 12,066 | 4,040 |
+
+A slot costs about 710 LUT4 and 237 flip-flops.
+
+### The SoC
+
+The SoC of `fpga/`, placed and routed for the LFE5U-85F at speed grade 6. Where three
+frequencies are given they are seeds 1 to 3; the others are one seed.
+
+| The SoC with | Logic cells | Flip-flops | RAM cells | Max frequency (MHz) | Date |
+|---|---:|---:|---:|---|---|
+| one core, UART, I2C | 24,855 | | | 15.46 | 2026-12-14 |
+| the watchdog | 26,250 (31 %) | | | 15.81 | 2026-12-14 |
+| the budgets | 27,707 (33 %) | 5,263 | 102 | 15.73 | 2026-12-14 |
+| TIMER0, the clocks, SIO and the GPIO, for Escapement's port | 29,021 (35 %) | 5,595 | 148 | 15.66 | 2026-12-14 |
+| the second core, its ROM, the striped SRAM, the arbiter, SIO's second port, the exclusive monitor | 55,733 (66 %) | 10,287 | 164 | 14.49, 14.65, 14.91 | 2026-12-15 |
+| three changes to the unit and the interrupt controller (below) | 46,019 (55 %) | | | 17.16, 16.35, 16.83 | 2026-12-15 |
+| four changes to the core's stall and its PMP (below) | 46,032 | | | 20.88, 21.53, 21.73 | 2026-12-15 |
+| U-mode, the bus's error, HREADY, TIMER0's half cycle | 45,980 | 9,214 | 132 | 22.96, 21.31, 21.07 | 2026-12-16 |
+| the same, built for 18.75 MHz | | | | 22.29, 23.33, 22.86 | 2026-12-16 |
+
+Notes on the rows:
+
+- **One core.** The first SoC fitted an LFE5U-25F only with 48 KiB of SRAM and 90 % of
+  its logic, before its I2C controllers and watchdog; with them it took 26,250 cells,
+  more than the 25F's 24,288. With one core its SRAM took 64 of the 208 block RAMs,
+  and the SoC 66.
+- **The watchdog.** The block alone takes 327 LUT4, 67 flip-flops and 8 RAM cells. The
+  thousand cells beyond the block are probably the synthesis's noise, at the edge of
+  the few percent seen above. `LatencyEDFW.elf` and `LatencyTickWL.elf` give the same
+  cycles on `soc_sim` with and without it.
+- **The budgets.** Their four arrays of eight 24-bit counts are 768 flip-flops. The
+  latency images built before the budgets gave the same cycles on the core with them.
+- **The second core.** The SRAM's 16 copies take 128 of the 208 block RAMs, the
+  register files 4.
+- **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
+  core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
+- **The margin.** At 18.75 MHz the worst seed leaves 19 % of margin. The board's chip
+  is marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
+  frequencies are on the safe side.
+- **The router.** `--router router2` was slower here: on U-mode alone, its three seeds
+  still had thousands of wires overused after 100 minutes, where router1 finishes in
+  under an hour, and they were stopped. router1 stays, though one of its seeds once
+  ran for hours without converging too.
+
+**Three changes** took the SoC from 14.5 to about 16.8 MHz with no cycle added
+(2026-12-15). The critical path read in the netlist ran from the stack through the
+test that the best preempts, the priority of 80 interrupts and `MEINEXT`'s read into
+the merge of a CSR write with the read, and from there into the unit's write of
+`EDFREL`: a path no instruction takes, an address being `MEINEXT` or `EDFREL`, not
+both.
+
+1. The unit now merges its writes with its own read, which is the CSR unit's whenever
+   it is written. yosys proves the CSR unit's registers and outputs the same before
+   and after.
+2. `absdl[top]` is kept in a register, which follows every write of `absdl`, so that
+   the test that the best preempts no longer reads it through the stack. A bounded
+   proof finds it equal for 16 cycles from reset.
+3. On the FPGA only, `IRQ_IMPLEMENTED` keeps the lines the SoC has: TIMER0's 0 to 3,
+   the UART's 33, the spare 46 to 51 that software forces, and the scheduler's 16. The
+   others' bits of `meiea`, `meifa` and `meipra` read 0.
+
+The flip-flop on the unit's interrupt lines, tried on top, gave 16.79, 16.87 and
+16.20 MHz: nothing more, and it is not in.
+
+**Four more** took it to about 21.4 MHz, again with no cycle added (2026-12-15). The
+critical path had become Hazard3's own: the instruction decoded, the load or store's
+address added, the PMP's 11 regions checked, and the result stalling the pipeline.
+
+1. The stall now waits on whether the bus is free, not on the PMP: an access the PMP
+   refuses traps once the bus is free rather than at once. `sw/edf/PmpCheck.c` checks
+   such refusals, alone and behind a store to the bus.
+2. On the FPGA only regions 0 to 3 are dynamic; Escapement's stack guard takes region
+   0, and 4 to 7 are off for good. Eight dynamic regions cost about 10 % of the clock.
+3. Regions 8 to 10, the RP2350's hardwired ones, took writes to their `pmpaddr` all
+   the same, so their comparators were whole; they are read only now, as on the chip.
+4. `EDFREL` takes the value written as it is, not merged with its read, the time:
+   `csrrs` and `csrrc` on it now write their operand, which cuts a path through the
+   unit's read. Xh3irq merges its writes with its own read too, and the other CSRs'
+   merge no longer reads either unit.
+
+yosys's equivalence check of the CSR unit against the one before did not conclude in
+five hours and was stopped; the benches' images give the same cycles as before, each
+one.
+
+## Escapement's port on the simulated SoC
+
+Escapement's RISC-V port, built by its own Makefile (`make -C sw/edf port`), on
+`soc_sim`, 2026-12-15, Escapement at aeea68f, the two cores running:
+
+| Image | What is checked | Result |
+|---|---|---|
+| `LatencyPico2` | from the alarm to the task, mean of 40 | 460.0 cycles |
+| `IPCPico2`, 8 million cycles | the criteria of Escapement's `tools/pico2_check.py` | 1,198 and 667 records taken, none out of order; 484 slot buffer reads, none repeated nor torn; no register changed |
+| `SoakPico2`, 40 million cycles | the same | 4 s, the eight parts active, no error |
+| `FIFOCoresPico2`, 30 million cycles | the same | each core's 500 records taken once, their sums right, none torn nor out of order |
+| `FourSlotCoresPico2`, 40 million cycles, `--tick-cycles 150` | the same | 8,544 reads, none torn nor backwards; the plain array torn 303 times |
+| `ThreeSlotCoresPico2`, 40 million cycles, `--tick-cycles 150` | the same | 8,544 reads, none torn nor backwards; the plain array torn 291 times |
+| `LitmusPico2`, 45 million cycles | `tools/check_litmus.py` | 53,390 rounds or more of each test, none weak, each with rounds where the cores overlapped |
+| `TaskLEDPico2`, 3.5 million cycles | `tools/check_gpio.py` | passes with `--chip-mhz 150` (below) |
+| `TestTimerEventPico2`, 1.6 million cycles | `tools/check_gpio.py` | passes with `--chip-mhz 150` (below) |
+
+On 2026-12-14, with one core, `SoakPico2` ran with `--set SoakLaunchCore1 0`, which
+skips its part between the cores, and gave 3 s, no error. `TaskWrapPico2` waits for
+the kernel clock's wrap, 2^30 us, some 18 minutes of simulated time, and was not run.
+
+**The GPIO show the schedule right and the clock slow** (soc_sim, 2026-12-16, the
+SoC at 12.5 MHz, TIMER0's microsecond 12 and 13 cycles in turn). The periods of
+`TestTimerEventPico2` hold, 4,990 to 5,010 us of 5,000 and exactly 10,000; its high
+times do not, at 2 %: 1,059 to 1,060 us for 1,000 and 2,058 for 2,000.
+`TaskLEDPico2`'s probe, GPIO 4, jitters by 47 us, its periods 1,953 to 2,047 us of
+2,000. These are the kernel's cycles, some 730 from an alarm to a pin and 580 of
+preemption, which at 12.5 cycles a microsecond take 58 and 46 us, and on a Pico 2's
+150 MHz 4.9 and 3.9. With `--chip-mhz 150`, which counts them so, both images pass;
+without it, they fail.
+
+**The watchdog** (`soc_sim`, 2026-12-14; a second of the test is 4,000 ticks there):
+
+| Image | What it does | Result |
+|---|---|---|
+| `SoakEDFSim.elf`, 3.8 million cycles | runs, the watchdog armed | 8 seconds without error |
+| `SoakEDFHang.elf`, 2.4 million cycles | a task hangs at second 3, interrupts off | not reset yet |
+| `SoakEDFHang.elf`, 2.7 million cycles | the same | reset by the time out, REASON TIMER |
+| `SoakEDFForce.elf` | the heartbeat writes TRIGGER at second 3 | reset at once, REASON FORCE |
+
+In both resets SCRATCH0 held the seconds of the run.
+
+**Escapement Forth's I2C examples.** `i2c.fs`, `sht4x.fs` and `adxl345.fs` pass in the
+simulation, the last reading 0, 0 and 998 mg, the device flat. `hub.fs` serves both
+sensors and the display on one bus every 10 ms. With `oled.fs` the display is written,
+but a run took up to 1,011 us, and 36 of 479 went over the budget of 1 ms and were cut
+(`soc_sim`, 2026-12-14, the SoC then at 12.5 MHz, twelve times slower than a Pico 2).
+
+## On the board
+
+A ULX3S v3.1.8, its LFE5U-85F marked `7BG381C`, its SDRAM a W9825G6KH-6 (32 MiB) and
+its flash an IS25LP128 (16 MiB), on 2026-12-16. The steps are those of
+[fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md).
+
+### At 12.5 MHz
+
+The SoC built from commit 9cbe0d3, placed and routed for speed grade 6 at 22.99 MHz,
+a tick of 125 cycles, 10 us. The images of `sw/edf` were built against Escapement's
+checkout at a2e4716, four commits past v0.2.0, those of its port against v0.2.0
+itself (172f8e8), as `sw/deps.mk` pins; escapement-forth at 60d488c.
+
+| Step | Result |
+|---|---|
+| 1. The bitstream | loaded into the FPGA's SRAM; the LED blinks |
+| 2. The debugger | IDCODE 0x41113043, two harts, core 0 halted |
+| 3. `LatencyEDFW` | **23.0 cycles**, every instance 23, as in the simulation |
+| 4. `CheckEDFW`, `CheckEDFWL`, `CheckTBSWL` | pass |
+| 4. `CheckOverrunW`, `CheckBudgetW` | pass; task 0 37,543 to 37,549 cycles a run |
+| 5. `SoakEDFHang`, `SoakEDFForce` | reset by the watchdog (timer, force), SCRATCH0 kept |
+| 5. The pause | halted 10 s, the watchdog did not fire (0x50414B53) |
+| 5. `SoakEDF`, an hour | 3,601 s, no error, no overrun, the eight parts active |
+| 6. Escapement Forth in U-mode | the console as `check_forth.py`'s session: 50 runs in 50 ms, `slow` cut at each run, 0.9 % load |
+| 6. The pins | GPIO 25 lights led 1; the six buttons read GPIO 10 to 15 |
+| 6. The faults | at the console and in a slot, each stopped there; a word stuck, cut at its budget |
+| 7. I2C | not run: no sensor on J1 yet |
+| 8. `PmpCheck`, `UmodeCheck`, `UpmpCheck` | pass; 6 faults; 14 traps and 0x600dcafe read back |
+| 8. A step across a KEEP `mret` | to the slot's task, `dcsr` PRV 0, U-mode |
+| 9. `LatencyPico2` | **460.0 cycles**, 459 to 462, as in the simulation |
+| 9. `IPCPico2`, `FIFOCoresPico2`, `SoakPico2` | pass `pico2_check.py`'s criteria |
+| 9. `LitmusPico2`, 20 s | 297,050 rounds of each test, none weak, each with overlaps |
+
+### At 18.75 MHz
+
+The same day: the SoC built from commit fbbefa7 with `SOC_KHZ=18750 TICK_US=8`, a tick
+of 150 cycles, placed and routed at 22.29 to 23.33 MHz on seeds 1 to 3, and the
+images built again for it. The figures in cycles did not move.
+
+| Step | Result |
+|---|---|
+| 3. `LatencyEDFW` | **23.0 cycles**, every instance 23 |
+| 4. `CheckEDFW`, `CheckEDFWL`, `CheckTBSWL`, `CheckOverrunW` | pass |
+| 4. `CheckBudgetW` | pass; task 0 45,040 to 45,046 cycles a run, as in the simulation |
+| 5. `SoakEDFHang`, `SoakEDFForce` | reset by the watchdog, SCRATCH0 kept |
+| 5. `SoakEDF`, an hour | no error, no overrun, the eight parts active (see below) |
+| 6. Escapement Forth in U-mode | the session passes; `tk` 20 us at most, 31 before |
+| 8. `PmpCheck`, `UmodeCheck`, `UpmpCheck` | pass |
+| 9. `LatencyPico2` | **460.0 cycles** |
+| 9. `IPCPico2`, `FIFOCoresPico2`, `SoakPico2` | pass |
+| 9. `LitmusPico2`, 20 s | 445,664 rounds of each test, none weak |
+| 9. `FourSlotCoresPico2`, `ThreeSlotCoresPico2` | overrun, as at 12.5 MHz: 23 and 22 reads |
+| 9. `UARTEchoPico2`, 180,000 baud | a line, the 256 byte values and 64 lines on each other's heels sent back whole |
+| 9. `UARTSendersPico2`, 20 s | 31,127 lines on the port, every one whole, of 33,523 queued by the halt |
+
+In that hour `SoakEDF` counted 4,501 of its seconds: its second was fixed at 100,000
+ticks, which took 0.8 s at 8 us. `SOAK_SECOND` now follows the tick, and 60 s count
+61. The Forth's words ran 1.5 times faster than at 12.5 MHz.
+
+`FourSlotCoresPico2` and `ThreeSlotCoresPico2` read their buffer 32 times a
+millisecond from a task whose deadline is the next millisecond. That wants about the
+150 cycles a microsecond of a Pico 2, and no clock this ECP5 reaches gives it: the
+task overruns and the kernel stops, after 14 reads at 12.5 MHz, 23 and 22 at 18.75.
+In the simulation `--tick-cycles 150` runs them.
+
+### Escapement's soft kernel
+
+The same evening at 18.75 MHz: `make -C sw/edf port PORT_KERNEL=SOFT`, against
+v0.2.0, the bitstream of the run above.
+
+| Image | Result |
+|---|---|
+| `LatencyPico2` | **573.0 cycles**, 571 to 573; the hard kernel 460.0 |
+| `SoakPico2`, `IPCPico2`, `FIFOCoresPico2` | pass `pico2_check.py`'s criteria |
+| `SoakFirmPico2` | passes `SoakPico2`'s criteria; over 30 s its (m,k)-firm task ran 2,403 mandatory and 3,407 optional instances, dropped 196, no error, 4,117 us at worst from an arrival to the end |
+
+### Not run on the board
+
+- Step 7, the I2C: no sensor on J1 yet.
+- The logic analyser on `TaskLEDPico2` and `TestTimerEventPico2`.
+- The PL011 images of the port at 12.5 MHz (120,000 baud); they ran at 18.75 MHz.
+- The overrun check of `UARTEchoPico2`, which halts the core while bytes come: the
+  halt takes the FT231X from the serial port.
+
+### What the board found
+
+Three faults, none in the core's scheduling:
+
+- **The unit's time ran on while the debugger halted the core.** Only the budget's
+  count stopped. Over a halt of 2 s `EDFTIME` took 211,375 ticks, and every halt,
+  OpenOCD's examination at `init` included, overran the periodic slots once each,
+  whatever its length. The time now stops with the core, as `dcsr.stoptime` says
+  (commit e359a70). Since then a halt of 10 s overruns nothing, and 100 single steps
+  took 368 cycles of the time.
+- **OpenOCD crashed at `reset halt`**, on core 1's target, never examined.
+  `fpga/ulx3s/ulx3s.cfg` now creates that target only on request (commit 639925f).
+- **A step from a hardware breakpoint** stops on the same instruction until the
+  breakpoint is removed (`fpga/BOARD-CHECKS.md`, step 8).

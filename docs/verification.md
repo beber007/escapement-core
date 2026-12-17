@@ -1,0 +1,362 @@
+# Verification
+
+How escapement-core was checked: what each check does, what it covers, what it does
+not, and what the checks themselves missed at first. The figures the checks produced
+on the board are in [results.md](results.md#on-the-board);
+[CONTRIBUTING.md](../CONTRIBUTING.md) says which checks to run after a change.
+
+- [The layers](#the-layers)
+- [The schedule against EDF](#the-schedule-against-edf)
+- [Overruns](#overruns)
+- [Budgets](#budgets)
+- [The registers across preemptions](#the-registers-across-preemptions)
+- [U-mode](#u-mode)
+- [The unit under a debugger's halt](#the-unit-under-a-debuggers-halt)
+- [Mutants](#mutants)
+- [What the checks missed at first](#what-the-checks-missed-at-first)
+- [The SoC](#the-soc)
+- [The board](#the-board)
+- [Not verified](#not-verified)
+
+## The layers
+
+| Layer | What it checks | With |
+|---|---|---|
+| The bench against silicon | the model of the RP2350's bus gives the Pico 2's cycle counts within 1.5 | five measurements, [results.md](results.md#calibration-of-the-bench) |
+| The schedule | every start, end and deadline against a model of EDF and of the server, to the cycle | `sw/edf/CheckEDF.c`, `tools/check_edf.py` |
+| Overruns, budgets | the unit's and the kernel's handling, as Escapement's | `CheckOverrun.c`, `CheckBudget.c`, their checkers |
+| U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
+| The checks themselves | 28 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
+| The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
+| The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
+| The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
+| The board | the same images give the same cycles on a ULX3S | [fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) |
+
+Every image prints its results in one format on the three platforms: the bench, the
+simulated SoC, and `tools/fpga_run.py` on the board. The same checker reads all
+three.
+
+## The schedule against EDF
+
+`sw/edf/CheckEDF.c` runs six periodic tasks with deadlines no longer than their
+periods. Their densities (execution time over deadline) sum to 0.99. A seventh,
+event-driven task is released by the task with the shortest period. Each task logs
+when it starts and ends.
+
+`tools/check_edf.py` replays the log against EDF, to the cycle, and checks that:
+
+- every start is the earliest-deadline instance released by then, and its deadline is
+  strictly earlier than that of the task it preempts (or equal, when ties preempt);
+- every deadline the unit gives, which each task logs as it starts, is the one the
+  checker's own model of EDF and of the total bandwidth server gives. The checker
+  decides for itself whether an event-driven release goes at once, waits, is kept or
+  is lost, and checks that the unit finds the slot active exactly when its model has
+  an instance not ended;
+- every end is the task on top, before its deadline;
+- an instance due to run starts within 120 cycles of becoming due: its arrival, or
+  the end of the task that held it back;
+- every instance whose deadline has passed has ended, and no overrun occurred.
+
+The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
+rule, the cycles per tick) from the image.
+
+**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` seven ways:
+
+| Image | Built with | Checks |
+|---|---|---|
+| `CheckEDF` | | the task set above |
+| `CheckEDFW` | windows | the same with register windows |
+| `CheckEDFWL` | windows, `EDF_LEAD=1` | the same, released a tick early |
+| `CheckTies` | `CHECK_TIES` | two tasks whose deadlines become equal while one runs: it must be preempted |
+| `CheckTiesStrict` | `CHECK_TIES`, `EDF_TIES_STRICT` | the same: it must not be |
+| `CheckTBS` | `CHECK_TBS` | two event-driven tasks released more often than their workloads allow, so that the server's last deadline runs ahead of the time and releases wait, are kept or are lost |
+| `CheckTBSWL` | `CHECK_TBS`, windows, `EDF_LEAD=1` | the same with windows and early release, which an event-driven task must not wait for |
+
+In `CheckEDF` a task releases the event-driven task twice as it ends: the second
+release finds it active and is kept, and is all that releases its next instance.
+
+**Results** on 2026-12-14, on the code as committed, ties preempting except in
+`CheckTiesStrict`:
+
+| Image | Bench | Starts | Longest start after due | Register checks |
+|---|---|---:|---:|---:|
+| `CheckEDF` | `tb-edf` | 993 | 54 cycles | 31,588 |
+| `CheckEDFW`, windows | `tb-edfw` | 993 | 55 cycles | 31,683 |
+| `CheckEDFWL`, windows, released a tick early | `tb-edfw` | 993 | 58 cycles | 31,356 |
+| `CheckTies` | `tb-edf` | 261 | 53 cycles | 11,714 |
+| `CheckTiesStrict`, ties strict | `tb-edf` | 260 | 53 cycles | 11,771 |
+| `CheckTBS` | `tb-edf` | 1,093 | 53 cycles | 53,786 |
+| `CheckTBSWL`, windows, released a tick early | `tb-edfw` | 1,093 | 57 cycles | 52,709 |
+
+All passed, with no register changed. The `CheckEDF` runs cover two hyperperiods; of
+their event-driven releases 217 went at once and 217 were kept, each of which, at the
+end of the instance, waited for the last deadline. The `CheckTBS` runs fill the
+trace, 4,096 events over 58,000 ticks: 2 releases went at once, 214 waited for the
+previous deadline, 213 were kept and 602 were lost behind one kept.
+
+`CheckEDFW` also passes on the simulated SoC, and `CheckEDFW`, `CheckEDFWL` and
+`CheckTBSWL` on the board.
+
+## Overruns
+
+`sw/edf/CheckOverrun.c` makes a task overrun on purpose: its second instance runs for
+two and a half periods. `tools/check_overrun.py` checks that:
+
+- each of the two arrivals it spans counts an overrun and calls the hook with the
+  task's argument;
+- the next instance arrives one period after the last skipped release;
+- the long instance keeps its arrival, and so its deadline.
+
+`CheckOverrunStop`, whose hook returns `OS_OVERRUN_STOP`, must stop at the first
+overrun.
+
+`CheckOverrun` passed on `tb-edf` and, with windows (`CheckOverrunW`), on `tb-edfw`
+and on the board; `CheckOverrunStop` stopped at the first overrun, as it must.
+
+## Budgets
+
+`sw/edf/CheckBudget.c` checks the budgets, with `tools/check_budget.py`:
+
+- **Task 0** runs the same loop at each instance and is preempted 6 or 7 times. Its
+  count must stay the same within 8 cycles, and 4 more for each preemption more.
+- **Task 1**, which nothing preempts, must count its own cycles from its first
+  instruction to its last, plus the handler's few. With `EDF_LEAD` that leaves out
+  the wait for the arrival.
+- **Tasks 2 and 3** run past their budgets. The hook must be called once for each
+  such instance, its count past the budget by 1 to 11 cycles, and task 2's budget
+  changed during an instance must apply from the next.
+- `OSGetMaxCycles` must give the longest instance.
+
+`CheckBudget` passed on `tb-edf`, `CheckBudgetW` on `tb-edfw` and on `soc_sim` (then
+at 125 cycles a tick), and `CheckBudgetWL` on `tb-edfw` (2026-12-14); `CheckBudgetW`
+passed on the board. On the bench, task 0 counted 45,040 to 45,052 cycles over its
+four instances, and task 1 its own cycles plus 0 to 5. The hook read 3 or 4 cycles
+past the 1,500, 15,000 and 3,000 of the budgets.
+
+## The registers across preemptions
+
+In the `Check` images the idle loop loads 25 registers with known values (the 16
+caller-saved ones, `s0` and `s4` to `s11`) and checks them for ever. If a handler or a
+task returns with one of them changed, the loop records which one in `RegisterFault`
+and stops. The checker requires that the loop ran and found none changed.
+
+The loop cannot see `gp` and `tp`, which no handler writes, nor the registers of
+preempted tasks.
+
+## U-mode
+
+Three images, read by `tools/check_umode.py` ([umode.md](umode.md)):
+
+- **`sw/edf/UmodeCheck.S`, the core's side**, on `tb-edfw` and the SoC. Twelve checks:
+  an `mret` with KEEP enters U-mode in the handler's window, and the `ecall` back
+  stays there; an `mret` without KEEP moves a window down; KEEP reads back, and a
+  trap's entry clears it; sixteen nested traps wrap the windows and set the overflow
+  bit, which a write of 0 clears; an `mret` with KEEP leaves `meicontext` as it was,
+  and one without pops its levels.
+- **`sw/edf/CheckUser.c`, the kernel's side**, on `tb-edfw`. Four U-mode tasks and
+  one M-mode task over U-mode code: a U-mode task over another, with `sp` checked; 27
+  faults, each ending its task; 14 instances cut at their budget while masked; the
+  mask held and let go; the end call at depth 0, a fault, restarting the code under
+  the tasks.
+- **`sw/edf/UpmpCheck.S`, the PMP on the SoC**, on `soc_sim` and the board. U-mode
+  runs a list of accesses, and the traps must come in order with the expected causes:
+  14 traps, among them a custom CSR, `mret`, `wfi`, `h3.block` and `h3.unblock` from
+  U-mode, a store to the low half of the SRAM, a jump into the high half, and a load
+  and a store where no peripheral answers. The word written to the high half must
+  read back.
+
+`sw/edf/PmpCheck.c` checks the PMP's refusals in machine mode, as Escapement's stack
+guard makes them: a load and a store in a guarded block must trap, alone and behind a
+store to the bus.
+
+`tools/check_forth.py --faults` checks the Forth in U-mode on the simulated SoC: a
+fault at the console, a fault in a slot, and a slot's word stuck, each stopped while
+the console goes on.
+
+## The unit under a debugger's halt
+
+The bench of `sim/rp2350` has no debug module, so `sim/unit/tb_edf_halt.v` drives the
+unit's `halted` input itself, under Icarus Verilog:
+
+- halted at each phase of a tick of 5 cycles, `EDFTIME` and `EDFPHASE` hold, and at
+  the end the time is that of the cycles not halted, to the cycle;
+- a periodic slot whose arrival is 10 ticks away is not released while halted, and is
+  released when the time reaches its arrival;
+- claimed at trap level 1, its cycles (`EDFRUN`) count, but not while halted.
+
+`make -C fpga test` runs it with the SoC's block benches. The board checks the same
+with a real debugger (`fpga/BOARD-CHECKS.md`, step 8).
+
+## Mutants
+
+`tools/edf_mutants.sh` injects one fault at a time into a copy of the unit and the
+windows, builds the bench from it, runs the image named, and fails unless the check
+catches the fault. Each mutant is a `sed` expression on one file; a mutant whose
+expression changes nothing is an error, so that none passes for want of applying.
+The whole run of 2026-12-16 caught 28 of 28: 26 at once, and `tie` and `strict` once
+their expressions followed a rename (`absdl[top]` to `top_dl`) that had left them
+unapplied (47378ac).
+
+**The scheduler and the windows.** All thirteen were caught (2026-12-13; `tie` and
+`strict` again on 2026-12-14, on the images of the tie rule swapped):
+
+| Mutant | Fault | Image | Caught by |
+|---|---|---|---|
+| `latest` | the selection picks the latest deadline | `CheckEDF` | a start 185 cycles after it became due |
+| `tie` | an equal deadline preempts, ties strict | `CheckTiesStrict` | a preemption between equal deadlines |
+| `strict` | an equal deadline never preempts, ties preempting | `CheckTies` | an instance due and not started 3 ticks later |
+| `deadline` | the absolute deadline counted from the period | `CheckEDF` | a deadline other than the checker's, at the first start |
+| `reclaim` | a claim leaves its slot ready | `CheckEDF` | a start with no instance released |
+| `nopush` | a trap does not move the register window | `CheckEDFW` | an end of a task not on top |
+| `nocount` | an overrun sets no bit of `EDFOVR` | `CheckOverrun` | no call of the hook |
+| `noskip` | an overrun does not move the next arrival on | `CheckOverrun` | the hook called 1,510 times, not 2 |
+| `nomtip` | `EDFOVR` does not raise the timer interrupt | `CheckOverrun` | no call of the hook |
+| `notbs` | an event-driven deadline counted from the time alone | `CheckTBS` | a deadline of 463, not 580 |
+| `nowait` | a release before the slot's last deadline goes at once | `CheckTBS` | a start with no instance released |
+| `nokeep` | a release that finds the task active is lost, not kept | `CheckEDF` | an instance due and not started 3 ticks later |
+| `evstart` | `EDFSTART` gives an event-driven task the start of its deadline | `CheckTBSWL` | an instance due and not started 3 ticks later |
+
+`latest`'s margin depends on where the code falls: its worst start came 185 cycles
+after due, for a limit of 120, but 122 with the code of the commit before. The checks
+themselves never come above 58 cycles.
+
+**The budgets.** The six were caught too, on 2026-12-14:
+
+| Mutant | Fault | Image | Caught by |
+|---|---|---|---|
+| `nolevel` | a cycle counts whatever the level of traps | `CheckBudget` | task 0 counted 45,317 to 45,434 cycles |
+| `nostarted` | the wait of an early release counts | `CheckBudgetWL` | task 1 counted 136 to 140 cycles more than its own |
+| `nospent` | the bit set again at each cycle past the budget | `CheckBudget` | the hook called without end, no instance done |
+| `budget0` | a budget of 0 sets the bit | `CheckBudget` | the hook called for tasks 1 and 0, 99 times |
+| `nobmtip` | a budget's bit does not raise the timer interrupt | `CheckBudget` | no call of the hook |
+| `norestore` | `EDFDONE` does not give back the preempted task's count | `CheckBudget` | task 0 counted 1,859 to 7,009 cycles |
+
+**U-mode.** Six mutants break KEEP, the `ecall`, the overflow bit, Xh3irq's pop and
+the opening of the time, one at a time; all six were caught in the whole run of
+2026-12-16:
+
+| Mutant | Fault | Image |
+|---|---|---|
+| `nokeep_pop` | an `mret` with KEEP pops the window and the level all the same | `UmodeCheck` |
+| `ecall_push` | an `ecall` from U-mode pushes | `UmodeCheck` |
+| `keep_sticky` | KEEP is not cleared when a trap is entered or left | `UmodeCheck` |
+| `no_ovf` | the overflow bit is never set | `UmodeCheck` |
+| `irq_pop` | an `mret` with KEEP pops Xh3irq's context | `UmodeCheck` |
+| `no_utime` | `EDFCTRL` bit 2 does not open the time to U-mode | `CheckUser` |
+
+**The halt.** Three mutants take `halted` out of the tick (`halt_tick`), of the cycles
+toward it (`halt_prescale`) and of the budget's count (`halt_charge`).
+`sim/unit/tb_edf_halt.v` catches each (2026-12-16).
+
+**One fault is left out** of the script because it changes nothing: forwarding a
+result to an instruction of another window. A bubble always separates the last
+instruction of one window from the first of the next, and the run with that check
+removed for rs1 gave a trace identical to the real core's, cycle for cycle (header of
+`tools/edf_mutants.sh`). The tests stay in the core, as a guard that costs two
+comparators.
+
+## What the checks missed at first
+
+- **`latest`** (the selection picks the latest deadline) passed the first version of
+  the checker. The wrong task started first, but each earlier deadline preempted it
+  within a few cycles, so the order of events looked like EDF; only the lost time
+  gave it away. The checker allowed two ticks then. It now allows 120 cycles.
+- **`tie`** passed because `CheckEDF` never produces equal deadlines. `CheckTies` was
+  added to cover that; with ties preempting by default, the strict variant
+  `CheckTiesStrict` now catches it.
+- **Same-tick arrivals.** A review found that the checker ignored instances arriving
+  on the same tick as a start: a later deadline could start first and be preempted
+  within the tick unseen. The checker now places each tick's start to the cycle. A
+  synthetic trace of that fault now fails, whether the correction comes 45 cycles late
+  (wrong order) or 135 (too late).
+- **Bugs in the unit and the kernel.** The same review, and a second one, found
+  these, all fixed before the runs above:
+  - an overrun lost when software cleared `EDFOVR` in the same cycle;
+  - an early release counting an instance as an overrun when it was on time;
+  - the early-release wait blocking tasks with earlier deadlines;
+  - a debugger's read of `EDFNEXT` claiming a slot;
+  - task levels able to use up the register windows;
+  - slot numbers of `EDF_SLOTS` or more aliasing real slots;
+  - `OSCreateTask` doing nothing after the start;
+  - an overrun not counted when the deadline equals the period.
+- **A halt's effect on the time** was seen only on the board
+  ([results.md](results.md#what-the-board-found)), the simulations having no debugger.
+  `tb_edf_halt.v` and its three mutants now cover it.
+
+## The SoC
+
+**The shared blocks.** The blocks the two cores share have benches of their own in
+`fpga/test/`, under Icarus Verilog. `make -C fpga test` runs them; each prints `ok` or
+its first differences.
+
+| Bench | Checks |
+|---|---|
+| `tb_sram` | random traffic from both cores against a model, each read checked |
+| `tb_sio` | the same for SIO |
+| `tb_arbiter` | the same for the peripherals' arbiter |
+| `tb_monitor` | the cores increment shared counters with `lr.w` and `sc.w`; each counter must end equal to the `sc.w` that held on it. Core 1 reaches the counters through the SRAM's mirror, 64 KiB above: a write there must clear a reservation of the address below |
+| `tb_live1` | core 1 reset while its write waits in the SRAM or the arbiter: the write must not land |
+| `tb_uart` | the UART looped on itself: its bit time, FIFOs and interrupts |
+| `tb_ticks` | `soc_ticks` at five clocks: 1,000 of its microseconds must take exactly `SOC_KHZ` cycles |
+
+**The SoC whole**, on `soc_sim`:
+
+| Check | What it runs |
+|---|---|
+| `tools/check_forth.py` | a session at Escapement Forth's console; with `--i2c`, `--accel`, `--display`, its I2C examples typed unchanged; with `--faults`, the faults of U-mode |
+| `tools/check_uart.py` | Escapement's two UART examples, on its own port |
+| `tools/check_gpio.py` | the GPIO an image of Escapement's port drove |
+| `tools/check_litmus.py` | Escapement's memory-model litmus tests on the two cores |
+| `tools/check_soak.py` | the endurance test and the watchdog's two resets |
+
+Escapement's port has its own criteria, those of its `tools/pico2_check.py`, which
+`IPCPico2`, `SoakPico2`, `FIFOCoresPico2`, `FourSlotCoresPico2` and
+`ThreeSlotCoresPico2` passed on the simulated SoC
+([results.md](results.md#escapements-port-on-the-simulated-soc)).
+
+**What the SoC's checks found:**
+
+- `FIFOCoresPico2` found the SoC's one fault of the two cores' memory. Its first runs
+  lost a record of each core, and with `--tick-cycles 150` took 502 of one core's 500:
+  the SoC had no global exclusive monitor, every `sc.w` held, and both cores'
+  operations on one queue went through. With `soc_monitor.v` they pass.
+- The first simulation at 18.75 MHz found that TIMER0 counted 18 cycles to the
+  microsecond, not 18.75: the sum of `soc_ticks.v`'s thousandths overflowed 10 bits,
+  which 12.5 MHz never reaches. `tb_ticks` now covers five clocks.
+- `UpmpCheck` found that the PMP reads R from bit 2 of a region's configuration and X
+  from bit 0: the RP2350's erratum E6, which the core keeps ([umode.md](umode.md)).
+
+**Proofs.** Two of the changes that raised the frequency were checked formally with
+yosys: the CSR unit's registers and outputs are proved the same before and after the
+unit merges its own writes, and a bounded proof finds the registered copy of the top
+deadline equal to the original for 16 cycles from reset. A later equivalence check of
+the CSR unit did not conclude in five hours and was stopped; for that change the
+evidence is that every image of the benches gives the same cycles as before
+([results.md](results.md#the-soc)).
+
+## The board
+
+[fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) is the procedure, nine steps from the
+bitstream to Escapement's port on two cores. It adds what only hardware can check:
+the debugger's halt and reset against the watchdog, a single step across a KEEP
+`mret`, the time stopped under a halt, the pins. On 2026-12-16 every step passed at
+12.5 MHz and at 18.75 MHz, except step 7, the I2C, not run
+([results.md](results.md#on-the-board)).
+
+## Not verified
+
+- **The counts saturating.** 24 bits are not reached in `CheckBudget`; no run checks
+  the saturation.
+- **I2C on hardware.** The controllers pass in simulation against models of three
+  devices; no real sensor has been connected.
+- **The pins' timing on hardware.** No logic analyser has been put on `TaskLEDPico2`
+  and `TestTimerEventPico2`.
+- **The kernel clock's wrap in Escapement's port** (`TaskWrapPico2`), some 18 minutes
+  of simulated time.
+- **The watchdog against U-mode.** PMP region 3 lets a Forth word reach the watchdog,
+  so a soak of the U-mode Forth does not by itself show that the watchdog cannot be
+  stopped.
+- **Hazard3's own tests.** The changes to the core have been checked by the images
+  and benches above. Hazard3's test suite and its riscv-formal setup, under
+  `hazard3/test/`, are as imported: nothing in this repository runs them on the
+  changed core, and they model a single register file.
