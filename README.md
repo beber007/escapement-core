@@ -112,9 +112,8 @@ verified.
 
 Version 0.1. The scheduler, register windows, budgets and U-mode support are built,
 verified in simulation, and run on a ULX3S 85F at 18.75 MHz, the SoC's clock (and
-earlier at 12.5 MHz). Every check in `fpga/BOARD-CHECKS.md` passed on the board except
-the I2C check, which is waiting for a sensor, and the parts of the pins' check that
-need a finger on a button and a jumper on the header. The board matched the simulated cycle
+earlier at 12.5 MHz). Every check in `fpga/BOARD-CHECKS.md` passed on the board, the I2C
+with a Grove hub's SHT4x on 2026-12-17. The board matched the simulated cycle
 counts, and found one bug the simulation could not: the scheduler's clock kept running
 while the debugger halted the core. It now stops.
 

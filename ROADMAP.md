@@ -12,12 +12,12 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | | The scheduler in the core, register windows, early release, budgets | done |
 | | A two-core SoC that runs Escapement's port unchanged | done |
 | | Tasks and Escapement Forth in U-mode | done |
-| 1 | The board: the simulation's figures on a ULX3S | done, except the I2C check |
+| 1 | The board: the simulation's figures on a ULX3S | done |
 | 2 | A faster clock, set in one place: 18.75 MHz | done |
 | 3 | Version 0.1, with the board's results | this version |
 | 4 | Starting from the flash | done |
 | 5 | The board's SDRAM | done |
-| 6 | Inputs and more peripherals | done, except the board check |
+| 6 | Inputs and more peripherals | done |
 | 7 | The console over Bluetooth | planned |
 | 8 | A Tiny Tapeout tile | planned |
 | 9 | All of Escapement on the core's scheduler | planned |
@@ -42,10 +42,11 @@ to the kernel.
 ### 6. Inputs and more peripherals
 
 Done: GPIO_IN reads the board's buttons and the pins driven, and the Forth reaches SIO
-in U-mode through a system call; in the simulation, the pins' interrupts, the PWM and
-SPI0 ([fpga/README.md](fpga/README.md#the-pins)). A pin's edge releases a task of the
-kernel (`EDF_DEVICES`, [docs/edf.md](docs/edf.md#the-kernel)). To come: the board
-check of the three (BOARD-CHECKS.md, step 10) and the Forth's words for them.
+in U-mode through a system call; the pins' interrupts, the PWM and SPI0, checked on
+the board on 2026-12-17 ([fpga/README.md](fpga/README.md#the-pins)). A pin's edge
+releases a task of the kernel (`EDF_DEVICES`, [docs/edf.md](docs/edf.md#the-kernel)).
+The Forth drives the PWM and SPI0 with escapement-forth's `examples/pwm.fs` and
+`examples/spi.fs`, which run on a Pico 2 too.
 
 ### 7. The console over Bluetooth
 
@@ -103,7 +104,7 @@ The work is in Escapement's repository, on a branch, through its pull requests.
 Escapement, this core and escapement-forth move together
 ([docs/ideas.md](docs/ideas.md), "The three projects together").
 
-**Now.** The I2C check with a sensor, then version 0.1.
+**Now.** Version 0.1.
 
 **Soon after 0.1.**
 

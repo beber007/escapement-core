@@ -32,6 +32,7 @@
 #endif
 #define TICK_US       (EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */
+#define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
 
@@ -618,6 +619,25 @@ static void Console(void *restarted)
   else
 #endif
   ForthPrintText("\nEscapement Forth\n");
+  /* A word BOOT, saved, runs at a cold start, unless a Ctrl-C comes within BOOT_WAIT, as
+  ** on the Pico (escapement-forth's pico/console.c): one that stops the console would
+  ** otherwise hold it at every start. */
+  if (!restarted && ForthFind("boot",4) != NULL) {
+     uint32_t start = ForthNow();
+     int skipped = 0;
+     ForthPrintText("boot, Ctrl-C to skip\n");
+     while (!skipped && ForthNow() - start < BOOT_WAIT) {
+        Pump();
+        skipped = Breaks > 0;
+     }
+     InputTail = InputHead;   /* what was typed meanwhile dropped */
+     Breaks = 0;
+     if (!skipped) {
+        Send(' ');
+        ForthInterpret("boot");
+        Drain();
+     }
+  }
   for (;;) {
      char c;
 #ifdef EDF_UMODE

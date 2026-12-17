@@ -67,8 +67,8 @@ board.
 - 22.0 cycles from a task's arrival to its first instruction on the bench, 23.0 on
   the board, 8.3 when released a tick early; 480.9 for Escapement's hard kernel in
   software on the same bench ([docs/results.md](docs/results.md)).
-- Every board check passed at 12.5 MHz and at 18.75 MHz, except the I2C check, not
-  run.
+- Every board check passed at 12.5 MHz and at 18.75 MHz; the I2C's at 18.75 MHz, with
+  a Grove hub's SHT4x on 2026-12-17.
 
 ### Known limits
 

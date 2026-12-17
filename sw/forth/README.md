@@ -49,6 +49,14 @@ header last, so that a reset meanwhile leaves the store empty, and reads the sto
 back to check it; `UNSAVE` empties it. The build's sum, `ForthBuild`, is that of the
 image's code: a store from another build is not loaded.
 
+A saved word named `boot` runs at a cold start, as on the Pico, unless a Ctrl-C comes
+within 2 s. With the Forth's image in the flash (`tools/mkflash.py`, "Booting from the
+flash" in [fpga/README.md](../fpga/README.md)) and the bitstream there too, the board
+then runs its words from power-on, with nothing loaded over USB. On 2026-12-17,
+`i2c.fs`, `hub.fs` and `oled.fs` on I2C0, with a `boot` that attaches their three
+words, showed the Grove hub's values on its display after the board was unplugged and
+plugged in again.
+
 ## Run
 
 On the simulated SoC, with the keyboard as the console (Ctrl-] quits):

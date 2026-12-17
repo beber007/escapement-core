@@ -343,8 +343,13 @@ Escapement's port has its own criteria, those of its `tools/pico2_check.py`, whi
   It also found that the boot ROM ran the SRAM as it was when the flash stayed busy,
   and that the image's sum left out its entry point. The ROM now stops in both cases;
   `soc_sim` booted an image with its entry moved by 4 bytes, and one with a bit of a
-  word changed, and neither ran (2026-12-17). No model keeps the flash busy, so the
-  first case is not run.
+  word changed, and neither ran; on the board, `MemCheck` booted from the flash and
+  ended with no error, and with its entry moved core 0 stayed in the ROM's `fail`
+  (2026-12-17). `soc_sim --flash-busy` keeps the flash busy: busy for 300,000 cycles,
+  the ROM waited, then booted `LatencyEDFW` from the flash (23.0 cycles); busy for
+  ever, `LatencyEDFW` loaded into the SRAM did not run in 80 million cycles, where the
+  ROM's 2^20 reads of the status take 53.5 million, 51 cycles each, and the old ROM
+  would have started it.
 - The board found that the SDRAM's controller took each beat of a read a cycle late:
   every word's second halfword read twice. The two SDRAM models, `test/sdr_sdram.v` and
   `soc_sim`'s, had made the controller's mistake and passed it. Both were fixed with

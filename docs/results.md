@@ -501,10 +501,14 @@ far-memory, 60d488c and the arrays' placement.
 | Booting from the flash | `MemCheck` written at 0x400000 by `FlashWrite`, 0 errors; the bitstream loaded again, it ran alone and passed |
 | With an image in the flash | `LatencyEDFW` 23.0 through `tools/fpga_run.py`; `SoakEDFHang` and `SoakEDFForce` pass, the watchdog's resets starting the debugger's image again |
 | `GpioCheck`, without a finger | 13 interrupts, 0 failed, 0 of the button |
+| `GpioCheck`, FIRE1 pressed in a wait of 30 s | 18 interrupts, 0 failed, 5 of the button |
 | `PwmCheck` | 8 wraps, 0 failed, 6,000 cycles a period, shares of 250, 750 and 250 thousandths |
 | `SpiCheck`, without the jumper | 8 frames, 0 failed, the data in high |
+| `SpiCheck`, gp[6] wired to gn[6] | 8 frames, 0 failed, the bytes sent read back at 9.375 MHz |
 | `DeviceTask`, `DeviceTaskW` | 20 edges, 20 instances, 0 failed; 84 and 64 cycles from the pin's write to the task, at every edge |
 | The Forth, its data in the SDRAM | the console, the pins, `SAVE` kept across a reload, `UNSAVE` |
+| I2C0, a Grove hub on J1 | `i2c.fs`: $3C, $44 and $53 found; `sht4x.fs` on I2C0: 20.35 C and 42.55 %, every second, 0 bad |
+| The same hub, `hub.fs` and `oled.fs` on I2C0 | the SHT4x's and the ADXL345's values shown on the display |
 
 The loop of 100,000 `DO LOOP` turns took 0.659 s with the Forth's data in the SRAM,
 0.707 s in the SDRAM behind its cache, and 1.487 s in the SDRAM without the cache.

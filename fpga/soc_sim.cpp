@@ -672,7 +672,7 @@ void usage() {
 		"               [--input FILE [--paced] [--input-after N]]\n"
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
 		"               [--tick-cycles N] [--pins VALUE] [--pins-at CYCLE VALUE]...\n"
-		"               [--spi-loop] [--spi-log] [--flash FILE]\n"
+		"               [--spi-loop] [--spi-log] [--flash FILE] [--flash-busy CYCLE]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With a latency image's Results, of 5 words, stops once it counts N instances\n"
 		"  (default 100) and prints them; with a check's, once its marker is written. --symbol: the word at NAME, printed at the end. --dump NAME\n"
@@ -692,7 +692,9 @@ void usage() {
 		"  --spi-loop: SPI0's data out wired to its data in, in place of the flash that\n"
 		"  answers $9F there. --spi-log: each byte on SPI0, to stderr. --flash FILE: the\n"
 		"  image core 0 boots, at 0x400000 in the flash (tools/mkflash.py); the SRAM\n"
-		"  then starts at 0, the ELF giving only the symbols, and --set is refused.\n");
+		"  then starts at 0, the ELF giving only the symbols, and --set is refused.\n"
+		"  --flash-busy CYCLE: the flash busy from the start until that cycle, as after\n"
+		"  an erase a reset cut short; the ROM waits 2^20 reads of its status at most.\n");
 	exit(2);
 }
 
@@ -715,6 +717,7 @@ int main(int argc, char **argv) {
 	uint32_t tick_cycles = 0;
 	uint32_t pins = 0;
 	const char *flash_image = nullptr;
+	uint64_t flash_busy = 0;
 	std::vector<std::pair<uint64_t, uint32_t>> pins_at;
 	bool spi_loop = false, spi_log = false;
 	for (int i = 1; i < argc; ++i) {
@@ -755,6 +758,8 @@ int main(int argc, char **argv) {
 			pins = strtoul(argv[++i], nullptr, 0);
 		else if (a == "--flash" && i + 1 < argc)
 			flash_image = argv[++i];
+		else if (a == "--flash-busy" && i + 1 < argc)
+			flash_busy = strtoull(argv[++i], nullptr, 0);
 		else if (a == "--pins-at" && i + 2 < argc) {
 			uint64_t at = strtoull(argv[++i], nullptr, 0);
 			pins_at.emplace_back(at, strtoul(argv[++i], nullptr, 0));
@@ -913,6 +918,10 @@ int main(int argc, char **argv) {
 			return 2;
 		}
 		std::copy(bytes.begin(), bytes.end(), flash.mem.begin() + 0x400000);
+	}
+	if (flash_busy) {
+		flash.status = 1;
+		flash.busy_until = flash_busy;
 	}
 	Sdram sdram;
 

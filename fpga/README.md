@@ -212,6 +212,7 @@ one loaded into the SRAM.
 | `--spi-loop` | SPI0's data out wired to its data in, as the board's jumper |
 | `--spi-log` | print each byte on SPI0 to stderr |
 | `--flash FILE` | a boot image of `tools/mkflash.py` at 0x400000 in the flash, which core 0 boots; the ELF then gives only the symbols |
+| `--flash-busy CYCLE` | the flash busy from the start until that cycle, as after an erase cut short by a reset; the ROM gives up after 2^20 reads of its status |
 
 With an image that has `Results`, `soc_sim` exits with status 1 if it runs out of
 cycles before the instances asked for.
