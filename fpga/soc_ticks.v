@@ -6,7 +6,7 @@
 // Software writes cycles from the RP2350's reference clock, 12 for its 12 MHz. 12 is
 // taken here as "a microsecond" of the SoC's own clock, KHZ: KHZ / 1000 cycles, and
 // one more each time the thousandths left over add up to a whole cycle, so that the
-// ticks are a microsecond on average, each within a cycle of it; at 12.5 MHz, 12 and 13
+// ticks are a microsecond on average, each within a cycle of it; at 18.75 MHz, 18 and 19
 // in turn. Any other value is its cycles exactly, as soc_sim's --tick-cycles sets.
 
 `default_nettype none

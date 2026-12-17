@@ -12,7 +12,7 @@
 // It differs from the PL011 where software on the RP2350 does not look:
 //   - It leaves reset as the console wants it, so that a program that does not set it
 //     up, Escapement Forth among them, finds it working: enabled, FIFOs on, 115,200
-//     baud at the SoC's 12.5 MHz (IBRD 6, FBRD 50).
+//     baud at the SoC's clock (soc.v; IBRD 10, FBRD 11 at 18.75 MHz).
 //   - IBRD and FBRD apply at once, not at the next write to LCR_H.
 //   - A byte received without its stop bit is dropped, where the PL011 keeps it with
 //     its framing error; DR reads its byte alone, no error bits. RSR keeps the overrun

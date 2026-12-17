@@ -14,8 +14,8 @@
 // and keeps the bus held; a byte read into a full RX FIFO is lost, RX_OVER set.
 //
 // The counts of SCL's high and low times are in cycles of the RP2350's clk_sys at 150 MHz,
-// whatever the SoC's clock: each of its cycles counts as WEIGHT of them. At 12.5 MHz,
-// WEIGHT is 12, and the counts that make 100 kHz on a Pico 2 make 100 kHz here.
+// whatever the SoC's clock: each of its cycles counts as WEIGHT of them. At 18.75 MHz,
+// WEIGHT is 8, and the counts that make 100 kHz on a Pico 2 make 100 kHz here.
 //
 // held is the controller's bit of RESETS: while it is set, the registers read 0, writes
 // are dropped and the controller is at its reset values, as on the RP2350.

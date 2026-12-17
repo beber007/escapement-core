@@ -450,7 +450,7 @@ word stalled for good, while a slot carries 4 words. `EDFRUN`, which U-mode may 
 counts the cycles of the task on top: the check at NEXT becomes one CSR read against
 a budget in cycles, and a trial's measure a difference of two reads, the kernel's
 entries left out. That needs no hardware, only a hook for the platform in
-`src/forth.c`. Limits: `EDFRUN` saturates at 2^24 cycles, 1.3 s at 12.5 MHz, and the
+`src/forth.c`. Limits: `EDFRUN` saturates at 2^24 cycles, 0.9 s at 18.75 MHz, and the
 8 us a release costs, measured with the kernel's entries in, must be measured again.
 With the Forth on Escapement v0.2, and the masking measured.
 
@@ -467,15 +467,16 @@ written today; they are designed together with the bit that clears a release
   `EDFLEAD` must not apply to it, though the comparison includes it today. One time
   waits per slot, where Escapement's alarms take several.
 - **A release by a device's interrupt line**, for #65's `on-i2c` and edges. A register
-  per slot names a line; while the line is high and the slot neither active nor
-  waiting, the unit arms `pending`, and the server then releases it, one a cycle, as
-  now: no new path before the selection. On an edge instead, a task cut by its budget
-  before it clears its device would leave the line high, and the slot would never run
-  again. A line stuck high is bounded by the server but starves the other events, so a
-  count of such releases goes with it. The gain is not latency, some 4 to 5 us down to
-  2 at 12.5 MHz, but no ISR at all: none preempts a task of an earlier deadline, and
-  the Forth in U-mode needs no ISR in C. The U-mode task clears its device through PMP
-  region 3. About 7 FF and 20 LUT a slot. Escapement's `OSScheduleSuspendedTask`, which
-  picks a task among several per event, does not map onto it: it is for an event of one
-  slot, as the Forth's are. Today no device has a line to give: the I2C has no
-  interrupt, GPIO_IN has none yet, the console polls the UART.
+  per slot names a line; while the line is high and the slot neither active nor waiting,
+  the unit arms `pending`, and the server then releases it, one a cycle, as now: no new
+  path before the selection. On an edge instead, a task cut by its budget before it
+  clears its device would leave the line high, and the slot would never run again. A
+  line stuck high is bounded by the server but starves the other events, so a count of
+  such releases goes with it. The gain is not latency, some 4 to 5 us down to 2 at 12.5
+  MHz (2.7 to 3.3 down to 1.3 at 18.75), but no ISR at all: none preempts a task of an
+  earlier deadline, and the Forth in U-mode needs no ISR in C. The U-mode task clears
+  its device through PMP region 3. About 7 FF and 20 LUT a slot. Escapement's
+  `OSScheduleSuspendedTask`, which picks a task among several per event, does not map
+  onto it: it is for an event of one slot, as the Forth's are. Today no device has a
+  line to give: the I2C has no interrupt, GPIO_IN has none yet, the console polls the
+  UART.

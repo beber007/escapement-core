@@ -187,8 +187,10 @@ and are not run.
 `UARTEchoPico2.elf` and `UARTSendersPico2.elf` use the PL011 as on the Pico 2, set for
 a 12 MHz clock: open the serial port at 180,000 baud at 18.75 MHz, not 115,200. Escapement's
 `tools/pico2_uart.py` holds them to the criteria `tools/check_uart.py` applies in the
-simulation; its overrun check halts the core through OpenOCD, which takes the same
-FT231X: whether the port can stay open meanwhile is to be seen.
+simulation, but loads through a Debug Probe. On the ULX3S, load each as the Forth above,
+give the FT231X back with `openFPGALoader -b ulx3s --detect`, then hold the port to the
+same criteria (done on 2026-12-16, README.md, "On the board"). Its overrun check halts
+the core while bytes come, which takes the FT231X from the port: not run here.
 
 ## Afterwards
 

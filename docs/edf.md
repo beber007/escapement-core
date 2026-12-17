@@ -240,8 +240,8 @@ first, as the scheduler's lines come before the timer; and not at all while the 
 keeps the interrupts off, a case left to the SoC's watchdog. A budget of 0 sets no
 bit, and the cycles are still counted. At `EDFDONE` the count goes to `EDFMAX` if it is
 higher: the longest instance, which Escapement measures in software with `WCET=1`.
-The counts saturate at 2^24 - 1 cycles, 1.3 s at 12.5 MHz and 112 ms at 150 MHz: a
-count at that value means at least that.
+The counts saturate at 2^24 - 1 cycles, 0.9 s at the SoC's 18.75 MHz and 112 ms at 150
+MHz: a count at that value means at least that.
 
 In `sw/edf`, `OSSetBudget(slot, ticks)` sets a budget, `OSSetBudgetHook` the hook,
 which by default lets the task go on, unlike an overrun's; `OSGetBudgetOverruns`,

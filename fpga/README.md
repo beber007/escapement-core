@@ -392,6 +392,8 @@ TICK_US=8`, a tick of 150 cycles, placed and routed at 22.29 to 23.33 MHz on see
 | 9. `IPCPico2`, `FIFOCoresPico2`, `SoakPico2` | pass |
 | 9. `LitmusPico2`, 20 s | 445,664 rounds of each test, none weak |
 | 9. `FourSlotCoresPico2`, `ThreeSlotCoresPico2` | overrun, as at 12.5 MHz: 23 and 22 reads ("Escapement's port") |
+| 9. `UARTEchoPico2`, 180,000 baud | a line, the 256 byte values and 64 lines on each other's heels sent back whole |
+| 9. `UARTSendersPico2`, 20 s | 31,127 lines on the port, every one whole, of 33,523 queued by the halt |
 
 Escapement's soft kernel, the same evening at 18.75 MHz: `make -C sw/edf port
 PORT_KERNEL=SOFT`, against v0.2.0, the bitstream of the run above.

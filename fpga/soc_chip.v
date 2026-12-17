@@ -10,7 +10,7 @@
 //              the SoC's pins are fixed, so they do nothing
 //
 // and those Escapement's port to the RP2350 waits on as it sets its clocks up, so that
-// it runs unchanged. The SoC has one clock, 12.5 MHz from the board's PLL: these change
+// it runs unchanged. The SoC has one clock, from the board's PLL (clock.mk): these change
 // nothing, and say ready at once.
 //
 //   0x40010000 CLOCKS: its first 32 words written and read back, but CLK_REF_SELECTED

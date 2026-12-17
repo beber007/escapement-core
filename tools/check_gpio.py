@@ -12,9 +12,9 @@ SoC's timer's, SOC_KHZ / 1000 cycles each on average by default (fpga/clock.mk,
 fpga/soc_ticks.v); for --blink, the first SKIP of them, 5 ms by default, are left out,
 as the suite runs 5 to 20 ms before it looks. Exit 1 on any failure.
 
-The kernel's own delays are cycles, which the SoC runs 12.5 to the microsecond, at its
-12.5 MHz, where a Pico 2 runs 150: 700 cycles from an alarm to a pin are 4.7 us there
-and 58 us here, past 2 % of a millisecond. --chip-mhz 150 counts each span's distance
+The kernel's own delays are cycles, which the SoC runs 18.75 to the microsecond, at its
+18.75 MHz, where a Pico 2 runs 150: 700 cycles from an alarm to a pin are 4.7 us there
+and 37 us here, past 2 % of a millisecond. --chip-mhz 150 counts each span's distance
 from its want in the chip's time instead, the cycles it took over the chip's frequency:
 the time base, the timer's microsecond, is the same on both.
 """
