@@ -285,6 +285,11 @@ frequencies are given they are seeds 1 to 3; the others are one seed.
 | four changes to the core's stall and its PMP (below) | 46,032 | | | 20.88, 21.53, 21.73 | 2026-12-15 |
 | U-mode, the bus's error, HREADY, TIMER0's half cycle | 45,980 | 9,214 | 132 | 22.96, 21.31, 21.07 | 2026-12-16 |
 | the same, built for 18.75 MHz | | | | 22.29, 23.33, 22.86 | 2026-12-16 |
+| the flash's QMI and the boot ROM, the SDRAM's controller, its arbiter | | | | 21.82, 21.89, 22.60 | 2026-12-17 |
+| the SDRAM's cache, 4 KiB | 45,462 (54 %) | | 137 | 21.35, 21.42, 22.08 | 2026-12-17 |
+| the same at speed grade 7, the board's | | | | 24.46, 23.77, 24.08 | 2026-12-17 |
+| IO_BANK0's interrupts, the PWM, SPI0 | 47,738 (57 %) | 10,553 | 137 | 21.13, 21.24, 20.49 | 2026-12-17 |
+| two fixes, the arbiter and the QMI (verification.md) | 47,738 (57 %) | 10,553 | 137 | 22.86, 21.74, 21.92 | 2026-12-17 |
 
 Notes on the rows:
 
@@ -305,6 +310,9 @@ Notes on the rows:
 - **The margin.** At 18.75 MHz the worst seed leaves 19 % of margin. The board's chip
   is marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
   frequencies are on the safe side.
+- **The flash, the SDRAM and the pins** cost no path of their own: the critical paths
+  stay in the cores, from a register file or the multiplier. The frequency moves with
+  placement, 20.49 to 22.86 MHz for one logic within a day.
 - **The router.** `--router router2` was slower here: on U-mode alone, its three seeds
   still had thousands of wires overused after 100 minutes, where router1 finishes in
   under an hour, and they were stopped. router1 stays, though one of its seeds once
@@ -473,6 +481,37 @@ v0.2.0, the bitstream of the run above.
 | `LatencyPico2` | **573.0 cycles**, 571 to 573; the hard kernel 460.0 |
 | `SoakPico2`, `IPCPico2`, `FIFOCoresPico2` | pass `pico2_check.py`'s criteria |
 | `SoakFirmPico2` | passes `SoakPico2`'s criteria; over 30 s its (m,k)-firm task ran 2,403 mandatory and 3,407 optional instances, dropped 196, no error, 4,117 us at worst from an arrival to the end |
+
+### The flash, the SDRAM and the pins
+
+On 2026-12-17, the same board at 18.75 MHz, the SoC with the QMI, the SDRAM and its
+cache, and the pins' blocks, built on f6bbdce with those changes not yet committed,
+placed and routed for speed grade 6 at 21.25 MHz, then again with the two fixes of
+[verification.md](verification.md#the-soc) at 21.38 MHz. Every check below passed on the second, except `DeviceTask` without
+windows and the watchdog's resets, run on the first only; `MemDual` ran on the second
+only. Escapement Forth from its branch
+far-memory, 60d488c and the arrays' placement.
+
+| Check | Result |
+|---|---|
+| `LatencyEDFW` | 23.0 cycles, every instance 23: the new blocks cost the scheduler nothing |
+| `MemCheck` | the flash's ID 9d6018, XIP and direct mode agree, a sector erased and programmed; 2,047 words of the SDRAM: 0 errors |
+| `MemAll` | all 8,388,608 words of the SDRAM: 0 errors |
+| `MemDual` | both cores on the SDRAM for 10 s: 275 passes each, 0 errors, each core reading some 140,000 of the other's words |
+| Booting from the flash | `MemCheck` written at 0x400000 by `FlashWrite`, 0 errors; the bitstream loaded again, it ran alone and passed |
+| With an image in the flash | `LatencyEDFW` 23.0 through `tools/fpga_run.py`; `SoakEDFHang` and `SoakEDFForce` pass, the watchdog's resets starting the debugger's image again |
+| `GpioCheck`, without a finger | 13 interrupts, 0 failed, 0 of the button |
+| `PwmCheck` | 8 wraps, 0 failed, 6,000 cycles a period, shares of 250, 750 and 250 thousandths |
+| `SpiCheck`, without the jumper | 8 frames, 0 failed, the data in high |
+| `DeviceTask`, `DeviceTaskW` | 20 edges, 20 instances, 0 failed; 84 and 64 cycles from the pin's write to the task, at every edge |
+| The Forth, its data in the SDRAM | the console, the pins, `SAVE` kept across a reload, `UNSAVE` |
+
+The loop of 100,000 `DO LOOP` turns took 0.659 s with the Forth's data in the SRAM,
+0.707 s in the SDRAM behind its cache, and 1.487 s in the SDRAM without the cache.
+
+**What the board found.** The SDRAM's first controller read each word's second
+halfword twice: it took each beat of a burst a cycle late, a mistake the two SDRAM
+models of the simulation shared ([verification.md](verification.md#the-soc)).
 
 ### Not run on the board
 

@@ -7,14 +7,14 @@ This directory holds only the platform, the part a Forth port must provide.
 | File | |
 |---|---|
 | `platform_core.c` | the platform: the console on the UART, the time, the slots' tasks, the pins, and in U-mode the PMP and the faults |
-| `forth_u.ld` | the linker script of the U-mode build: code and the kernel's data in the low 32 KiB of SRAM, the U-mode stack and the Forth's data in the high 32 KiB |
+| `forth_u.ld` | the linker script of the U-mode build: code and the kernel's data in the low 32 KiB of SRAM, the U-mode stack and what the Forth keeps in the SRAM in the high 32 KiB, the rest in the SDRAM |
 | `Makefile` | |
 
 ## Build
 
 You need `riscv64-elf-gcc` and a checkout of escapement-forth at the commit
-`../deps.mk` names, one whose `src/forth.h` lets a platform set the dictionary's
-size.
+`../deps.mk` names, one whose `src/forth.h` lets a platform set the dictionary's size
+and place its arrays (`FORTH_KEEP_FAR`, `FORTH_KEEP_WORDS`).
 
 ```sh
 make -C sw/forth                    # build/forth.elf: the words in U-mode
@@ -22,8 +22,32 @@ make -C sw/forth machine            # build-m/forth.elf: all in M-mode
 make -C sw/forth FORTH=<dir>        # another checkout than ~/projects/escapement-forth
 ```
 
-The build prints the size of each section. The dictionary is cut to fit 64 KiB: 384
-words, 3,072 bytes of names, and 4,096 cells of code in M-mode, 3,584 in U-mode.
+The build prints the size of each section.
+
+## Memory
+
+In U-mode the Forth's data lies in the SDRAM, behind its cache
+([fpga/README.md](../../fpga/README.md#the-sdram)), at the Pico's sizes: 1,024 words,
+16,384 cells of code, 8 KiB of names. The SRAM keeps the code, the kernel, the U-mode
+stack and the Forth's few globals. PMP region 0 opens the flash's XIP and the SDRAM's
+first 16 MiB to U-mode ([docs/umode.md](../../docs/umode.md)). `SDRAM=` chooses the
+split:
+
+| `SDRAM=` | In the SDRAM | Words | Cells of code | 100,000 turns of `DO LOOP` |
+|---|---|---:|---:|---:|
+| `all`, the default | the dictionary, the code, the names, the contexts | 1,024 | 16,384 | 0.707 s |
+| `words` | the dictionary, the names, the PAD, the control stack | 1,024 | 3,584 | 0.664 s |
+| `far` | the names, the PAD, the control stack | 384 | 3,584 | 0.664 s |
+
+All in the SRAM, as before the SDRAM, the loop took 0.659 s; without the cache, 0.732 s
+with `words` and 1.487 s with `all` (on the board, 2026-12-17). The M-mode build keeps
+all in the SRAM, cut to 384 words and 4,096 cells of code.
+
+**`SAVE`** keeps the dictionary in the flash's last 128 KiB, from 0xfe0000, and a
+cold start reloads it, as on the Pico. It writes through the QMI's direct mode, its
+header last, so that a reset meanwhile leaves the store empty, and reads the store
+back to check it; `UNSAVE` empties it. The build's sum, `ForthBuild`, is that of the
+image's code: a store from another build is not loaded.
 
 ## Run
 

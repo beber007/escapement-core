@@ -17,6 +17,8 @@ This page describes the SoC and how to build, simulate and run it.
 - [The simulated SoC](#the-simulated-soc)
 - [The clock](#the-clock)
 - [Memory](#memory)
+- [Booting from the flash](#booting-from-the-flash)
+- [The SDRAM](#the-sdram)
 - [The bus](#the-bus)
 - [The console](#the-console)
 - [The I2C buses](#the-i2c-buses)
@@ -34,8 +36,10 @@ This page describes the SoC and how to build, simulate and run it.
 | File | Block |
 |---|---|
 | `soc.v` | the SoC: two cores, the debug module, the address decoding |
-| `soc_rom.v`, `core1_rom.S`, `core1_rom.vh` | core 1's boot ROM |
+| `soc_rom.v`, `rom.S`, `rom.vh` | the boot ROM of both cores |
 | `soc_sram.v` | 64 KiB of SRAM with four ports |
+| `soc_qmi.v` | QMI: the flash through the XIP, and its direct mode |
+| `soc_sdram.v` | the SDRAM's controller and its 4 KiB cache |
 | `soc_arbiter.v` | the peripherals' bus, shared by the two cores |
 | `soc_monitor.v` | the SRAM's global exclusive monitor |
 | `soc_uart.v` | UART0, an Arm PL011 as on the RP2350 |
@@ -43,6 +47,9 @@ This page describes the SoC and how to build, simulate and run it.
 | `soc_chip.v` | the other registers of the RP2350 that software reaches |
 | `soc_timer.v`, `soc_ticks.v` | TIMER0 and its microsecond |
 | `soc_sio.v` | SIO: CPUID, the GPIO, the FIFOs between the cores, the soft interrupts |
+| `soc_io.v` | IO_BANK0: each pin's function and its interrupts |
+| `soc_pwm.v` | the PWM slices of the pins brought out |
+| `soc_spi.v` | SPI0, an Arm PL022 |
 | `soc_watchdog.v` | the RP2350's watchdog |
 | `top.v`, `clock.mk` | the board's top level: the PLL, the reset, the pins; the clock's setting |
 | `soc_sim.cpp` | the same SoC simulated by CXXRTL |
@@ -55,8 +62,9 @@ the RP2350 with Xh3edf, 8 slots, and 16 register windows
 (`ESCAPEMENT_FPGA`), so it fits in block RAM. Hazard3's debug module serves both
 cores, reached through the ECP5's own JTAG port.
 
-- Core 0 starts at 0x20000000.
-- Core 1 starts in its ROM, held in reset while the PSM's FRCE_OFF says so.
+- Core 0 starts in the ROM, which boots it from the flash or the SRAM
+  ([Booting from the flash](#booting-from-the-flash)).
+- Core 1 starts in the ROM too, held in reset while the PSM's FRCE_OFF says so.
 - Each core's `h3.unblock` wakes both.
 - Of the PMP's eight dynamic regions each core keeps four, 0 to 3; regions 4 to 7,
   and the RP2350's hardwired 8 to 10, are off. Escapement's stack guard takes region
@@ -79,20 +87,25 @@ aliases: the address plus 0x1000 XORs the value written into the register, plus
 
 | Address | Block | Notes |
 |---|---|---|
-| 0x00000000 | core 1's ROM, 64 words | on core 1's instruction port only |
+| 0x00000000 | boot ROM, 128 words | on the cores' instruction ports only |
+| 0x10000000 | the flash through the XIP, 16 MiB | read only; a read while the direct mode is on gets ERROR |
+| 0x11000000 | SDRAM, 32 MiB, cached | through 0x12ffffff; the RP2350's second QMI window |
 | 0x20000000 | SRAM, 64 KiB | mirrored through 0x2fffffff |
 | 0x40000000 | SYSINFO: CHIP_ID | aliases |
 | 0x40010000 | CLOCKS | aliases; ready at once, changes nothing |
 | 0x40018000 | PSM: FRCE_OFF bit 24, PROC1 | aliases; holds core 1 in reset; set at reset |
 | 0x40020000 | RESETS: RESET, RESET_DONE | aliases; bits 4 and 5 hold the I2C controllers in reset |
-| 0x40028000 | IO_BANK0 | aliases; a word, does nothing |
+| 0x40028000 | IO_BANK0 | aliases; FUNCSEL and the interrupts of the pins the board has |
 | 0x40038000 | PADS_BANK0 | aliases; a word, does nothing |
 | 0x40048000 | XOSC | aliases; ready at once |
 | 0x40050000 | PLL_SYS | aliases; locked at once |
 | 0x40070000 | UART0 (PL011) | no aliases |
+| 0x40080000 | SPI0 (PL022) | no aliases |
 | 0x40090000 | I2C0 | no aliases |
 | 0x40098000 | I2C1 | no aliases |
+| 0x400a8000 | PWM, slices 1, 2 and 4 | aliases |
 | 0x400b0000 | TIMER0 | aliases |
+| 0x400d0000 | QMI: DIRECT_CSR, DIRECT_TX, DIRECT_RX | aliases |
 | 0x400d8000 | WATCHDOG | aliases |
 | 0x40108000 | TICKS: the TIMER0 and watchdog generators | aliases |
 | 0xd0000000 | SIO, a port for each core | no aliases; its 4 KiB mirrored through 0xdfffffff |
@@ -103,15 +116,16 @@ there faults (cause 5 or 7) instead of reading 0 or vanishing. Inside the range 
 drops what is written. The headers of the `soc_*.v` files list each block's registers
 and what it leaves out.
 
-The SoC has no flash and does not use the board's SDRAM: an image is loaded into the
-SRAM through the debugger and is lost at power-off. Both are on the roadmap
-([ROADMAP.md](../ROADMAP.md), steps 4 and 5).
+The flash and the SDRAM are the board's: a 16 MiB IS25LP128, which also holds the
+bitstreams, and a 32 MiB SDR SDRAM.
 
 ## Interrupts
 
 | Line | Source | Core |
 |---|---|---|
 | IRQ 0 to 3 | TIMER0's four alarms | core 0 |
+| IRQ 8 | PWM_IRQ_WRAP_0, a slice's wrap | core 0 |
+| IRQ 21 | IO_IRQ_BANK0, the pins' levels and edges | core 0 |
 | IRQ 33 | UART0 | core 0 |
 | IRQ 46 to 51 | none: spare lines that software forces (Escapement's soft timer is 46) | |
 | IRQ 64 to 79 | Xh3edf's 16 preemption levels | each core's own unit |
@@ -153,7 +167,7 @@ Other targets of `fpga/Makefile`:
 |---|---|
 | `make sim` | builds `build-sim/soc_sim`, the SoC simulated |
 | `make test` | runs the block benches ([Tests](#tests)) |
-| `make rom` | assembles `core1_rom.S` into `core1_rom.vh`, which is kept in the repository so that the bitstream needs no RISC-V toolchain |
+| `make rom` | assembles `rom.S` into `rom.vh`, which is kept in the repository so that the bitstream needs no RISC-V toolchain |
 | `make clean` | removes `build-*` |
 
 ## The simulated SoC
@@ -169,7 +183,14 @@ fpga/build-sim/soc_sim sw/edf/build-fpga/LatencyEDFW.elf
 
 The UART's lines are those of a terminal: what the SoC sends goes to stdout. On each
 I2C bus are the devices of Escapement Forth's bench, a SHT4x at $44, an ADXL345 at
-$53 and a display at $3C, answering at the level of the lines.
+$53 and a display at $3C, answering at the level of the lines. On SPI0 is a flash that
+answers its identification.
+
+The board's flash and SDRAM are models at the level of their pins, written apart from
+those of `test/` so that each checks the other's reading of the datasheets: an
+IS25LP128, erased unless `--flash` gives it an image, and an SDRAM that counts any
+command it should not take. Without `--flash` the ROM finds no image and starts the
+one loaded into the SRAM.
 
 | Option | Does |
 |---|---|
@@ -187,6 +208,10 @@ $53 and a display at $3C, answering at the level of the lines.
 | `--peek NAME`, `--peek-every N` | print a signal by its CXXRTL name at the end, and every N cycles |
 | `--tick-cycles N` | make the timers' microsecond N cycles, whatever the image sets; 150 is a Pico 2's |
 | `--pins VALUE` | the levels brought to the pins, which GPIO_IN reads; 0 unless given |
+| `--pins-at CYCLE VALUE` | the pins' levels from that cycle on, a button pressed or let go |
+| `--spi-loop` | SPI0's data out wired to its data in, as the board's jumper |
+| `--spi-log` | print each byte on SPI0 to stderr |
+| `--flash FILE` | a boot image of `tools/mkflash.py` at 0x400000 in the flash, which core 0 boots; the ELF then gives only the symbols |
 
 With an image that has `Results`, `soc_sim` exits with status 1 if it runs out of
 cycles before the instances asked for.
@@ -241,14 +266,86 @@ on its bus; the SoC does not.
   stripe in the same cycle, one of them waits a cycle, each in turn.
 - A read sees a write that lands in its own cycle.
 
-**Core 1's ROM** (`soc_rom.v`, `core1_rom.S`): 64 words at 0, on core 1's instruction
-port. It does what the RP2350's bootrom does on core 1: it waits for core 0's launch
-sequence through the SIO FIFOs, then sets `mtvec` and `sp` and jumps to the entry
-point core 0 gave.
+**The boot ROM** (`soc_rom.v`, `rom.S`): 128 words at 0, on the instruction ports.
+Core 0 boots from it ([below](#booting-from-the-flash)). Core 1 does there what the
+RP2350's bootrom does on core 1: it waits for core 0's launch sequence through the
+SIO FIFOs, then sets `mtvec` and `sp` and jumps to the entry point core 0 gave.
 
 **After a reset**, an image restarts from the SRAM as the run left it: `_start` does
 not set `.data` again nor clear `.bss`. `tools/fpga_run.py` clears an image's `.bss`
 before it loads it; OpenOCD's `load_image` alone does not.
+
+## Booting from the flash
+
+Core 0 starts in the ROM (`rom.S`), which chooses, in order:
+
+1. **FIRE1 held** (GPIO 10): the SRAM at 0x20000000, the flash left alone. The way out
+   of a bad image in the flash.
+2. **A RAM image asked through the watchdog's scratch registers**, as the pico-sdk
+   asks the RP2350's bootrom for one (SCRATCH4 and 7 0xb007c0d3, SCRATCH6 3, SCRATCH2
+   the entry): there. `tools/fpga_run.py` asks one, so that a reset by the watchdog
+   starts the debugger's image again and not the flash's.
+3. **A boot image in the flash** at 0x400000, above the board's two bitstreams: copied
+   into the SRAM, its sum checked, then run. A wrong size or sum, or a flash still busy
+   after 2^20 reads of its status, stops the core in the ROM, where the debugger finds
+   it.
+4. **Otherwise** the SRAM at 0x20000000, as without a flash.
+
+`tools/mkflash.py` makes a boot image from an ELF: a header (the magic "ESCB", the
+size, the entry, an FNV-1a sum of the size, the entry and the words), then the SRAM's bytes from 0x20000000,
+`.bss` as zeros, 64 KiB at most. `sw/edf/FlashWrite.c` writes it from the SoC itself
+and reads it back:
+
+```sh
+tools/mkflash.py sw/edf/build-fpga/LatencyEDFW.elf latency.flash
+make -C sw/edf fpga FLASH_IMAGE=$PWD/latency.flash
+tools/fpga_run.py sw/edf/build-fpga/FlashWrite.elf --symbol Written --symbol Errors --symbol Done
+make -C fpga prog                        # the image runs alone, its output on the console
+```
+
+Nothing is written below 0x400000, where the board keeps its bitstreams.
+
+**The QMI** (`soc_qmi.v`) reads the flash at 0x10000000 through the XIP with command
+0x03, a word in some 130 cycles, uncached. Its direct mode is the RP2350's, as the
+pico-sdk's flash functions drive it: DIRECT_CSR with EN, BUSY, ASSERT_CS0N and the
+FIFOs' flags, DIRECT_TX with NOPUSH, DIRECT_RX. While EN is set the XIP answers ERROR,
+so code that programs the flash runs from the SRAM. SCK is the clock halved, 9.4 MHz.
+After a reset, 8 pulses of SCK with CS high end whatever the flash was doing. Not
+here: the QMI's timing and M0/M1 registers, the quad modes, the second chip select,
+the XIP's cache.
+
+## The SDRAM
+
+`soc_sdram.v` puts the board's 32 MiB at 0x11000000, where the RP2350 has its PSRAM,
+behind a cache of 4 KiB in block RAM: direct mapped, 256 lines of 16 bytes, shared by
+the two cores.
+
+| Access | Cycles of the data phase |
+|---|---:|
+| a read that hits | 1 |
+| a read that misses | 6, the rest of the line following in 5 more |
+| a write, the SDRAM free | 1 |
+| a refresh, every 7 us | up to 4 before the next access to the SDRAM |
+
+- **Write-through.** A write goes to the SDRAM at once, and into its line if the line
+  is cached; nothing is ever dirty, and a write does not bring its line in.
+- **Closed page.** Each access opens its row and closes it, so a miss costs the same
+  whatever came before.
+- **A miss** reads a burst of 8 halfwords from the word asked, which the core gets
+  first; the next access waits for the end of the line.
+- **The SDRAM's clock** is the SoC's, inverted. With CAS latency 2 a beat is taken half
+  a cycle after the SDRAM's edge that puts it out. A first version took it a cycle late
+  and read each word's second halfword twice: the board found it, the two models had
+  made the same mistake.
+- **At power-on** the controller initialises the SDRAM (200 us, PRECHARGE ALL, 8
+  refreshes, the mode) and empties the cache; an access waits meanwhile. A core's reset
+  touches neither.
+
+The cache pays off on code and data that stay put: the Forth with all its data in the
+SDRAM runs 7 % slower than from the SRAM, against 126 % without the cache
+([sw/forth/README.md](../sw/forth/README.md#memory)). Reads scattered over more than
+4 KiB pay the miss each time: 12.3 cycles a read in `MemCheck`, against 8.2 without
+the cache. An exclusive access to the SDRAM gets ERROR, as anywhere but the SRAM.
 
 ## The bus
 
@@ -343,9 +440,39 @@ The buses have not been checked on a board with a real sensor.
   header J1, for a logic analyser.
 - The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT are GPIO 10 to 15, high when
   pressed.
+- SPI0 is on J1: gp[6] its data out, gn[6] its data in (pulled up), gp[7] its clock,
+  gn[7] its select.
 
 GPIO_IN reads the board's inputs ORed with the pins driven, two cycles late,
-undebounced. There is no interrupt on an edge.
+undebounced.
+
+Neither Escapement's port nor the Forth uses the three blocks below yet. Each keeps of
+the RP2350 what the pico-sdk's `hardware_gpio`, `hardware_pwm` and `hardware_spi`
+write, and its header lists what it leaves out.
+
+**The pins' interrupts** (`soc_io.v`). For each pin the board has, IO_BANK0's four
+events: the two levels as they are, and the two edges, kept until 1 is written to
+them. PROC0_INTE enables them on IO_IRQ_BANK0, line 21 of core 0; core 1 has no
+external interrupt here. The events follow GPIO_IN, so a pin the SoC drives raises
+its own, and a button's press gives several edges. A pin the board does not have reads
+FUNCSEL 0x1f and no events.
+
+**The PWM** (`soc_pwm.v`). Slices 1, 2 and 4, those of the pins brought out: GPIO 2 is
+1A, 3 is 1B, 4 is 2A and 25, led 1, is 4B. A pin is the PWM's while its FUNCSEL is 4.
+The divider counts cycles of the RP2350's 150 MHz, as the I2C's do: a DIV of 8 or more
+gives a Pico 2's period, below 8 the counter counts every cycle of the SoC. A wrap
+raises PWM_IRQ_WRAP_0, line 8. Free-running only.
+
+**SPI0** (`soc_spi.v`). A polled master with the PL022's registers: frames of 4 to 16
+bits in the four modes, FIFOs of 8, the loop inside, no interrupt. A bit takes CPSDVSR
+x (1 + SCR) cycles, so 9.375 MHz at most. With SPH 0 the select rises between frames,
+as on the PL022: a device that wants it held over several bytes takes mode 3, or a
+GPIO as its select.
+
+`GpioCheck`, `PwmCheck` and `SpiCheck` check each in the simulation, images without
+the kernel with their own trap handler (`sw/edf/io.h`). `DeviceTask` checks a pin's
+edge that releases a task of the kernel, built with `EDF_DEVICES`
+([docs/edf.md](../docs/edf.md#the-kernel)).
 
 ## The timer
 
@@ -444,17 +571,22 @@ what each image gave in the simulation and on the board.
 
 `make -C fpga test` runs, under Icarus Verilog, the benches of the blocks the two
 cores share (`tb_sram`, `tb_sio`, `tb_arbiter`, `tb_monitor`, `tb_live1`), of the
-UART (`tb_uart`), of the microsecond (`tb_ticks`), and of the scheduler unit under a
-debugger's halt (`sim/unit/tb_edf_halt.v`). Each prints `ok` or its first
+UART (`tb_uart`), of the microsecond (`tb_ticks`), of the pins' interrupts, the PWM
+and SPI0 (`tb_io`, `tb_pwm`, `tb_spi`), of the QMI against a model of the IS25LP128
+(`tb_qmi`), of the SDRAM's controller and its cache against a model of the SDRAM that
+checks its timings (`tb_sdram`), and of the scheduler unit under a debugger's halt
+(`sim/unit/tb_edf_halt.v`). Each prints `ok` or its first
 differences, and the target fails on one.
 [docs/verification.md](../docs/verification.md#the-soc) says what each checks.
 
 ## Size and frequency
 
-Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 45,980 logic
-cells, 55 % of the FPGA, 9,214 flip-flops and 132 RAM cells, and reaches 22.29 to
-23.33 MHz on three seeds when built for 18.75 MHz. The SRAM's 16 copies take 128 of
-the 208 block RAMs, the register files 4.
+Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 47,738 logic
+cells, 57 % of the FPGA, 10,553 flip-flops and 137 of the 208 block RAMs, and reaches
+21.74 to 22.86 MHz on three seeds when built for 18.75 MHz, 16 % of margin at worst
+(2026-12-17). The SRAM's 16 copies take 128 block RAMs, the register files 4, the
+SDRAM's cache 5. The board's chip is of speed grade 7: placed for it, the SoC with
+the flash and the SDRAM reached 23.77 to 24.46 MHz.
 [docs/results.md](../docs/results.md#the-soc) follows the SoC's size and frequency
 block by block, with the changes that took it from 14.5 MHz to there.
 

@@ -124,3 +124,24 @@ pages describe the current state only; this page keeps the path.
 - The mutants `tie` and `strict` repaired after a rename in the unit had left their
   expressions matching nothing, which the script reports as an error.
 - Comments brought to 18.75 MHz, and the UART's results on the board recorded.
+- The documentation rewritten for publication.
+- **Booting from the flash.** The QMI's XIP and direct mode, a boot ROM for both cores
+  that copies an image from the flash, and `FlashWrite` to write one from the SoC
+  itself. The board booted `MemCheck` alone. Escapement Forth's `SAVE` keeps its
+  dictionary in the flash's last 128 KiB.
+- **The SDRAM.** Its first controller read each word's second halfword twice: it
+  took each beat of a burst a cycle late. Both SDRAM models of the simulation had
+  made the same mistake, so only the board could show it. Fixed, all 32 MiB read back
+  without error.
+- **A cache of 4 KiB** in front of the SDRAM. The Forth's data moved there at the
+  Pico's sizes, 1,024 words and 64 KiB of code: a loop that took 2.26 times its time
+  in the SRAM without the cache takes 1.07 times with it.
+- **The pins:** IO_BANK0's interrupts, the PWM and SPI0, and `EDF_DEVICES`, a pin's
+  edge that releases a task of the kernel, 64 cycles from the pin to the task with
+  windows.
+- A review of the day's code found no serious fault, and two small ones no bench
+  reached: a transfer lost in the arbiter after a reset of the cores, and CS left low
+  after the XIP's read when the other core had asserted it. Both fixed, each with a
+  test that fails without the fix.
+- The SoC with all of it: 47,738 logic cells, 21.74 to 22.86 MHz at speed grade 6, the
+  latency still 23.0 cycles.

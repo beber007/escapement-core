@@ -29,9 +29,10 @@ brew install yosys riscv64-elf-gcc
 
 On Linux, the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build)
 provides Yosys; put its `bin` on the `PATH`. The Makefiles call the compiler
-`riscv64-elf-gcc`: a toolchain with another prefix, such as
-`riscv64-unknown-elf-`, needs links under that name. It must be able to build for
-RV32 (`-march=rv32ima... -mabi=ilp32`).
+`riscv64-elf-gcc`; for a toolchain with another prefix, give it as `RV`, for example
+`make RV=riscv64-unknown-elf-` (and `NM=riscv64-unknown-elf-nm` for the tools in
+`tools/`). It must be able to build for RV32 with Zba, Zbb, Zbs, Zca and Zcb
+(`-march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32`); GCC 16.2 builds them.
 
 Check:
 

@@ -358,8 +358,11 @@ a Tiny Tapeout tile would fix the map of the registers.
   in C. The U-mode task clears its device through PMP region 3. About 7 FF and 20 LUT
   a slot. Escapement's `OSScheduleSuspendedTask`, which picks a task among several
   per event, does not map onto it: it is for an event of one slot, as the Forth's
-  are. Today no device has a line to give: the I2C has no interrupt, GPIO_IN has none
-  yet, the console polls the UART.
+  are. Today the pins have a line, IO_IRQ_BANK0, but the I2C has none and the console
+  polls the UART. The kernel of `sw/edf` already releases a task from a pin's edge,
+  through a short handler in M-mode (`EDF_DEVICES`, [edf.md](edf.md#the-kernel)): 84
+  cycles from the pin to the task, 64 with windows. The unit would do without that
+  handler.
 
 ## The three projects together
 

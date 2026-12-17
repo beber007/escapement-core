@@ -293,11 +293,23 @@ its first differences.
 |---|---|
 | `tb_sram` | random traffic from both cores against a model, each read checked |
 | `tb_sio` | the same for SIO |
-| `tb_arbiter` | the same for the peripherals' arbiter |
+| `tb_arbiter` | the same for the arbiter, with a slave that waits, and the cores reset while it ends a read: the transfers both start next must each go out |
 | `tb_monitor` | the cores increment shared counters with `lr.w` and `sc.w`; each counter must end equal to the `sc.w` that held on it. Core 1 reaches the counters through the SRAM's mirror, 64 KiB above: a write there must clear a reservation of the address below |
 | `tb_live1` | core 1 reset while its write waits in the SRAM or the arbiter: the write must not land |
 | `tb_uart` | the UART looped on itself: its bit time, FIFOs and interrupts |
 | `tb_ticks` | `soc_ticks` at five clocks: 1,000 of its microseconds must take exactly `SOC_KHZ` cycles |
+| `tb_io` | IO_BANK0's levels and edges, their enables and the interrupt line, against the pins driven |
+| `tb_pwm` | the slices' periods, shares and wraps, and the pins they take over |
+| `tb_spi` | SPI0 looped on a model of a device, in the four modes and several frame sizes and rates |
+| `tb_qmi` | the QMI against a model of the IS25LP128: its ID, reads through the XIP, erase and program through the direct mode, the ERROR of the XIP meanwhile, a full DIRECT_TX, the pulses after reset, and CS raised after the XIP's read though the other core set ASSERT_CS0N |
+| `tb_sdram` | the controller and its cache against a model of the SDRAM that checks its timings: bytes, halfwords and words at random over the 32 MiB, hits, misses, evictions, a word read the cycle after it is written, the refreshes |
+
+The blocks of the pins, the flash and the SDRAM were checked by mutants, each a fault
+put in by hand that its bench must catch (2026-12-17): 16 of 17 for the pins; for the
+SDRAM's cache 7 of 8, the eighth equivalent (a tag written early, while no lookup can
+read it), and 5 of 5 on the SDRAM's timings; for the QMI 12 of 13, the thirteenth
+equivalent (no gap cycle after the XIP's read: CS still rises for a cycle, 53 ns,
+where the flash asks 7).
 
 **The SoC whole**, on `soc_sim`:
 
@@ -323,6 +335,20 @@ Escapement's port has its own criteria, those of its `tools/pico2_check.py`, whi
 - The first simulation at 18.75 MHz found that TIMER0 counted 18 cycles to the
   microsecond, not 18.75: the sum of `soc_ticks.v`'s thousandths overflowed 10 bits,
   which 12.5 MHz never reaches. `tb_ticks` now covers five clocks.
+- A review of the code (2026-12-17) found two faults no bench reached: a core's
+  transfer lost when both cores start one as a slave ends a data phase begun before
+  their reset, and CS left low after the XIP's read when the other core had set
+  ASSERT_CS0N meanwhile, so that the flash took the next command for more of the
+  read. Both are fixed, and `tb_arbiter` and `tb_qmi` now fail without the fixes.
+  It also found that the boot ROM ran the SRAM as it was when the flash stayed busy,
+  and that the image's sum left out its entry point. The ROM now stops in both cases;
+  `soc_sim` booted an image with its entry moved by 4 bytes, and one with a bit of a
+  word changed, and neither ran (2026-12-17). No model keeps the flash busy, so the
+  first case is not run.
+- The board found that the SDRAM's controller took each beat of a read a cycle late:
+  every word's second halfword read twice. The two SDRAM models, `test/sdr_sdram.v` and
+  `soc_sim`'s, had made the controller's mistake and passed it. Both were fixed with
+  it, and a mutant of the old capture now fails `tb_sdram` (2026-12-17).
 - `UpmpCheck` found that the PMP reads R from bit 2 of a region's configuration and X
   from bit 0: the RP2350's erratum E6, which the core keeps ([umode.md](umode.md)).
 

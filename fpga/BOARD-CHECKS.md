@@ -18,6 +18,8 @@ The results of the first board, on 2026-12-16, are in
 - [7. I2C](#7-i2c)
 - [8. The PMP, U-mode and the bus's errors](#8-the-pmp-u-mode-and-the-buss-errors)
 - [9. Escapement's port](#9-escapements-port)
+- [10. The pins: interrupts, PWM and SPI](#10-the-pins-interrupts-pwm-and-spi)
+- [11. The flash and the SDRAM](#11-the-flash-and-the-sdram)
 - [Afterwards](#afterwards)
 
 ## Before you start
@@ -152,7 +154,7 @@ $OSS_CAD/bin/openFPGALoader -b ulx3s --detect
 |---|---|
 | `1 2 + .` | `3 ok` |
 | `33554432 dup output high` | led 1, GPIO 25, lights |
-| `pins .` | 33555456; 33556480 with FIRE1, GPIO 10, held |
+| `pins .` | 33554432; 33555456 with FIRE1, GPIO 10, held |
 | `33554432 toggle` | led 1 goes out |
 
 Then the faults, with a build that has the words `CRASH` and `HANG`: `make -C
@@ -257,6 +259,147 @@ core while bytes come, which takes the FT231X from the port: it cannot run here.
 
 **The soft kernel.** `make -C sw/edf port PORT_KERNEL=SOFT` builds the same images on
 Escapement's soft kernel into `sw/edf/build-port-soft/`; they load the same way.
+
+## 10. The pins: interrupts, PWM and SPI
+
+Not run on the board yet (2026-12-17): the expected results are the simulation's
+(README.md, "The pins"). The three images carry their own trap handler and print a
+line on the console; `--dump Results` reads the same from the SRAM.
+
+**The pins' interrupts.** `GpioCheck.elf` drives GPIO 2, which lights led 2 a few times,
+then waits 3 s for FIRE1:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/GpioCheck.elf --seconds 5 --dump Results 4
+```
+
+Press FIRE1 once or twice in the first 3 s. Results must read `0x4750494F`, 13 plus
+the button's interrupts, 0, and the button's interrupts again: 2 or more for each
+press, since nothing debounces it. Without a press it reads 13, 0 and 0. A count that never stops
+growing with no finger on the button is a pin that floats: check the lpf's pull-down.
+
+**The PWM.** `PwmCheck.elf` leaves led 1 dim, a tenth of the time on, where
+`33554432 dup output high` at the Forth's console lights it full:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/PwmCheck.elf --seconds 1 --dump Results 7
+```
+
+Results: `0x50574D20`, 8 wraps or more, 0, then 6,000 cycles within 12 for six
+periods and the shares 250, 750 and 250 thousandths, each within 30. A logic analyser
+on gp[2] of J1 should find 18.75 kHz, 5.3 us high. The slice runs on while the core is
+halted: the led stays dim until the next reset.
+
+**An edge that releases a task.** `DeviceTask.elf` and `DeviceTaskW.elf`, nothing to
+press:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/DeviceTaskW.elf --seconds 1 --dump Results 6
+```
+
+Results: `0x44455654`, 20 edges, 20 instances, 0, then the least and the most latency,
+both 64 cycles (84 for `DeviceTask.elf`).
+
+**SPI0.** `SpiCheck.elf`, first with nothing on J1, then with a jumper across gp[6] and
+gn[6], the data out to the data in (they should be the two pins of one column: check
+the silkscreen first, and that the jumper touches neither 3.3 V nor GND):
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/SpiCheck.elf --seconds 1 --dump Results 6
+```
+
+Without the jumper: `0x53504930`, 8, 0, `0xffffffff`, `0xffff`, 0. With it:
+`0x53504930`, 8, 0, `0x9f000000`, `0x9f00`, 2, the last of them after two frames at
+9.375 MHz, a bit every two cycles: if only that check fails (bit 8 of the third word),
+the jumper or the pins are too slow for it, and the next rate down is the limit to
+note. On gp[7] a logic analyser should find the clock, on gn[7] the select, low over
+the four bytes of mode 3 and for the one frame of mode 0.
+
+**From the Forth's console**, in U-mode (step 6 loads it). The PWM on led 1, GPIO 25,
+slice 4's channel B, as on a Pico 2 but for the divider, 8 here for a count a cycle:
+
+```forth
+$40020000 constant resets
+$10000 resets $3000 + !
+$400a8050 constant slice
+$80 slice 4 + !   999 slice $10 + !
+100 16 lshift slice $c + !
+4 $400280cc !   1 slice !
+```
+
+led 1 is dim; `500 16 lshift slice $c + !` makes it half as bright as full, `0 slice !`
+stops it where the counter is, `5 $400280cc !` gives the pin back to SIO. A button's
+edges, polled: `$40028234 @ .` prints 286331136 ($11111100, the six buttons low) with
+nothing pressed since `-1 $40028234 !`, and 286334208 ($11111d00) after FIRE1 was
+pressed and let go, however briefly. SPI0, looped inside, then on its lines:
+
+```forth
+$40000 resets $3000 + !
+2 $40080010 !   7 $40080000 !   3 $40080004 !
+$a5 $40080008 !   $40080008 @ .
+2 $40080004 !
+$a5 $40080008 !   $40080008 @ .
+```
+
+The first prints 165; the second 165 with the jumper, 255 without.
+
+## 11. The flash and the SDRAM
+
+The board's flash holds its bitstreams below 0x400000: nothing here writes there.
+`MemCheck` and `FlashWrite` program the flash through the QMI's direct mode
+([README.md](README.md), "Booting from the flash").
+
+**Both memories.** `MemCheck.elf` reads the flash's ID, compares the XIP with the
+direct mode, erases and programs a sector at 0xfd0000 and erases it again, then
+writes and reads 2,047 words of the SDRAM spread over its 32 MiB:
+
+```sh
+make -C sw/edf fpga
+tools/fpga_run.py sw/edf/build-fpga/MemCheck.elf --seconds 3 --symbol FlashId \
+    --symbol SdramWords --symbol Errors --symbol Done
+```
+
+FlashId must read 10313752 (0x9d6018, the IS25LP128), SdramWords 2047, Errors 0,
+Done 1. `MemAll.elf`, the same with every word, goes over all 8,388,608 of them in
+6 s: run it with `--seconds 20`.
+
+**Both cores.** `MemDual.elf` launches core 1, and for 10 s both write and read the
+SDRAM at once, each evicting the other's lines and both writing the same lines:
+
+```sh
+tools/fpga_run.py sw/edf/build-fpga/MemDual.elf --seconds 12 --dump Results 7
+```
+
+Results: `0x4d445541`, then for each core its passes, 0 errors, and the other core's
+words it read, thousands.
+
+**Booting.** Write an image at 0x400000, load the bitstream again: the image runs
+alone, without the debugger.
+
+```sh
+tools/mkflash.py sw/edf/build-fpga/MemCheck.elf memcheck.flash
+make -C sw/edf fpga FLASH_IMAGE=$PWD/memcheck.flash
+tools/fpga_run.py sw/edf/build-fpga/FlashWrite.elf --seconds 5 --symbol Written \
+    --symbol Errors --symbol Done
+make -C fpga prog
+```
+
+FlashWrite must give Errors 0 and Done 1; after `prog` the console prints MemCheck's
+lines, ending with `done`. With FIRE1 held while the bitstream loads, the core starts
+from the SRAM instead. `tools/fpga_run.py` still runs its own images with an image in
+the flash: `LatencyEDFW` must give 23.0 and step 5 must pass. To take the image away,
+write one of 0xff bytes the same way, or erase the sector from OpenOCD.
+
+**The Forth's `SAVE`.** Load the Forth as in step 6, then:
+
+| Type | Expect |
+|---|---|
+| `: hi 4242 . ;` then `save` | `ok` |
+| `make -C fpga prog`, the Forth loaded again, then `hi` | `4242 ok` |
+| `unsave`, then the bitstream and the Forth loaded again, then `hi` | `hi ?` |
+
+Load the bitstream again before the Forth each time: `load_image` does not clear
+`.bss`, and the kernel would find its slots taken.
 
 ## Afterwards
 

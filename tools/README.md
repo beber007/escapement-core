@@ -31,7 +31,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 
 | Tool | Checks | Options |
 |---|---|---|
-| `check_forth.py [SOC_SIM [ELF]]` | a session typed at Escapement Forth's console on the simulated SoC, which it runs itself. Some ten minutes. | `--i2c`, `--accel`, `--display`: the Forth's I2C examples instead, twenty to forty minutes; `--faults`: the faults of U-mode, on a build with `UEXTRA=-DCHECK_FAULTS` |
+| `check_forth.py [SOC_SIM [ELF]]` | a session typed at Escapement Forth's console on the simulated SoC, which it runs itself. Some ten minutes. | `--i2c`, `--accel`, `--display`: the Forth's I2C examples instead, twenty to forty minutes; `--faults`: the faults of U-mode, on a build with `UEXTRA=-DCHECK_FAULTS`; `--pins`: the pins' words of `fpga/BOARD-CHECKS.md`, GPIO 10 held high |
 | `check_uart.py [SOC_SIM]` | Escapement's two UART examples, its port built for the SoC, to the criteria of Escapement's own board check. It runs the simulation itself. | `--only echo`, `--only senders` |
 | `check_gpio.py LOG` | the pins an image drove, from `soc_sim --gpio-log` | `--blink PIN:HIGH:LOW`, `--pulses PIN`, `--skip US`, `--tolerance FRACTION`, `--cycles-per-us N`, `--chip-mhz MHZ` |
 | `check_litmus.py` | what Escapement's `LitmusPico2` left after running on both cores (stdin) | `--rounds N`, 1000 by default |
@@ -52,4 +52,5 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 |---|---|
 | `listfiles` | expands a `.f` file list into source paths, for the Makefiles |
 | `rom_vh.py BIN WORDS` | writes a binary as the case items of the SoC's ROM (`fpga/soc_rom.v`) |
+| `mkflash.py ELF OUT` | makes a boot image of an image of the SoC, for the flash at 0x400000 ([fpga/README.md](../fpga/README.md#booting-from-the-flash)) |
 | `soc_clock.py` | the SoC's clock for the Python tools: `SOC_KHZ` from the environment, else the default of `fpga/clock.mk` |

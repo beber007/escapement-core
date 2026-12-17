@@ -208,6 +208,15 @@ With windows (`EDF_WINDOWS`), the handler saves no general register. It keeps `m
 `mstatus` and `meicontext` in its own `s0` to `s2`, which the tasks it calls
 preserve, rather than on the stack.
 
+**A device's interrupt** (`EDF_DEVICES`). Without it the handler takes the
+scheduler's lines alone. With it, a line below 64 calls the short handler
+`OSSetDeviceHandler` gave it, in M-mode with interrupts off, at priority 15. The
+handler clears its device's interrupt and releases an event-driven task, which then
+runs under the scheduler with its server's deadline, as Escapement's handlers signal
+a task. On the SoC, from the write that raises a pin to the first instruction of the
+task its edge releases: 84 cycles, 64 with windows (`DeviceTask`, 2026-12-17). The
+test before the claim costs three instructions, so the option is off by default.
+
 **The timer interrupt's handler** deals with overruns. For each bit of `EDFOVR` it
 clears the bit, counts the overrun, and calls the hook with the task's argument.
 Without a hook, or unless the hook returns `OS_OVERRUN_CONTINUE`, it stops the system,
@@ -222,7 +231,8 @@ it.
 **Not implemented:** the (m,k)-firm and power-aware kernels, Escapement's API of
 events (`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
 `OSReleaseTask` take their place), creating and deleting tasks while running,
-deadline-monotonic scheduling, the second core, and the FIFO queues and buffers. The
+deadline-monotonic scheduling, the second core, and the FIFO queues and buffers.
+A device's line needs `EDF_DEVICES`. The
 kernel hands out slots with a counter and frees none.
 
 `Escapement.h` was taken from Escapement v0.2.0-rc1 and does not follow Escapement as

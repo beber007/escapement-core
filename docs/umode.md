@@ -89,8 +89,8 @@ about 10 % of the clock. The lowest-numbered region that matches decides
 
 | Region | What | Access from U |
 |---|---|---|
-| 0 | Escapement's stack guard, 1 KB below the M-mode stack, `PMPCFGM0` | none (M-mode too) |
-| 1 | The Forth's data, 32 KiB at 0x20008000: the U-mode stack at its bottom, then its arrays and globals (`Code`, `Dictionary`, `Names`, the console's buffers) | RW |
+| 0 | In the Forth: the flash's XIP and the SDRAM's first 16 MiB, 32 MiB at 0x10000000, for the Forth's arrays and `SAVE`'s store (the XIP refuses a write with ERROR). In Escapement's port: its stack guard, 1 KB below the M-mode stack, `PMPCFGM0` | RW; none for the guard (M-mode too) |
+| 1 | 32 KiB at 0x20008000: the U-mode stack at its bottom, then the Forth's globals and the console's buffers, and whatever of its arrays `SDRAM=` keeps in the SRAM ([sw/forth/README.md](../sw/forth/README.md#memory)) | RW |
 | 2 | The low 32 KiB at 0x20000000: all the code, the read-only data, the kernel's data and the M-mode stack | R and X |
 | 3 | The peripherals, 0x40000000 to 0x400fffff, 1 MiB | RW |
 | 4-7 | off for good (`PMP_HARDWIRED`) | none |
@@ -110,9 +110,9 @@ half.
 - What U-mode may not do is write the kernel's state. It can read it, the kernel's
   data and the M-mode stack in region 2, which is not worth a region to stop.
 - U-mode runs the kernel's code with its own rights: a CSR access traps.
-- Region 1 has no X: the Forth's `Code` is threaded code, data to the core.
+- Regions 0 and 1 have no X: the Forth's `Code` is threaded code, data to the core.
 - The U-mode stack sits at the bottom of region 1, so that an overflow runs into
-  region 2, which U-mode cannot write, and faults instead of eating `Code`.
+  region 2, which U-mode cannot write, and faults instead of eating the Forth's data.
 
 **Region 3 is wider than the Forth needs.** It opens TIMER0 and the watchdog as well
 as the UART, the I2C controllers and the chip's registers that `i2c.fs` reaches, so a
@@ -204,10 +204,12 @@ of its own so that the Forth's data go to the high half.
 
 | Half | Holds |
 |---|---|
-| low 32 KiB | 23 KiB of code, 150 bytes of the kernel's data, the M-mode stack above them |
-| high 32 KiB | a 4 KiB U-mode stack, 27 KiB of the Forth's data, 1.6 KiB to spare |
+| low 32 KiB | 24 KiB of code, 150 bytes of the kernel's data, the M-mode stack above them |
+| high 32 KiB | a 4 KiB U-mode stack, 1.2 KiB of the Forth's globals and buffers, 27 KiB to spare |
+| SDRAM | 93 KiB: the Forth's dictionary, code space, names and contexts |
 
-`FORTH_CODE` is 3,584 cells there, 14 KiB, 2 KiB less than in the M-mode build. The
+With `SDRAM=words` or `far` ([sw/forth/README.md](../sw/forth/README.md#memory)) the
+code space stays in the high half, 3,584 cells, 14 KiB. The
 deepest the stack went, measured on the M-mode build's sessions: 816 bytes for the
 console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of the
 4 KiB.
@@ -275,6 +277,8 @@ slot's word stuck, and checks that the console goes on.
 - **One U-mode data region.** U-mode tasks other than the Forth's would each need
   their own data region, and there are none left.
 - **The watchdog is within reach** of a deliberate `!`, through region 3.
-- **1.6 KiB to spare** in the high half, until the SoC has more memory
+- **27 KiB of the high half unused** since the Forth's arrays went to the SDRAM: the
+  PMP's split would have to change to give them to the kernel, a NAPOT region being a
+  power of two
   ([ROADMAP.md](../ROADMAP.md), step 5).
 - **Core 1 stays in M-mode:** the four PMP regions are all used.

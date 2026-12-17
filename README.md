@@ -113,7 +113,8 @@ verified.
 Version 0.1. The scheduler, register windows, budgets and U-mode support are built,
 verified in simulation, and run on a ULX3S 85F at 18.75 MHz, the SoC's clock (and
 earlier at 12.5 MHz). Every check in `fpga/BOARD-CHECKS.md` passed on the board except
-the I2C check, which is waiting for a sensor. The board matched the simulated cycle
+the I2C check, which is waiting for a sensor, and the parts of the pins' check that
+need a finger on a button and a jumper on the header. The board matched the simulated cycle
 counts, and found one bug the simulation could not: the scheduler's clock kept running
 while the debugger halted the core. It now stops.
 
@@ -123,9 +124,10 @@ descriptors, creating or deleting tasks at run time, the second core, and the FI
 queues and buffers. Escapement's own RISC-V port, which has all of them, runs on the
 SoC unchanged, with scheduling in software.
 
-Next: booting from the board's flash, then using its SDRAM. See
-[ROADMAP.md](ROADMAP.md) for the plan and [CHANGELOG.md](CHANGELOG.md) for what each
-version contains.
+The SoC boots from the board's flash and uses its 32 MiB SDRAM through a cache;
+Escapement Forth keeps its data there and saves its dictionary to the flash. A pin's
+edge can release a task of the kernel. See [ROADMAP.md](ROADMAP.md) for the plan and
+[CHANGELOG.md](CHANGELOG.md) for what each version contains.
 
 ## Aim
 

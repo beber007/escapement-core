@@ -15,9 +15,9 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | 1 | The board: the simulation's figures on a ULX3S | done, except the I2C check |
 | 2 | A faster clock, set in one place: 18.75 MHz | done |
 | 3 | Version 0.1, with the board's results | this version |
-| 4 | Starting from the flash | next |
-| 5 | The board's SDRAM | next |
-| 6 | Inputs and more peripherals | begun |
+| 4 | Starting from the flash | done |
+| 5 | The board's SDRAM | done |
+| 6 | Inputs and more peripherals | done, except the board check |
 | 7 | The console over Bluetooth | planned |
 | 8 | A Tiny Tapeout tile | planned |
 | 9 | All of Escapement on the core's scheduler | planned |
@@ -28,22 +28,24 @@ The step numbers are those the code's comments and the commit messages use.
 
 ### 4. Starting from the flash
 
-A SPI controller, so that the board boots alone; then the Forth's `SAVE` on the same
-controller. Today an image is loaded by OpenOCD and is lost at power-off.
+Done (on the board, 2026-12-17): the boot ROM starts an image from the flash, and the
+Forth's `SAVE` keeps its dictionary there ([fpga/README.md](fpga/README.md#booting-from-the-flash)).
 
 ### 5. The board's SDRAM
 
-The board's SDRAM (32 MiB, 64 on some revisions) is unused today. It would sit behind
-a controller of its own and be seen where the RP2350 puts its optional PSRAM, at
-0x11000000, so that the SoC stays the chip's. Too slow for the kernel's code, it would
-hold the Forth's dictionary and data under a PMP region, and lift the limit of 64 KiB:
-the Forth in U-mode has 1.6 KiB to spare in its half of the SRAM until then.
+Done (on the board, 2026-12-17): 32 MiB at 0x11000000, where the RP2350 puts its
+PSRAM, behind a 4 KiB cache ([fpga/README.md](fpga/README.md#the-sdram)). The Forth's
+data lies there at the Pico's sizes, 7 % slower than in the SRAM. Left: the SRAM's
+PMP split, 32 KiB each side, to move, so that the 27 KiB the Forth no longer uses go
+to the kernel.
 
 ### 6. Inputs and more peripherals
 
-Done: GPIO_IN reads the board's buttons, GPIO 10 to 15, and the pins driven; the
-Forth's `output`, `high`, `low`, `toggle` and `pins` reach SIO in U-mode through a
-system call. To come: an interrupt on an edge, SPI for devices, and PWM.
+Done: GPIO_IN reads the board's buttons and the pins driven, and the Forth reaches SIO
+in U-mode through a system call; in the simulation, the pins' interrupts, the PWM and
+SPI0 ([fpga/README.md](fpga/README.md#the-pins)). A pin's edge releases a task of the
+kernel (`EDF_DEVICES`, [docs/edf.md](docs/edf.md#the-kernel)). To come: the board
+check of the three (BOARD-CHECKS.md, step 10) and the Forth's words for them.
 
 ### 7. The console over Bluetooth
 
@@ -101,7 +103,7 @@ The work is in Escapement's repository, on a branch, through its pull requests.
 Escapement, this core and escapement-forth move together
 ([docs/ideas.md](docs/ideas.md), "The three projects together").
 
-**Now.** Booting from the flash (step 4) and the SDRAM (step 5), on the SoC.
+**Now.** The I2C check with a sensor, then version 0.1.
 
 **Soon after 0.1.**
 
@@ -132,7 +134,6 @@ Escapement, this core and escapement-forth move together
 
 - EDF* and the speeds; DRA in hardware.
 - The Tiny Tapeout tile (step 8).
-- SPI and PWM.
 
 ## Not planned
 

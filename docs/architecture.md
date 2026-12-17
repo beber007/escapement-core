@@ -136,9 +136,9 @@ it.
 | | The bench | The simulated SoC | The board |
 |---|---|---|---|
 | Where | `sim/rp2350/tb`, `tb-edf`, `tb-edfw` | `fpga/build-sim/soc_sim` | a ULX3S 85F, through `tools/fpga_run.py` |
-| Models | one core, the RP2350's bus with its wait states and contention, TIMER0 | the whole SoC, two cores, UART, I2C devices | |
+| Models | one core, the RP2350's bus with its wait states and contention, TIMER0 | the whole SoC, two cores, UART, I2C devices, the flash and the SDRAM | |
 | Images | `sw/edf/build/` | `sw/edf/build-fpga/`, `build-port/`, `sw/forth/build/` | the same as the simulated SoC |
-| Memory | 520 KiB of SRAM | 64 KiB | 64 KiB |
+| Memory | 520 KiB of SRAM | 64 KiB of SRAM, 32 MiB of SDRAM, 16 MiB of flash | the same |
 | Tick | 150 cycles | 150 cycles, 8 us at 18.75 MHz | the same |
 | Speed | | some 32,000 cycles a second | 18.75 million |
 
@@ -154,8 +154,11 @@ predict the board, cycle for cycle.
 
 `fpga/` builds two cores, 64 KiB of SRAM they share, and peripherals at the RP2350's
 addresses with the RP2350's registers: a PL011 UART, two I2C controllers, TIMER0,
-SIO with the GPIO and the FIFOs between the cores, the watchdog, and as much of the
-clocks and resets as software waits on. The aim is that code for a Pico 2 runs on it
+SIO with the GPIO and the FIFOs between the cores, IO_BANK0's interrupts, the PWM,
+SPI0, the watchdog, and as much of the clocks and resets as software waits on. The
+board's flash is read through the QMI's XIP, where the RP2350 has its own, and its
+SDRAM sits behind a cache where the RP2350 puts its PSRAM; a boot ROM starts an image
+from the flash. The aim is that code for a Pico 2 runs on it
 unchanged. [fpga/README.md](../fpga/README.md) describes it.
 
 ## Two ways to run Escapement

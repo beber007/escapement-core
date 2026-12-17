@@ -60,6 +60,7 @@ SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
 | `OSSetOverrunHook(hook)`, `OSGetOverruns()`, `OSGetTaskOverruns()` | overruns, as in Escapement's hard kernel |
 | `OSSetBudget(slot, ticks)`, `OSSetBudgetHook(hook)`, `OSGetBudgetOverruns()` | budgets, which Escapement's hard kernel does not have |
 | `OSGetMaxCycles(slot)`, `OSGetTaskCycles(slot)`, `OSGetCycles()` | the cycles the unit counted for a task |
+| `OSSetDeviceHandler(line, handler)` | with `EDF_DEVICES`, a device's interrupt line, below 64, enabled at priority 15 with a short handler in M-mode, which releases an event-driven task |
 
 Slots are numbered from 0 in the order of creation, periodic and event-driven alike.
 The kernel has 8 (`EDF_SLOTS` in `edf.h`, which must match the core's) and frees
@@ -118,8 +119,10 @@ and `EXTRA=` adds more.
 | `EDF_LEAD=n` | early release, n ticks before each arrival (1 to 65535) |
 | `EDF_TIES_STRICT` | a task of equal deadline does not preempt |
 | `EDF_UMODE` | U-mode tasks; needs `EDF_WINDOWS` |
+| `EDF_DEVICES` | the handler takes devices' lines too (`OSSetDeviceHandler`); three instructions more before each claim |
 | `EDF_TICK_CYCLES=n` | the cycles of a tick, 150 by default; the `fpga` target takes it from `fpga/clock.mk` |
 | `SOC_KHZ=n` | the SoC's clock, for the images that compute a baud rate or a time |
+| `RV=prefix` | the RISC-V toolchain's prefix, `riscv64-elf-` by default (sw/forth and fpga take it too) |
 
 ## The images
 
@@ -140,6 +143,11 @@ A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with `EDF_LEAD=1` too.
 | `CheckUser` | `CheckUser.c` | `tb-edfw` | U-mode tasks: stacks, faults contained, system calls, a budget cutting a task | `tools/check_umode.py` |
 | `UpmpCheck` | `UpmpCheck.S` | SoC | what U-mode may and may not reach with the PMP set as for the Forth | `tools/check_umode.py` |
 | `PmpCheck` | `PmpCheck.c` | SoC | the PMP's refusals in M-mode, as Escapement's stack guard uses them | its `Results` |
+| `DeviceTask`, `DeviceTaskW` | `DeviceTask.c` | SoC | a pin's edge whose handler releases an event-driven task, which runs before the task that raised the pin goes on | its `Results` |
+| `GpioCheck`, `PwmCheck`, `SpiCheck` | `GpioCheck.c`, `PwmCheck.c`, `SpiCheck.c` | SoC | the pins' interrupts, the PWM and SPI0, without the kernel | its `Results` |
+| `MemCheck`, `MemAll` | `MemCheck.c` | SoC | the flash and the SDRAM; `MemAll` every word of the SDRAM | its `Results` |
+| `MemDual` | `MemDual.c` | SoC | the SDRAM and its cache under both cores at once: evictions of each other's lines, both writing the same lines | its `Results` |
+| `FlashWrite` | `FlashWrite.c` | SoC | writes a boot image into the flash (`FLASH_IMAGE=`) | its symbols |
 | `UartEcho` | `UartEcho.c` | SoC | a greeting, then each byte received sent back in capitals | by eye, or `soc_sim --input` |
 | `I2cCheck` | `I2cCheck.c` | SoC | scans both buses, reads the SHT4x and the ADXL345, prints a line a second | by eye |
 | `SoakEDF` | `SoakEDF.c` | SoC | the endurance test, with the watchdog; a second of 1 s | `tools/check_soak.py` |

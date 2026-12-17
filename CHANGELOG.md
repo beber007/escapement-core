@@ -31,7 +31,8 @@ board.
 - `sw/edf`: a kernel over Xh3edf with the part of Escapement's API that periodic
   tasks of the hard kernel use, plus event-driven tasks, budgets, and tasks in U-mode
   with faults contained and system calls.
-- `sw/forth`: Escapement Forth on the SoC, its words in U-mode behind the PMP.
+- `sw/forth`: Escapement Forth on the SoC, its words in U-mode behind the PMP, its
+  data in the SDRAM at the Pico's sizes, `SAVE` into the flash.
 - Test images for the schedule, overruns, budgets, ties, the server, U-mode, the PMP,
   the UART, the I2C and the watchdog.
 
@@ -50,7 +51,12 @@ board.
 - `fpga/`: two cores, 64 KiB of SRAM with four ports, a global exclusive monitor, and
   peripherals at the RP2350's addresses with its registers: a PL011 UART, two I2C
   controllers, TIMER0, SIO with the GPIO and the FIFOs between the cores, the
-  watchdog. Escapement's own RP2350 port runs on it unchanged, on both cores.
+  watchdog, IO_BANK0 with the pins' interrupts, the PWM and SPI0. Escapement's own
+  RP2350 port runs on it unchanged, on both cores.
+- **Booting from the flash**: the boot ROM copies an image from the board's flash into
+  the SRAM and runs it; the QMI's direct mode writes the flash; `tools/mkflash.py` and
+  `FlashWrite` make and write the image.
+- **The SDRAM**: the board's 32 MiB at 0x11000000, behind a 4 KiB cache.
 - `soc_sim`, the SoC simulated whole; benches of its blocks.
 - A ULX3S 85F board at 18.75 MHz, with a tick of 150 cycles.
 - `tools/fpga_run.py`, which runs an image on the board, and
@@ -69,5 +75,4 @@ board.
 - The kernel of `sw/edf` does not implement the (m,k)-firm and power-aware kernels,
   deadline-monotonic scheduling, Escapement's event descriptors, live tasks, the
   second core, or the FIFO queues and buffers.
-- An image is loaded through the debugger and is lost at power-off.
 - The I2C controllers have not been checked with a real sensor.
