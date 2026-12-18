@@ -1,0 +1,72 @@
+name: deps
+description: >
+  The OSS CAD Suite and xPack's GCC, cached, on the PATH; Escapement and
+  escapement-forth at the commits sw/deps.mk pins, or at a branch, in ESCAPEMENT and
+  FORTH.
+
+inputs:
+  gcc:
+    description: "Install xPack's GCC"
+    default: "true"
+  deps:
+    description: "Fetch Escapement and escapement-forth"
+    default: "true"
+  ref:
+    description: "A branch of both to take instead of sw/deps.mk's commits"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Tools from the cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/opt
+        key: tools-${{ runner.os }}-${{ env.OSS_CAD_DATE }}-${{ env.XPACK_GCC }}
+
+    - name: The OSS CAD Suite and xPack's GCC
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p ~/opt
+        d=${OSS_CAD_DATE//-/}
+        curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD_DATE/oss-cad-suite-linux-x64-$d.tgz" |
+          tar -xz -C ~/opt
+        mv ~/opt/oss-cad-suite ~/opt/oss-cad-suite-$d
+        g=xpack-riscv-none-elf-gcc-$XPACK_GCC-linux-x64.tar.gz
+        cd ~/opt
+        curl -fsSLO "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$XPACK_GCC/$g"
+        curl -fsSL "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$XPACK_GCC/$g.sha" |
+          sha256sum -c
+        tar -xzf "$g" && rm "$g"
+
+    - name: On the PATH
+      shell: bash
+      run: |
+        d=${OSS_CAD_DATE//-/}
+        echo "OSS_CAD=$HOME/opt/oss-cad-suite-$d" >> "$GITHUB_ENV"
+        echo "$HOME/opt/oss-cad-suite-$d/bin" >> "$GITHUB_PATH"
+        if [ "${{ inputs.gcc }}" = true ]; then
+          echo "$HOME/opt/xpack-riscv-none-elf-gcc-$XPACK_GCC/bin" >> "$GITHUB_PATH"
+        fi
+
+    - name: Escapement and escapement-forth
+      if: inputs.deps == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        fetch() {   # fetch NAME COMMIT-OR-BRANCH DIR
+          git init -q "$3"
+          git -C "$3" fetch -q --depth 1 "https://github.com/beber007/$1" "$2"
+          git -C "$3" checkout -q FETCH_HEAD
+          echo "$1: $(git -C "$3" rev-parse HEAD)"
+        }
+        e=${{ inputs.ref }}; f=${{ inputs.ref }}
+        [ -n "$e" ] || e=$(sed -n 's/^ESCAPEMENT_REF *?= *//p' sw/deps.mk)
+        [ -n "$f" ] || f=$(sed -n 's/^FORTH_REF *?= *//p' sw/deps.mk)
+        fetch escapement "$e" "$RUNNER_TEMP/escapement"
+        fetch escapement-forth "$f" "$RUNNER_TEMP/escapement-forth"
+        echo "ESCAPEMENT=$RUNNER_TEMP/escapement" >> "$GITHUB_ENV"
+        echo "FORTH=$RUNNER_TEMP/escapement-forth" >> "$GITHUB_ENV"

@@ -1,0 +1,110 @@
+name: sim
+
+# Every check that needs no board (tools/sim_check.sh), against the versions sw/deps.mk
+# pins, on each push to main or integration and each pull request, and the ULX3S's
+# bitstream, which fails if the SoC misses its clock. The 28 mutants of
+# tools/edf_mutants.sh take some 9 hours, past a job's 6: they run in seven jobs of
+# four, each Monday and by hand. A last job, Mondays and by hand, builds against
+# Escapement's and escapement-forth's main to show drift before a pin moves; it never
+# fails the run.
+#
+# The tools (.github/actions/deps): the OSS CAD Suite of the date the Makefiles name,
+# and xPack's GCC for riscv-none-elf, both cached. xPack has no GCC 16: the figures
+# published are from GCC 16.2, and the checks' bounds are held with 15.2 here.
+
+on:
+  push:
+    branches: [main, integration]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      mutants:
+        description: "Run the mutants too"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sim-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  OSS_CAD_DATE: "2026-12-12"
+  XPACK_GCC: "15.2.0-1"
+  RV: riscv-none-elf-
+  NM: riscv-none-elf-nm
+
+jobs:
+  sim:
+    name: Checks without a board
+    runs-on: ubuntu-26.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/deps
+      - name: tools/sim_check.sh
+        env:
+          LOG: ${{ github.workspace }}/sim-check.log
+        run: tools/sim_check.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: sim-check-log
+          path: sim-check.log
+
+  bitstream:
+    name: The ULX3S's bitstream
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/deps
+        with:
+          gcc: "false"
+          deps: "false"
+      - run: make -C fpga
+      - name: The clocks nextpnr reached
+        run: grep "Max frequency for clock" fpga/build-ulx3s/nextpnr.log | tail -4
+
+  mutants:
+    name: Mutants ${{ matrix.names }}
+    if: github.event_name == 'schedule' || inputs.mutants
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        names:
+          - latest tie strict deadline
+          - reclaim nopush nocount noskip
+          - nomtip notbs nowait nokeep
+          - evstart nolevel nostarted nospent
+          - budget0 nobmtip norestore nokeep_pop
+          - ecall_push keep_sticky no_ovf irq_pop
+          - no_utime halt_tick halt_prescale halt_charge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/deps
+      - run: tools/edf_mutants.sh ${{ matrix.names }}
+
+  drift:
+    name: Against Escapement's and escapement-forth's main
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/deps
+        with:
+          ref: main
+      - run: make -C sw/edf all fpga
+      - run: make -C sw/forth

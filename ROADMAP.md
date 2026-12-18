@@ -121,7 +121,8 @@ Escapement, this core and escapement-forth move together
   slots").
 - Escapement's small issues (#202, #195, #194, #179) fit in between.
 - A CI that builds against the pinned versions, and against Escapement's main too, to
-  see drift without failing.
+  see drift without failing. Done: `.github/workflows/sim.yml`
+  ([docs/verification.md](docs/verification.md#the-layers)).
 - Then version 0.2 of this core.
 
 **Medium term.**

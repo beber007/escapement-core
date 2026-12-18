@@ -37,6 +37,16 @@ Every image prints its results in one format on the three platforms: the bench, 
 simulated SoC, and `tools/fpga_run.py` on the board. The same checker reads all
 three.
 
+Every layer but the first and the last runs without a board, in `tools/sim_check.sh`.
+The CI (`.github/workflows/sim.yml`) runs it on each push to `main` or `integration` and
+on each pull request, against the versions `sw/deps.mk` pins, and builds the ULX3S's
+bitstream, which fails if the SoC misses its clock: on the runner, on 2026-12-18, 2 h 38
+for the checks and 1 h 29 for the bitstream, its routing 81 minutes, where the Mac's
+takes 23, at 22.28 MHz for 18.75. The CI runs the mutants each Monday, in seven jobs of
+four side by side: 4 h 23 in all on 2026-12-18, the longest job 66 minutes, every mutant
+caught. It compiles with xPack's GCC 15.2, as xPack has no GCC 16; the figures published
+are from GCC 16.2.
+
 ## The schedule against EDF
 
 `sw/edf/CheckEDF.c` runs six periodic tasks with deadlines no longer than their
