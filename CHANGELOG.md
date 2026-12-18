@@ -3,6 +3,11 @@
 What each version of escapement-core holds. [docs/history.md](docs/history.md) tells
 how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 
+## Unreleased
+
+- The kernel has 56 KiB of the SRAM: the U-mode region is its last 8 KiB, or 32 with
+  `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
+
 ## 0.1.0, 2026-12-18
 
 The first version: the scheduler in the core, checked in simulation and run on a

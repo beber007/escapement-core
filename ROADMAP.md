@@ -35,9 +35,8 @@ Forth's `SAVE` keeps its dictionary there ([fpga/README.md](fpga/README.md#booti
 
 Done (on the board, 2026-12-17): 32 MiB at 0x11000000, where the RP2350 puts its
 PSRAM, behind a 4 KiB cache ([fpga/README.md](fpga/README.md#the-sdram)). The Forth's
-data lies there at the Pico's sizes, 7 % slower than in the SRAM. Left: the SRAM's
-PMP split, 32 KiB each side, to move, so that the 27 KiB the Forth no longer uses go
-to the kernel.
+data lies there at the Pico's sizes, 7 % slower than in the SRAM. The U-mode region
+is then the SRAM's last 8 KiB, the kernel keeping 56 ([docs/umode.md](docs/umode.md)).
 
 ### 6. Inputs and more peripherals
 

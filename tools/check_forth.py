@@ -48,6 +48,17 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NM = os.environ.get("NM", "riscv64-elf-nm")
+
+
+def symbol(elf, name):
+    """The address of one of the image's symbols."""
+    out = subprocess.run([NM, elf], capture_output=True, text=True, check=True).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2] == name:
+            return int(parts[0], 16)
+    sys.exit(f"{elf}: no symbol {name}")
 CYCLES = 16_000_000
 
 SESSION = [
@@ -234,9 +245,13 @@ def main():
         return
     if faults:
         # The Forth in U-mode with CRASH (make UEXTRA=-DCHECK_FAULTS): a store to the
-        # low half faults at the console, then in a slot; each time the console goes on.
+        # kernel's part of the SRAM faults at the console, at its start then just below
+        # the U-mode region (forth_u.ld's _stack_top), then in a slot; each time the
+        # console goes on.
         low = str(0x20000100)
-        lines = ["1 2 + .", low + " crash", "1 2 + .", ": bad " + low + " crash ;",
+        below = str(symbol(elf, "_stack_top") - 4)
+        lines = ["1 2 + .", low + " crash", "1 2 + .", below + " crash", "1 2 + .",
+                 ": bad " + low + " crash ;",
                  "' bad 1 every", "20 ms", "slots", "3 4 + .",
                  ": stuck hang ;", "' stuck 10 every", "40 ms", "slots", "5 6 + .",
                  "overruns . dropped ."]
@@ -254,13 +269,18 @@ def main():
         final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
         if final and final.groups() != ("0", "0"):
             errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
-        if len(re.findall(r"^fault ", out, re.M)) != 2:
-            errors.append("not two faults said")
+        if len(re.findall(r"^fault 0x00000007 at 0x[0-9a-f]{8} at the console$", out,
+                          re.M)) != 2:
+            errors.append("not two faults at the console, at the SRAM's start and below "
+                          "the U-mode region")
+        if len(re.findall(r"^fault ", out, re.M)) != 3:
+            errors.append("not three faults said")
         for e in errors:
             print("error:", e)
         if errors:
             sys.exit(1)
-        print("ok: U-mode, a fault at the console and one in a slot, each stopped there, "
+        print("ok: U-mode, two faults at the console, at the SRAM's start and below the "
+              "U-mode region, and one in a slot, each stopped there, "
               "and a slot's word stuck, cut at the kernel's budget")
         return
     if i2c:

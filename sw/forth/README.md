@@ -81,9 +81,10 @@ the board: type slowly. On the board, OpenOCD loads the image and leaves it runn
   `ForthNow` counts microseconds from the tick and its phase.
 - **Budgets.** A word that runs past its budget is cut at NEXT, as on the Pico.
 - **U-mode**, the default. The console and the slots' tasks run in U-mode; the PMP
-  lets them write only the high half of the SRAM. A word that faults in a slot is
-  stopped, its error `FORTH_STALLED`; at the console, the interpreter starts again
-  with its stacks emptied, after a line that says the fault.
+  lets them write only the SRAM's last 8 KiB (32 with `SDRAM=words` or `far`). A
+  word that faults in a slot is stopped, its error `FORTH_STALLED`; at the console,
+  the interpreter starts again with its stacks emptied, after a line that says the
+  fault.
   A slot's task has a kernel budget too, half its period, which stops a word of C
   stuck there the same way.
   [docs/umode.md](../../docs/umode.md) has the design and its limits.

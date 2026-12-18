@@ -90,8 +90,8 @@ about 10 % of the clock. The lowest-numbered region that matches decides
 | Region | What | Access from U |
 |---|---|---|
 | 0 | In the Forth: the flash's XIP and the SDRAM's first 16 MiB, 32 MiB at 0x10000000, for the Forth's arrays and `SAVE`'s store (the XIP refuses a write with ERROR). In Escapement's port: its stack guard, 1 KB below the M-mode stack, `PMPCFGM0` | RW; none for the guard (M-mode too) |
-| 1 | 32 KiB at 0x20008000: the U-mode stack at its bottom, then the Forth's globals and the console's buffers, and whatever of its arrays `SDRAM=` keeps in the SRAM ([sw/forth/README.md](../sw/forth/README.md#memory)) | RW |
-| 2 | The low 32 KiB at 0x20000000: all the code, the read-only data, the kernel's data and the M-mode stack | R and X |
+| 1 | The SRAM's last 8 KiB, at 0x2000e000, or its last 32 KiB with `SDRAM=words` or `far`: the U-mode stack at its bottom, then the Forth's globals and the console's buffers, and whatever of its arrays `SDRAM=` keeps in the SRAM ([sw/forth/README.md](../sw/forth/README.md#memory)) | RW |
+| 2 | The whole SRAM, 64 KiB at 0x20000000, region 1 matching first: all the code, the read-only data, the kernel's data and the M-mode stack | R and X |
 | 3 | The peripherals, 0x40000000 to 0x400fffff, 1 MiB | RW |
 | 4-7 | off for good (`PMP_HARDWIRED`) | none |
 | 8-10 | the RP2350's hardwired ROM, peripherals and SIO, U-mode RWX on the chip: off on the FPGA | none |
@@ -102,10 +102,15 @@ specification. This is the RP2350's erratum E6, which the core keeps, the bench
 modelling that chip. Software sets the bits as the core reads them: 0x1e for RW
 (NAPOT), 0x1d for R and X, 0x1c for R alone.
 
-**Two halves.** The SoC's 64 KiB split in two NAPOT halves. The linker script
-(`sw/forth/forth_u.ld`) puts the code, then the kernel's data, then the guard and the
-M-mode stack in the low half, and the Forth's data in a section of its own in the high
-half.
+**Two parts.** Region 1, a NAPOT region at the top of the SRAM, overrides region 2,
+which covers the whole of it: no third region is needed for the kernel's part, and its
+size is not a power of two. The linker script (`sw/forth/forth_u.ld`) puts the code,
+then the kernel's data, then the guard and the M-mode stack below region 1, and the
+Forth's data in a section of its own in it. Until 2026-12-17 the two were halves, 32
+KiB each. On the board that day, with 8 KiB: a store from the console to the SRAM's
+start and just below region 1 each faulted, the console going on, and `i2c.fs`,
+`hub.fs` and `oled.fs` ran with no error; in `soc_sim`, `tools/check_forth.py
+--faults` passed.
 
 - What U-mode may not do is write the kernel's state. It can read it, the kernel's
   data and the M-mode stack in region 2, which is not worth a region to stop.
@@ -200,16 +205,17 @@ in the kernel's data.
 ## Escapement Forth in U-mode
 
 `make -C sw/forth` builds `build/forth.elf` with `forth_u.ld`, each source an object
-of its own so that the Forth's data go to the high half.
+of its own so that the Forth's data go to region 1.
 
-| Half | Holds |
+| Part | Holds |
 |---|---|
-| low 32 KiB | 24 KiB of code, 150 bytes of the kernel's data, the M-mode stack above them |
-| high 32 KiB | a 4 KiB U-mode stack, 1.2 KiB of the Forth's globals and buffers, 27 KiB to spare |
+| the first 56 KiB | 24 KiB of code, 150 bytes of the kernel's data, the M-mode stack above them, 31 KiB to spare |
+| the last 8 KiB, region 1 | a 4 KiB U-mode stack, 1.2 KiB of the Forth's globals and buffers |
 | SDRAM | 93 KiB: the Forth's dictionary, code space, names and contexts |
 
 With `SDRAM=words` or `far` ([sw/forth/README.md](../sw/forth/README.md#memory)) the
-code space stays in the high half, 3,584 cells, 14 KiB. The
+code space stays in the SRAM, 3,584 cells, 14 KiB, and region 1 is the last 32 KiB.
+The
 deepest the stack went, measured on the M-mode build's sessions: 816 bytes for the
 console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of the
 4 KiB.
@@ -217,7 +223,7 @@ console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of t
 - **Masking.** `ForthMask` and `ForthUnmask` are the system calls. The Forth's own
   `slots.c` masks around its bookkeeping, and the platform around its ring.
 - **Memory.** `ForthMemory` lets the Forth read all of the SRAM and write only the
-  high half above the U-mode stack, so that a write to the low half gives a Forth
+  part above the U-mode stack, so that a write to the kernel's part gives a Forth
   error rather than a fault.
 - **The pins.** The Forth's `output`, `high`, `low`, `toggle` and `pins` reach SIO
   through system call 3.
@@ -255,7 +261,7 @@ U-mode was built in four steps, which comments in the code cite by number:
 3. **The kernel:** U-mode tasks, the two stacks, faults and stubs, budgets, the
    system calls. Checked by `sw/edf/CheckUser.c`.
 4. **The Forth:** the console and `SlotTask` in U-mode, the linker script,
-   `ForthMemory` refusing the low half. Checked by `tools/check_forth.py --faults`.
+   `ForthMemory` refusing the kernel's part. Checked by `tools/check_forth.py --faults`.
 
 ## How it is checked
 
@@ -277,8 +283,4 @@ slot's word stuck, and checks that the console goes on.
 - **One U-mode data region.** U-mode tasks other than the Forth's would each need
   their own data region, and there are none left.
 - **The watchdog is within reach** of a deliberate `!`, through region 3.
-- **27 KiB of the high half unused** since the Forth's arrays went to the SDRAM: the
-  PMP's split would have to change to give them to the kernel, a NAPOT region being a
-  power of two
-  ([ROADMAP.md](../ROADMAP.md), step 5).
 - **Core 1 stays in M-mode:** the four PMP regions are all used.

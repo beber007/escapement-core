@@ -13,7 +13,7 @@
 ** ForthNow counts microseconds from the tick and its phase.
 **
 ** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
-** U-mode, the PMP keeping them to the high half of the SRAM and to the SDRAM for writes
+** U-mode, the PMP keeping them to the SRAM's last UDATA bytes and to the SDRAM for writes
 ** (forth_u.ld); the dictionary lies in the SDRAM, at the Forth's own sizes, the Pico's. A
 ** word that faults stops there: in a slot, the kernel ends the task and the word is
 ** stopped, its error FORTH_STALLED; at the console, the interpreter starts again, its
@@ -142,7 +142,7 @@ static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t leng
 int ForthMemory(uintptr_t address, size_t size, int write)
 {
 #ifdef EDF_UMODE
-  /* All of the SRAM to read, the high half above the U-mode stack to write, and the
+  /* All of the SRAM to read, the U-mode region above the U-mode stack to write, and the
   ** SDRAM's first 16 MiB, region 0. */
   extern char _ustack_top[];
   if (Within(address,size,0x20000000u,0x10000u))
@@ -698,14 +698,15 @@ static void Idle(void)
 }
 
 /* The PMP (docs/umode.md): region 0 the XIP and the SDRAM's first 16 MiB, 32 MiB, RW,
-** for SAVE's store and the dictionary (the XIP answers a write ERROR); region 1 the high
-** half, RW; region 2 the low half, R and X; region 3 the peripherals, 1 MiB, RW. R in bit
-** 2 and X in bit 0, as the core reads them (the RP2350's erratum E6). */
+** for SAVE's store and the dictionary (the XIP answers a write ERROR); region 1 the
+** SRAM's last UDATA bytes (forth_u.ld), RW; region 2 the whole SRAM, R and X, which
+** region 1 overrides, the lower number matching first; region 3 the peripherals, 1 MiB,
+** RW. R in bit 2 and X in bit 0, as the core reads them (the RP2350's erratum E6). */
 static void Protect(void)
 {
   __asm volatile ("csrw pmpaddr0, %0" :: "r"((0x10000000u | (0x2000000 / 2 - 1)) >> 2));
-  __asm volatile ("csrw pmpaddr1, %0" :: "r"((0x20008000u | (0x8000 / 2 - 1)) >> 2));
-  __asm volatile ("csrw pmpaddr2, %0" :: "r"((0x20000000u | (0x8000 / 2 - 1)) >> 2));
+  __asm volatile ("csrw pmpaddr1, %0" :: "r"(((0x20010000u - UDATA) | (UDATA / 2 - 1)) >> 2));
+  __asm volatile ("csrw pmpaddr2, %0" :: "r"((0x20000000u | (0x10000 / 2 - 1)) >> 2));
   __asm volatile ("csrw pmpaddr3, %0" :: "r"((0x40000000u | (0x100000 / 2 - 1)) >> 2));
   __asm volatile ("csrs pmpcfg0, %0" :: "r"(0x1eu | 0x1eu << 8 | 0x1du << 16 | 0x1eu << 24));
 }

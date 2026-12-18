@@ -40,7 +40,7 @@ $(MBUILD)/forth.elf: $(SOURCES) $(HEADERS) Makefile $(EDF)/edf.ld
 	$(RV)size $@
 
 # In U-mode (docs/umode.md, step 4), the default: each source an object of its own, for
-# forth_u.ld to put the Forth's data in the high half.
+# forth_u.ld to put the Forth's data in the U-mode region, at the SRAM's top.
 UBUILD  ?= build
 # SDRAM says what of the Forth lies in the SDRAM (forth_u.ld), behind soc_sdram's cache:
 # all, the default, the code space, the dictionary and the contexts, at the Forth's own
@@ -49,16 +49,22 @@ UBUILD  ?= build
 # 1024 words, 14 KiB of code; far, only the names, the PAD and the control stack, 384
 # words (a loop of 100,000 DO LOOP turns on the board, 2026-12-17: 0.659 s all in the
 # SRAM, 0.664 s far or words, 0.707 s all; without the cache 0.732 s words, 1.487 s all).
-# What stays in the SRAM shares its high half with a 4 KiB U-mode stack.
+# What stays in the SRAM shares the U-mode region, UDATA bytes at the SRAM's top, with a
+# 4 KiB U-mode stack: 8 KiB with all, 5.2 used on 2026-12-17, the kernel keeping 56;
+# 32 KiB with far or words, whose 14 KiB of code stay there.
 SDRAM   ?= all
 INSDRAM := __attribute__((section(".sdram")))
 USIZES_far   := -DFORTH_WORDS=384 -DFORTH_CODE=3584 '-DFORTH_KEEP_FAR=$(INSDRAM)'
 USIZES_words := -DFORTH_CODE=3584 '-DFORTH_KEEP_FAR=$(INSDRAM)' '-DFORTH_KEEP_WORDS=$(INSDRAM)'
 USIZES_all   := '-DFORTH_KEEP=$(INSDRAM)'
+UDATA_far    := 0x8000
+UDATA_words  := 0x8000
+UDATA_all    := 0x2000
 ifeq ($(USIZES_$(SDRAM)),)
 $(error sw/forth: SDRAM=$(SDRAM), not far, words or all)
 endif
-UCFLAGS := $(filter-out $(SIZES),$(CFLAGS)) -DEDF_UMODE $(USIZES_$(SDRAM)) $(UEXTRA)
+UCFLAGS := $(filter-out $(SIZES),$(CFLAGS)) -DEDF_UMODE $(USIZES_$(SDRAM)) \
+           -DUDATA=$(UDATA_$(SDRAM)) $(UEXTRA)
 UOBJS   := $(UBUILD)/platform_core.o $(UBUILD)/forth.o $(UBUILD)/slots.o \
            $(UBUILD)/edf.o $(UBUILD)/edf_a.o
 
@@ -78,7 +84,7 @@ $(UBUILD)/%.o: $(EDF)/%.S $(HEADERS) Makefile
 	$(CC) $(UCFLAGS) -c $< -o $@
 
 $(UBUILD)/forth.elf: $(UOBJS) forth_u.ld
-	$(CC) $(UCFLAGS) $(UOBJS) -T forth_u.ld -lgcc -o $@
+	$(CC) $(UCFLAGS) $(UOBJS) -Wl,--defsym=UDATA=$(UDATA_$(SDRAM)) -T forth_u.ld -lgcc -o $@
 	$(RV)size -A $@ | grep -E "^\.(text|data|bss|ustack|udata|ubss) "
 
 clean:
