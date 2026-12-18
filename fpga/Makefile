@@ -69,8 +69,8 @@ rom:
 
 $(OUT)/top.json: $(TOP_SRC) $(HEADERS) $(HERE)/top.f $(HERE)/soc.f $(BRD)/board.mk
 	mkdir -p $(OUT)
-	$(BIN)/yosys -q -l $(OUT)/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) \
-		$(TOP_SRC); chparam -set LED_ON $(LED_ON) top; synth_ecp5 -top top -json $@'
+	$(BIN)/yosys -q -l $(OUT)/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) $(TOP_SRC)' \
+		-p 'chparam -set LED_ON $(LED_ON) top; synth_ecp5 -top top -json $@'
 
 $(OUT)/top.config: $(OUT)/top.json $(BRD)/$(BOARD).lpf
 	$(BIN)/nextpnr-ecp5 $(NEXTPNR_ARGS) --json $< --lpf $(BRD)/$(BOARD).lpf \
@@ -85,8 +85,8 @@ prog: $(OUT)/top.bit
 # The SoC simulated by CXXRTL, the debug module idle.
 $(HERE)/build-sim/dut.cpp: $(SOC_SRC) $(HEADERS) $(HERE)/soc.f
 	mkdir -p $(HERE)/build-sim
-	yosys -q -l $(HERE)/build-sim/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) \
-		$(SOC_SRC); chparam -set DTM "NONE" soc; hierarchy -top soc; write_cxxrtl $@'
+	yosys -q -l $(HERE)/build-sim/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) $(SOC_SRC)' \
+		-p 'chparam -set DTM "NONE" soc; hierarchy -top soc; write_cxxrtl $@'
 
 $(HERE)/build-sim/soc_sim: $(HERE)/build-sim/dut.cpp $(HERE)/soc_sim.cpp
 	$(CXX) -O3 -std=c++17 -w -DSOC_KHZ=$(SOC_KHZ) -I $(CXXRTL) -I $(HERE)/build-sim \
