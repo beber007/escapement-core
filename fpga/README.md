@@ -274,7 +274,9 @@ SIO FIFOs, then sets `mtvec` and `sp` and jumps to the entry point core 0 gave.
 
 **After a reset**, an image restarts from the SRAM as the run left it: `_start` does
 not set `.data` again nor clear `.bss`. `tools/fpga_run.py` clears an image's `.bss`
-before it loads it; OpenOCD's `load_image` alone does not.
+before it loads it; OpenOCD's `load_image` alone does not, so a command that uses it
+clears the SRAM first (`mww 0x20000000 0 16384`): with an image in the flash, the ROM
+has run it before the debugger connects.
 
 ## Booting from the flash
 

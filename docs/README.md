@@ -44,6 +44,7 @@ through the project.
 | | |
 |---|---|
 | [ideas.md](ideas.md) | design notes: the ideas weighed, and studies of what to build next |
+| [step9.md](step9.md) | the design of Escapement's own target for the unit, the roadmap's step 9 |
 | [beyond.md](beyond.md) | the proposal the design came from, with what became of each idea |
 | [history.md](history.md) | the project day by day, with the figures later ones replaced |
 | [CHANGELOG.md](../CHANGELOG.md) | what each version holds |

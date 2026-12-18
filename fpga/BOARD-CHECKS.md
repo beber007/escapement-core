@@ -111,6 +111,7 @@ The simulation cannot check three things; check them here:
 
   ```sh
   $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
+      -c "mww 0x20000000 0 16384" \
       -c "load_image sw/edf/build-fpga/SoakEDF.elf" -c "resume 0x20000000" \
       -c "sleep 5000" -c halt -c "sleep 10000" -c resume -c "sleep 5000" -c halt \
       -c "mdw $(riscv64-elf-nm sw/edf/build-fpga/SoakEDF.elf | awk '/ SoakMarker$/ {print "0x" $1}')" \
@@ -128,12 +129,16 @@ The simulation cannot check three things; check them here:
 ## 6. The console and Escapement Forth
 
 `tools/fpga_run.py` halts the core at the end, so load the Forth with OpenOCD alone
-and leave it running. Do it just after `make -C fpga prog`, while the SRAM is still
-clear: `load_image` does not clear `.bss`.
+and leave it running. Clear the SRAM first, as below: `load_image` does not clear
+`.bss`, and when the flash holds an image the boot ROM has started it before OpenOCD
+connects, so the SRAM is not clear even just after `make -C fpga prog`. Loaded over
+the variables of the Forth started from the flash, the Forth did not answer (on the
+board, 2026-12-17).
 
 ```sh
 make -C sw/forth
 $OSS_CAD/bin/openocd -f fpga/ulx3s/ulx3s.cfg -c init -c "reset halt" \
+    -c "mww 0x20000000 0 16384" \
     -c "load_image sw/forth/build/forth.elf" -c "resume 0x20000000" -c shutdown
 ```
 
@@ -398,8 +403,8 @@ write one of 0xff bytes the same way, or erase the sector from OpenOCD.
 | `make -C fpga prog`, the Forth loaded again, then `hi` | `4242 ok` |
 | `unsave`, then the bitstream and the Forth loaded again, then `hi` | `hi ?` |
 
-Load the bitstream again before the Forth each time: `load_image` does not clear
-`.bss`, and the kernel would find its slots taken.
+Load the bitstream again before the Forth each time, and clear the SRAM as in step 6:
+`load_image` does not clear `.bss`, and the kernel would find its slots taken.
 
 ## Afterwards
 

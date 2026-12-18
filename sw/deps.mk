@@ -7,12 +7,12 @@
 # reads, hold them with nothing changed in the files git tracks. It warns if not;
 # with STRICT=1, as the CI and published figures need, it stops.
 #
-# ESCAPEMENT_REF: Escapement's tag v0.2.0. FORTH_REF: escapement-forth's branch
-# far-memory of 2026-12-17, whose src/forth.h lets a platform cut the dictionary and
-# put its names and entries in the SDRAM.
+# ESCAPEMENT_REF: Escapement's tag v0.2.0. FORTH_REF: escapement-forth's main
+# of 2026-12-18, whose src/forth.h lets a platform cut the dictionary and put its
+# names and entries in the SDRAM.
 
 ESCAPEMENT_REF ?= 172f8e8ad3b3cdb94187dfc56272fd5ffdb1ca3f
-FORTH_REF      ?= 875b297eb307c6fb5d3820c1913f54a5b4d202f4
+FORTH_REF      ?= d59ca5d954382844f0395b1c3747860c67f81209
 
 # $(call deps_check,name,checkout,ref): empty if the checkout is at ref with nothing
 # changed in its tracked files, else what is wrong.

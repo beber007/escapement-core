@@ -378,8 +378,9 @@ the debugger's halt and reset against the watchdog, a single step across a KEEP
 
 - **The counts saturating.** 24 bits are not reached in `CheckBudget`; no run checks
   the saturation.
-- **I2C on hardware.** The controllers pass in simulation against models of three
-  devices; no real sensor has been connected.
+- **I2C on hardware, beyond one hub.** On the board, I2C0 has served a Grove hub's
+  SHT4x, ADXL345 and display (docs/results.md, 2026-12-17); I2C1 has run in
+  simulation only, against the models.
 - **The pins' timing on hardware.** No logic analyser has been put on `TaskLEDPico2`
   and `TestTimerEventPico2`.
 - **The kernel clock's wrap in Escapement's port** (`TaskWrapPico2`), some 18 minutes

@@ -97,7 +97,9 @@ The plan:
    only for the tile or a chip ([docs/ideas.md](docs/ideas.md), "All of Escapement's
    schedulers in hardware").
 
-The work is in Escapement's repository, on a branch, through its pull requests.
+The work is in Escapement's repository, on a branch, through its pull requests. Its
+design, the pull requests in order and the decisions taken are in
+[docs/step9.md](docs/step9.md).
 
 ## The order across the three projects
 

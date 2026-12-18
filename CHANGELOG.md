@@ -3,7 +3,7 @@
 What each version of escapement-core holds. [docs/history.md](docs/history.md) tells
 how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 
-## 0.1 (not yet tagged)
+## 0.1.0, 2026-12-18
 
 The first version: the scheduler in the core, checked in simulation and run on a
 board.
@@ -32,7 +32,8 @@ board.
   tasks of the hard kernel use, plus event-driven tasks, budgets, and tasks in U-mode
   with faults contained and system calls.
 - `sw/forth`: Escapement Forth on the SoC, its words in U-mode behind the PMP, its
-  data in the SDRAM at the Pico's sizes, `SAVE` into the flash.
+  data in the SDRAM at the Pico's sizes, `SAVE` into the flash, and a saved `boot`
+  word run at a cold start.
 - Test images for the schedule, overruns, budgets, ties, the server, U-mode, the PMP,
   the UART, the I2C and the watchdog.
 
@@ -68,11 +69,12 @@ board.
   the board, 8.3 when released a tick early; 480.9 for Escapement's hard kernel in
   software on the same bench ([docs/results.md](docs/results.md)).
 - Every board check passed at 12.5 MHz and at 18.75 MHz; the I2C's at 18.75 MHz, with
-  a Grove hub's SHT4x on 2026-12-17.
+  a Grove hub's SHT4x on 2026-12-17. The same day, booted from the flash, the board
+  ran Escapement Forth's hub example from power-on: the SHT4x's and the ADXL345's
+  values on the hub's display.
 
 ### Known limits
 
 - The kernel of `sw/edf` does not implement the (m,k)-firm and power-aware kernels,
   deadline-monotonic scheduling, Escapement's event descriptors, live tasks, the
   second core, or the FIFO queues and buffers.
-- The I2C controllers have not been checked with a real sensor.
