@@ -19,7 +19,8 @@ all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BU
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
      $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesStrict.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf \
-     $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf
+     $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf \
+     $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf
 
 $(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
 	mkdir -p $(BUILD)
