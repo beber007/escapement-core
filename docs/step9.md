@@ -212,12 +212,12 @@ handler's end of task: `EDFDONE`, then claim again. A task that returns faults
   then the kernel's writes in the order of the calls. An `EDFREL` written in the
   first cycles of a tick while two slots wait can come between them on the core; the
   model does not show that, `C/tools/check_edf.py` on the RTL does.
-- `tools/differential.py` is **adapted**: `instances()` fixes an order at one
-  instant, the deferred release first, then signals by task number (:321-336). For
-  this build it takes the unit's: signals in the order written, then the lowest
-  waiting slot. It then covers the kernel's C and the model, not the RTL, the
-  assembly, the one-cycle-old selection, the masking or the cycles. Its check that
-  the timer interrupts only at a release (:34-35) is off for this build.
+- `tools/differential.py` is **adapted**: `instances()` fixes an order at one instant,
+  the deferred release first, then signals by task number (:321-336). For this build it
+  takes the unit's: the waiting slots, lowest first, then signals in the order written.
+  It then covers the kernel's C and the model, not the RTL, the assembly, the
+  one-cycle-old selection, the masking or the cycles. Its check that the timer
+  interrupts only at a release (:34-35) is off for this build.
 - `tools/mutants.py xh3`: the 735 copied lines are mutated once, in the PR that
   brings them, then `--only` on changed lines. The equivalents file names its kernel
   in each line (`"kernel": "pa"`), so those of the copied code are declared again
@@ -227,9 +227,10 @@ handler's end of task: `EDFDONE`, then claim again. A task that returns faults
 
 **In escapement-core.**
 
-- `sim/unit` holds one bench, `tb_edf_halt.v`. The cross-check of the host model
-  needs **a new bench** that drives the unit with a script of CSR accesses and prints
-  its state, and the same script run through the C model: new work, counted.
+- `sim/unit` held one bench, `tb_edf_halt.v`. The cross-check of the host model needed
+  **a new bench** that drives the unit with a script of CSR accesses, the same script
+  run through the C model: `tb_edf_script.v`, which `tools/xh3edf_replay.sh` runs
+  (docs/verification.md, "Escapement's model of the unit").
 - `make -C sw/edf target` builds Escapement's examples with `KERNEL=XH3EDF`, and
   compares `Escapement_Xh3edf.h`'s numbers with `hazard3/hdl/hazard3_csr_addr.vh`.
 - `tb-edf`: `LatencyPico2`; sw/edf's checks rewritten on Escapement's API
