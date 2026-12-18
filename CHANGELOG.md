@@ -5,6 +5,9 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 
 ## Unreleased
 
+- `tools/xh3edf_replay.sh` replays Escapement's scripts of its model of the unit on
+  `hazard3_edf.v`
+  ([docs/verification.md](docs/verification.md#escapements-model-of-the-unit)).
 - The kernel has 56 KiB of the SRAM: the U-mode region is its last 8 KiB, or 32 with
   `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
 

@@ -28,6 +28,7 @@ on the board are in [results.md](results.md#on-the-board);
 | U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
 | The checks themselves | 28 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
 | The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
+| Escapement's model of the unit | its scripts of CSR accesses give on the unit what they give on the host | `sim/unit/tb_edf_script.v`, `tools/xh3edf_replay.sh` |
 | The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
 | The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
 | The board | the same images give the same cycles on a ULX3S | [fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) |
@@ -186,6 +187,27 @@ unit's `halted` input itself, under Icarus Verilog:
 
 `make -C fpga test` runs it with the SoC's block benches. The board checks the same
 with a real debugger (`fpga/BOARD-CHECKS.md`, step 8).
+
+## Escapement's model of the unit
+
+A kernel built for Xh3edf leaves its scheduling to the unit, so Escapement tests such a
+kernel on the host on a model of the unit in C (Escapement's `test/host/xh3edf_model.c`,
+issue escapement#207). The model's scripts, `test/host/xh3edf/*.txt` there, are CSR
+accesses and the value each read must give. `tools/xh3edf_replay.sh DIR` replays them on
+`hazard3_edf.v` under Icarus Verilog (`sim/unit/tb_edf_script.v`, its steps written by
+`tools/xh3edf_steps.py`): the unit is left 600 cycles after each write, each read and
+each tick, its `halted` input holding the time, and a read of `EDFNEXT` claims, as the
+core's does.
+
+On 2026-12-18 the eight scripts of Escapement's branch `xh3edf-host-model` (f742e2f)
+passed, 341 steps, and passed again with 16 cycles to settle; the eight take some 12
+seconds. Of the 20 faults `tools/edf_mutants.sh` puts in `hazard3_edf.v`, 17 of which it
+runs on the bench of `sim/rp2350`, some 10 minutes each, the scripts caught 12. They
+missed the budgets' 7, which the model leaves out, and `evstart`, an event-driven task's
+`EDFSTART` taken as its deadline less its relative one: the two differ when the task is
+released while the server's last deadline is still to come, and no script reads
+`EDFSTART` then. Not in `tools/sim_check.sh` yet: the Escapement that `sw/deps.mk` pins,
+v0.2.0, has no scripts.
 
 ## Mutants
 
