@@ -14,13 +14,13 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | | Tasks and Escapement Forth in U-mode | done |
 | 1 | The board: the simulation's figures on a ULX3S | done |
 | 2 | A faster clock, set in one place: 18.75 MHz | done |
-| 3 | Version 0.1, with the board's results | this version |
+| 3 | Version 0.1, with the board's results | done, v0.1.0 |
 | 4 | Starting from the flash | done |
 | 5 | The board's SDRAM | done |
 | 6 | Inputs and more peripherals | done |
 | 7 | The console over Bluetooth | planned |
 | 8 | A Tiny Tapeout tile | planned |
-| 9 | All of Escapement on the core's scheduler | planned |
+| 9 | All of Escapement on the core's scheduler | started |
 
 The step numbers are those the code's comments and the commit messages use.
 
@@ -96,25 +96,25 @@ The plan:
    only for the tile or a chip ([docs/ideas.md](docs/ideas.md), "All of Escapement's
    schedulers in hardware").
 
-The work is in Escapement's repository, on a branch, through its pull requests. Its
-design, the pull requests in order and the decisions taken are in
-[docs/step9.md](docs/step9.md).
+The work is in Escapement's repository, through its pull requests, under
+[escapement#207](https://github.com/beber007/escapement/issues/207). Its design, the
+pull requests in order and the decisions taken are in [docs/step9.md](docs/step9.md).
 
 ## The order across the three projects
 
 Escapement, this core and escapement-forth move together
 ([docs/ideas.md](docs/ideas.md), "The three projects together").
 
-**Now.** Version 0.1.
+**Done.** Version 0.1.0, on 2026-12-18.
 
-**Soon after 0.1.**
+**Now, toward 0.2.**
 
 - The masking measured, then the `EDFSEL` rule and the Forth's ring by `amoadd`
   ([docs/ideas.md](docs/ideas.md), "Masking less").
 - The Forth on Escapement v0.2.
 - escapement-forth#65, event-driven tasks in the Forth, on the SoC then the web,
   through a platform interface of the Forth that hides which API is below.
-- The target for the hard kernel under EDF (step 9).
+- The target for the hard kernel under EDF (step 9, escapement#207).
 - The `EDFCFG` bit that clears a release ([docs/ideas.md](docs/ideas.md), "Deleting a
   task").
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
