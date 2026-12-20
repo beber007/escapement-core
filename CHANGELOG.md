@@ -13,6 +13,8 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
   ([docs/verification.md](docs/verification.md#the-layers)).
 - The kernel has 56 KiB of the SRAM: the U-mode region is its last 8 KiB, or 32 with
   `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
+- `soc_sim --no-stop` runs to `--cycles` whatever `Results` holds, for Escapement's
+  examples, whose `Results` is no marker ([fpga/README.md](fpga/README.md), #2).
 
 ## 0.1.0, 2026-12-18
 
