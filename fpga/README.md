@@ -196,6 +196,7 @@ one loaded into the SRAM.
 |---|---|
 | `--instances N` | with an image that has `Results`, stop once it counts N instances (100 by default) |
 | `--cycles N` | stop after N cycles (200,000,000 by default) |
+| `--no-stop` | run to `--cycles` whatever `Results` holds: neither the count of `--instances` nor a check's marker stops the run; for an image whose `Results` is no marker, as Escapement's examples (#2) |
 | `--symbol NAME` | print the word at NAME at the end |
 | `--dump NAME WORDS` | print WORDS words from NAME, as `dump NAME INDEX VALUE` |
 | `--set NAME VALUE` | write the word at NAME before the core starts |

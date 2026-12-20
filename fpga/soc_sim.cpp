@@ -667,7 +667,8 @@ bool in_sram(uint32_t a, uint64_t n) {
 
 void usage() {
 	fprintf(stderr,
-		"usage: soc_sim ELF [--instances N] [--cycles N] [--symbol NAME]... [--dump NAME WORDS]...\n"
+		"usage: soc_sim ELF [--instances N] [--cycles N] [--no-stop] [--symbol NAME]...\n"
+		"               [--dump NAME WORDS]...\n"
 		"               [--set NAME VALUE]... [--gpio-log FILE]\n"
 		"               [--input FILE [--paced] [--input-after N]]\n"
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
@@ -675,8 +676,11 @@ void usage() {
 		"               [--spi-loop] [--spi-log] [--flash FILE] [--flash-busy CYCLE]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With a latency image's Results, of 5 words, stops once it counts N instances\n"
-		"  (default 100) and prints them; with a check's, once its marker is written. --symbol: the word at NAME, printed at the end. --dump NAME\n"
-		"  WORDS: as many words from NAME, printed as \"dump NAME INDEX VALUE\". --set NAME\n"
+		"  (default 100) and prints them; with a check's, once its marker is written.\n"
+		"  --no-stop: runs to --cycles whatever Results holds, for an image whose\n"
+		"  Results is no marker, as Escapement's examples (issue #2). --symbol: the\n"
+		"  word at NAME, printed at the end. --dump NAME WORDS: as many words from\n"
+		"  NAME, printed as \"dump NAME INDEX VALUE\". --set NAME\n"
 		"  VALUE: the word at NAME written before the core starts. --gpio-log FILE: each\n"
 		"  change of the GPIO, as \"CYCLE VALUE\", VALUE in hex (tools/check_gpio.py).\n"
 		"  The UART's output goes to stdout. --input FILE: its bytes are sent to the UART.\n"
@@ -720,6 +724,7 @@ int main(int argc, char **argv) {
 	uint64_t flash_busy = 0;
 	std::vector<std::pair<uint64_t, uint32_t>> pins_at;
 	bool spi_loop = false, spi_log = false;
+	bool no_stop = false;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -766,6 +771,8 @@ int main(int argc, char **argv) {
 		}
 		else if (a == "--spi-loop")
 			spi_loop = true;
+		else if (a == "--no-stop")
+			no_stop = true;
 		else if (a == "--spi-log")
 			spi_log = true;
 		else if (a[0] != '-' && !path)
@@ -833,10 +840,12 @@ int main(int argc, char **argv) {
 	}
 	setvbuf(stdout, nullptr, _IONBF, 0);
 	// Results of 5 words: a latency image's (Escapement's LatencyPico2). Any other size:
-	// a check's, its first word a marker written last, at which the run stops.
+	// a check's, its first word a marker written last, at which the run stops. With
+	// --no-stop, neither stops the run: Escapement's examples count in Results from
+	// their first instances, its first word no marker (issue #2).
 	bool has_results = elf.symbols.count("Results");
 	bool latency = has_results && elf.sizes["Results"] == 20;
-	bool marked = has_results && !latency;
+	bool marked = has_results && !latency && !no_stop;
 	uint32_t results = has_results ? elf.symbols["Results"] : 0;
 	if (has_results && !in_sram(results, latency ? 20 : 4)) {
 		fprintf(stderr, "soc_sim: Results is not in the SRAM\n");
@@ -993,7 +1002,8 @@ int main(int argc, char **argv) {
 				t->curr[0] = t->next[0] = tick_cycles;
 		if (peek_every && cycle % peek_every == 0)
 			print_peeks(cycle);
-		if (latency && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) >= instances)
+		if (latency && !no_stop && (cycle & 0xffff) == 0 &&
+		    mem.word(results - SRAM_BASE) >= instances)
 			break;
 		if (marked && (cycle & 0xffff) == 0 && mem.word(results - SRAM_BASE) != 0)
 			break;
