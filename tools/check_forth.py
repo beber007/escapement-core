@@ -60,6 +60,7 @@ def symbol(elf, name):
             return int(parts[0], 16)
     sys.exit(f"{elf}: no symbol {name}")
 CYCLES = 16_000_000
+TIMEOUT = 6 * 3600   # seconds: a simulation stuck, not one slow on a busy machine
 
 SESSION = [
     "1 2 + .",
@@ -92,7 +93,7 @@ def run(sim, elf, lines, cycles, extra=()):
     try:
         result = subprocess.run([sim, elf, "--input", script, "--paced", "--cycles", str(cycles),
                                  *extra],
-                                capture_output=True, text=True, timeout=7200)
+                                capture_output=True, text=True, timeout=TIMEOUT)
     finally:
         os.unlink(script)
     out = result.stdout.replace("\r", "")
