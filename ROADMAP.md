@@ -92,7 +92,7 @@ The plan:
    are step 10. The Pico 2's examples would then all run on the hardware EDF, against
    their latencies in software.
 
-The other schedulers, this plan's third item until 2026-12-22, are step 11.
+The other schedulers, this plan's fourth item until 2026-12-22, are step 11.
 
 The work is in Escapement's repository, through its pull requests, under
 [escapement#207](https://github.com/beber007/escapement/issues/207). Its design, the
@@ -110,7 +110,8 @@ merge:
   handler of `sw/edf` and its 23.0 cycles do not carry over as they are;
 - U-mode, all of it new there.
 
-Then the checks of `sw/edf` move over, and `sw/edf/Escapement.h` goes, last.
+Then the checks of `sw/edf` move over, the Forth here runs on the target, and
+`sw/edf/Escapement.h` goes, last.
 
 ### 11. Escapement's other schedulers on the core
 
