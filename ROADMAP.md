@@ -21,6 +21,8 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | 7 | The console over Bluetooth | planned |
 | 8 | A Tiny Tapeout tile | planned |
 | 9 | All of Escapement on the core's scheduler | started |
+| 10 | Budgets, register windows and U-mode in Escapement's target | planned |
+| 11 | Escapement's other schedulers on the core | planned |
 
 The step numbers are those the code's comments and the commit messages use.
 
@@ -87,18 +89,42 @@ The plan:
    Synchronous tasks and their events go to the unit's event-driven tasks.
    `OSCreateTaskLive` and `OSDeleteTaskLive` fill or empty a slot while it runs. The
    FIFOs, buffers and `OSMalloc` stay as they are. Budgets, U-mode and the windows
-   come as extensions. The Pico 2's examples would then all run on the hardware EDF,
-   against their latencies in software.
-3. `sw/edf/Escapement.h` removed from here, once that target passes its tests.
-4. The other schedulers, each with a little hardware: deadline-monotonic, then the
-   soft kernel's level bit and (m,k) accumulator, then EDF*, the speed register and
-   the release interrupt, with OTE and DM_SLACK in software; DRA in hardware last,
-   only for the tile or a chip ([docs/ideas.md](docs/ideas.md), "All of Escapement's
-   schedulers in hardware").
+   are step 10. The Pico 2's examples would then all run on the hardware EDF, against
+   their latencies in software.
+
+The other schedulers, this plan's third item until 2026-12-22, are step 11.
 
 The work is in Escapement's repository, through its pull requests, under
 [escapement#207](https://github.com/beber007/escapement/issues/207). Its design, the
 pull requests in order and the decisions taken are in [docs/step9.md](docs/step9.md).
+
+### 10. Budgets, register windows and U-mode in Escapement's target
+
+The three extensions step 9's plan kept for "later", a step of their own since
+2026-12-22 ([escapement#238](https://github.com/beber007/escapement/issues/238)). One
+pull request each in Escapement, run from its branch on the simulated SoC before its
+merge:
+
+- the budgets of cycles;
+- the register windows, after a new estimate: that target's tasks do not return, so the
+  handler of `sw/edf` and its 23.0 cycles do not carry over as they are;
+- U-mode, all of it new there.
+
+Then the checks of `sw/edf` move over, and `sw/edf/Escapement.h` goes, last.
+
+### 11. Escapement's other schedulers on the core
+
+Step 9 gives the core the hard kernel under EDF alone. The other schedulers follow, a
+step of their own since 2026-12-22, each with a little hardware:
+
+1. deadline-monotonic scheduling;
+2. the soft kernel, with its level bit and its (m,k) accumulator;
+3. EDF*, the speed register and the release interrupt, with OTE and DM_SLACK in
+   software;
+4. DRA in hardware last, only for the tile or a chip.
+
+What each needs is in [docs/ideas.md](docs/ideas.md), "All of Escapement's schedulers in
+hardware".
 
 ## The order across the three projects
 
@@ -127,15 +153,15 @@ Escapement, this core and escapement-forth move together
 
 **Medium term.**
 
-- The Forth here on the target, then `sw/edf/Escapement.h` removed.
+- Step 10, the Forth here on the target, then `sw/edf/Escapement.h` removed.
 - #65 on the Pico and the timeline's rows for events.
 - The console over Bluetooth (step 7).
-- Deadline-monotonic scheduling, then the soft kernel in hardware.
+- Deadline-monotonic scheduling, then the soft kernel in hardware (step 11).
 - Escapement's #23 on the Hazard3; live tasks and `wfi` in the Forth.
 
 **Long term.**
 
-- EDF* and the speeds; DRA in hardware.
+- EDF* and the speeds; DRA in hardware (step 11).
 - The Tiny Tapeout tile (step 8).
 
 ## Not planned
