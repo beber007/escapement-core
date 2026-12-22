@@ -110,7 +110,7 @@ include ../../fpga/clock.mk
 fpga:
 	$(MAKE) BUILD=build-fpga EXTRA="-Wl,--defsym=__sram_size=0x10000 \
 		-DEDF_TICK_CYCLES=$(EDF_TICK_CYCLES) -DSOC_KHZ=$(SOC_KHZ)u" \
-		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/GpioCheck.elf build-fpga/PwmCheck.elf build-fpga/SpiCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/SoakEDF.elf \
+		all build-fpga/UartEcho.elf build-fpga/I2cCheck.elf build-fpga/GpioCheck.elf build-fpga/PwmCheck.elf build-fpga/SpiCheck.elf build-fpga/PmpCheck.elf build-fpga/UmodeCheck.elf build-fpga/UpmpCheck.elf build-fpga/MaskCheck.elf build-fpga/SoakEDF.elf \
 		build-fpga/SoakEDFSim.elf build-fpga/SoakEDFHang.elf build-fpga/SoakEDFForce.elf \
 		build-fpga/MemCheck.elf build-fpga/MemAll.elf build-fpga/MemDual.elf build-fpga/DeviceTask.elf \
 		build-fpga/DeviceTaskW.elf $(if $(FLASH_IMAGE),build-fpga/FlashWrite.elf)
@@ -175,6 +175,11 @@ $(BUILD)/CheckUser.elf: CheckUser.c $(DEPS)
 # The core's side of U-mode (docs/umode.md): MWINDOWS.KEEP, the ecall from U-mode,
 # the windows' overflow, Xh3irq's context. For tb-edfw and the SoC.
 $(BUILD)/UmodeCheck.elf: UmodeCheck.S $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+
+# An image whose masked sections are known, for soc_sim --masking: for the SoC only.
+$(BUILD)/MaskCheck.elf: MaskCheck.S $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 

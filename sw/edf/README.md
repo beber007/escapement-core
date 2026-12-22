@@ -144,6 +144,7 @@ the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL`
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |
 | `CheckUser` | `CheckUser.c` | `tb-edfw` | U-mode tasks: stacks, faults contained, system calls, a budget cutting a task | `tools/check_umode.py` |
 | `UpmpCheck` | `UpmpCheck.S` | SoC | what U-mode may and may not reach with the PMP set as the Forth's was until 2026-12-17, the SRAM in two halves | `tools/check_umode.py` |
+| `MaskCheck` | `MaskCheck.S` | simulated SoC | three masked sections of known length, an interrupt pending in two, for `soc_sim --masking` | `tools/check_masking.py` |
 | `PmpCheck` | `PmpCheck.c` | SoC | the PMP's refusals in M-mode, as Escapement's stack guard uses them | its `Results` |
 | `DeviceTask`, `DeviceTaskW` | `DeviceTask.c` | SoC | a pin's edge whose handler releases an event-driven task, which runs before the task that raised the pin goes on | its `Results` |
 | `GpioCheck`, `PwmCheck`, `SpiCheck` | `GpioCheck.c`, `PwmCheck.c`, `SpiCheck.c` | SoC | the pins' interrupts, the PWM and SPI0, without the kernel | its `Results` |

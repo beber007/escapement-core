@@ -91,6 +91,10 @@ dual() {
 	[ "$1" = 0x4d445541 ] && [ "$3" = 0x00000000 ] && [ "$6" = 0x00000000 ] &&
 		[ "$4" != 0x00000000 ] && [ "$7" != 0x00000000 ]
 }
+masking() {
+	"$SOC" "$FPGA/MaskCheck.elf" --cycles 70000 --masking --dump Results 4 |
+		python3 -I "$ROOT/tools/check_masking.py"
+}
 pins() {
 	r=$("$SOC" "$FPGA/GpioCheck.elf" --cycles 700000 --set GpioWait 20 \
 		--pins-at 200000 0x400 --pins-at 300000 0 --dump Results 4 | results)
@@ -131,6 +135,7 @@ step "the flash and the SDRAM on soc_sim" soc MemCheck
 step "both cores on the SDRAM, on soc_sim" dual
 step "booting from the flash on soc_sim" boot
 step "the pins on soc_sim" pins
+step "soc_sim --masking on known sections" masking
 step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
 step "Escapement's target on soc_sim" target
 step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \

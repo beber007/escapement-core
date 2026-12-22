@@ -8,6 +8,8 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - Bit 5 of `EDFCFG`, written 1, clears a slot's waiting and kept releases: an
   event-driven task deleted gets no release after it
   ([docs/xh3edf.md](docs/xh3edf.md#edfcfg-0xbc7)).
+- `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
+  one was held back meanwhile ([fpga/README.md](fpga/README.md#the-simulated-soc)).
 - `tools/xh3edf_replay.sh` replays Escapement's scripts of its model of the unit on
   `hazard3_edf.v`
   ([docs/verification.md](docs/verification.md#escapements-model-of-the-unit)).
