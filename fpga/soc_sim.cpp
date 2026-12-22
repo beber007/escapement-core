@@ -104,6 +104,7 @@ struct Memories {
 struct Elf {
 	std::vector<uint8_t> bytes;
 	std::map<std::string, uint32_t> symbols, sizes;
+	std::map<uint32_t, std::string> code;   // functions and labels, by address
 
 	static bool fail(const char *path, const char *why) {
 		fprintf(stderr, "soc_sim: %s: %s\n", path, why);
@@ -153,8 +154,13 @@ struct Elf {
 				uint64_t name = strtab + u32(e);
 				if (fits(name, 1) && memchr(&bytes[name], 0, bytes.size() - name))
 				{
-					symbols[(const char *)&bytes[name]] = u32(e + 4);
-					sizes[(const char *)&bytes[name]] = u32(e + 8);
+					const char *n = (const char *)&bytes[name];
+					symbols[n] = u32(e + 4);
+					sizes[n] = u32(e + 8);
+					unsigned type = bytes[e + 12] & 0xf;
+					if ((type == 0 || type == 2) && u16(e + 14) != 0 && *n && *n != '$' &&
+					    strncmp(n, ".L", 2) && !code.count(u32(e + 4)))
+						code[u32(e + 4)] = n;
 				}
 			}
 		}
@@ -651,6 +657,154 @@ struct Sdram {
 	}
 };
 
+// ----------------------------------------------------------------------------
+// --masking: for each core, the sections where mstatus.MIE is 0, outside debug mode,
+// each by where it began: the PC in decode as MIE falls, a few instructions after the
+// csrc or csrrc that clears it, or a trap's entry, when mepc or mcause change at the
+// fall. Within them, the cycles an interrupt is pending and enabled, mip & mie, that
+// MIE alone holds back: the time masking adds to an interrupt's latency (docs/ideas.md,
+// "Masking less"). mip is a wire CXXRTL keeps outlined; it is evaluated only in the
+// cycles a core masks.
+struct Masking {
+	struct Site {
+		uint64_t sections = 0, masked = 0, longest = 0, blocked = 0, waits = 0,
+		         longest_wait = 0;
+	};
+	struct Core {
+		cxxrtl::debug_item *mstatus_mie, *mie, *mip, *debug_mode, *d_pc, *mepc,
+		                   *mcause_irq, *mcause_code;
+		bool open = false, waiting = false;
+		uint64_t key = 0, start = 0, wait_start = 0, masked = 0, blocked = 0;
+		uint32_t last_mepc = 0, last_cause = 0;
+	};
+	std::vector<Core> cores;
+	std::map<std::pair<unsigned, uint64_t>, Site> sites;
+	cxxrtl::debug_outline *outline = nullptr;
+	static const uint64_t TRAP = 1ull << 32;
+
+	bool find(cxxrtl::debug_items &items) {
+		for (int c = 0; c < 2; c++) {
+			std::string core = "cpu" + std::to_string(c) + " core ";
+			Core k;
+			cxxrtl::debug_item **wanted[] = {&k.mstatus_mie, &k.mie, &k.mip,
+				&k.debug_mode, &k.d_pc, &k.mepc, &k.mcause_irq, &k.mcause_code};
+			const char *names[] = {"csr_u mstatus_mie", "csr_u mie", "csr_u mip",
+				"csr_u debug_mode", "d_pc", "csr_u mepc", "csr_u mcause_irq",
+				"csr_u mcause_code"};
+			for (int i = 0; i < 8; i++) {
+				auto it = items.table.find(core + names[i]);
+				if (it == items.table.end()) {
+					fprintf(stderr, "soc_sim: %s%s: no such signal\n", core.c_str(), names[i]);
+					return false;
+				}
+				*wanted[i] = &it->second.at(0);
+				if (it->second.at(0).outline)
+					outline = it->second.at(0).outline;
+			}
+			cores.push_back(k);
+		}
+		return true;
+	}
+
+	static uint32_t cause(Core &k) {
+		return k.mcause_irq->curr[0] << 31 | k.mcause_code->curr[0];
+	}
+
+	void end_wait(Core &k, Site &s, uint64_t cycle) {
+		if (!k.waiting)
+			return;
+		uint64_t n = cycle - k.wait_start;
+		s.blocked += n;
+		s.waits++;
+		s.longest_wait = std::max(s.longest_wait, n);
+		k.blocked += n;
+		k.waiting = false;
+	}
+
+	void end_section(unsigned c, uint64_t cycle) {
+		Core &k = cores[c];
+		if (!k.open)
+			return;
+		Site &s = sites[{c, k.key}];
+		end_wait(k, s, cycle);
+		uint64_t n = cycle - k.start;
+		s.masked += n;
+		s.longest = std::max(s.longest, n);
+		k.masked += n;
+		k.open = false;
+	}
+
+	// After each cycle's rising edge.
+	void step(uint64_t cycle) {
+		bool evaluated = false;
+		for (unsigned c = 0; c < cores.size(); c++) {
+			Core &k = cores[c];
+			if (k.mstatus_mie->curr[0] || k.debug_mode->curr[0]) {
+				end_section(c, cycle);
+				k.last_mepc = k.mepc->curr[0];
+				k.last_cause = cause(k);
+				continue;
+			}
+			if (!k.open) {
+				bool trap = k.mepc->curr[0] != k.last_mepc || cause(k) != k.last_cause;
+				k.key = trap ? TRAP | cause(k) : k.d_pc->curr[0];
+				k.open = true;
+				k.start = cycle;
+				sites[{c, k.key}].sections++;
+			}
+			if (!evaluated && outline) {
+				outline->eval();
+				evaluated = true;
+			}
+			bool pending = k.mip->curr[0] & k.mie->curr[0];
+			if (pending && !k.waiting) {
+				k.waiting = true;
+				k.wait_start = cycle;
+			} else if (!pending) {
+				end_wait(k, sites[{c, k.key}], cycle);
+			}
+		}
+	}
+
+	void print(uint64_t cycle, const Elf &elf) {
+		for (unsigned c = 0; c < cores.size(); c++)
+			end_section(c, cycle);
+		for (unsigned c = 0; c < cores.size(); c++)
+			printf("masking core %u: %llu cycles masked, %llu of them with an interrupt "
+			       "held back\n", c, (unsigned long long)cores[c].masked,
+			       (unsigned long long)cores[c].blocked);
+		std::vector<std::pair<std::pair<unsigned, uint64_t>, Site>> rows(sites.begin(), sites.end());
+		std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
+			return a.second.blocked != b.second.blocked ? a.second.blocked > b.second.blocked
+			                                             : a.second.masked > b.second.masked;
+		});
+		printf("masking core site sections masked longest held waits longest-wait\n");
+		for (auto &r : rows) {
+			char site[160];
+			uint64_t key = r.first.second;
+			if (key & TRAP) {
+				uint32_t cause = (uint32_t)key;
+				snprintf(site, sizeof site, "trap:%s%u", cause >> 31 ? "irq" : "exception",
+				         cause & 0x7fffffff);
+			} else {
+				auto it = elf.code.upper_bound((uint32_t)key);
+				if (it == elf.code.begin())
+					snprintf(site, sizeof site, "0x%08x", (uint32_t)key);
+				else {
+					--it;
+					snprintf(site, sizeof site, "0x%08x:%s+%u", (uint32_t)key,
+					         it->second.c_str(), (unsigned)(key - it->first));
+				}
+			}
+			const Site &s = r.second;
+			printf("masking %u %s %llu %llu %llu %llu %llu %llu\n", r.first.first, site,
+			       (unsigned long long)s.sections, (unsigned long long)s.masked,
+			       (unsigned long long)s.longest, (unsigned long long)s.blocked,
+			       (unsigned long long)s.waits, (unsigned long long)s.longest_wait);
+		}
+	}
+};
+
 bool raw_terminal = false;
 int saved_flags = -1;   // stdin's, which the shell shares: O_NONBLOCK taken off again
 
@@ -674,6 +828,7 @@ void usage() {
 		"               [--console] [--i2c-log] [--peek NAME]... [--peek-every N]\n"
 		"               [--tick-cycles N] [--pins VALUE] [--pins-at CYCLE VALUE]...\n"
 		"               [--spi-loop] [--spi-log] [--flash FILE] [--flash-busy CYCLE]\n"
+		"               [--masking]\n"
 		"  Runs an image of sw/edf built for the board (make -C sw/edf fpga) on the SoC.\n"
 		"  With a latency image's Results, of 5 words, stops once it counts N instances\n"
 		"  (default 100) and prints them; with a check's, once its marker is written.\n"
@@ -698,7 +853,10 @@ void usage() {
 		"  image core 0 boots, at 0x400000 in the flash (tools/mkflash.py); the SRAM\n"
 		"  then starts at 0, the ELF giving only the symbols, and --set is refused.\n"
 		"  --flash-busy CYCLE: the flash busy from the start until that cycle, as after\n"
-		"  an erase a reset cut short; the ROM waits 2^20 reads of its status at most.\n");
+		"  an erase a reset cut short; the ROM waits 2^20 reads of its status at most.\n"
+		"  --masking: for each core, where mstatus.MIE was cleared, how long it stayed\n"
+		"  so, and the cycles an enabled interrupt was pending meanwhile, as \"masking\n"
+		"  CORE SITE SECTIONS MASKED LONGEST HELD WAITS LONGEST-WAIT\", by HELD.\n");
 	exit(2);
 }
 
@@ -724,7 +882,7 @@ int main(int argc, char **argv) {
 	uint64_t flash_busy = 0;
 	std::vector<std::pair<uint64_t, uint32_t>> pins_at;
 	bool spi_loop = false, spi_log = false;
-	bool no_stop = false;
+	bool no_stop = false, masking = false;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "--instances" && i + 1 < argc)
@@ -773,6 +931,8 @@ int main(int argc, char **argv) {
 			spi_loop = true;
 		else if (a == "--no-stop")
 			no_stop = true;
+		else if (a == "--masking")
+			masking = true;
 		else if (a == "--spi-log")
 			spi_log = true;
 		else if (a[0] != '-' && !path)
@@ -933,6 +1093,9 @@ int main(int argc, char **argv) {
 		flash.busy_until = flash_busy;
 	}
 	Sdram sdram;
+	Masking mask;
+	if (masking && !mask.find(items))
+		return 2;
 
 	Bus buses[2] = {Bus(0), Bus(1)};
 	buses[0].log = buses[1].log = i2c_log;
@@ -980,6 +1143,8 @@ int main(int argc, char **argv) {
 		           top.p_sdram__ba.get<uint32_t>(), top.p_sdram__a.get<uint32_t>(),
 		           top.p_sdram__dqm.get<uint32_t>(),
 		           top.p_sdram__dq__oe.get<bool>() ? top.p_sdram__dq__o.get<uint16_t>() : 0xbeef);
+		if (masking)
+			mask.step(cycle);
 		if (gpio_file && top.p_gpio.get<uint32_t>() != gpio) {
 			gpio = top.p_gpio.get<uint32_t>();
 			fprintf(gpio_file, "%llu %08x\n", (unsigned long long)cycle, gpio);
@@ -1021,6 +1186,8 @@ int main(int argc, char **argv) {
 		printf("\n");
 	printf("%llu cycles\n", (unsigned long long)cycle);
 	print_peeks(cycle);
+	if (masking)
+		mask.print(cycle, elf);
 	for (auto &name : symbols) {
 		auto it = elf.symbols.find(name);
 		if (it == elf.symbols.end() || !in_sram(it->second, 4))
