@@ -1,7 +1,7 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
 ** Escapement Forth (github.com/beber007/escapement-forth) on the board's SoC (fpga/):
-** its sources as they are, over the kernel of Xh3edf (sw/edf) and the SoC's UART.
+** its sources as they are, over Escapement's kernel on Xh3edf and the SoC's UART.
 **
 ** One core: the console is the idle loop, as in the Forth's web page (web/platform_web.c),
 ** and the slots' tasks, one a period as in its pico/main.c, preempt it. A word that runs
@@ -9,20 +9,20 @@
 ** C stuck, holds the core: there is no second core here to restart the first.
 **
 ** Time: the SoC's clock is SOC_KHZ, 18.75 MHz unless fpga/clock.mk says otherwise, and
-** the kernel's tick EDF_TICK_CYCLES, a whole number of microseconds, 8 by default;
+** the kernel's tick XH3EDF_TICK_CYCLES, a whole number of microseconds, 8 by default;
 ** ForthNow counts microseconds from the tick and its phase.
 **
-** With EDF_UMODE (make umode, docs/umode.md), the console and the slots' tasks run in
-** U-mode, the PMP keeping them to the SRAM's last UDATA bytes and to the SDRAM for writes
-** (forth_u.ld); the dictionary lies in the SDRAM, at the Forth's own sizes, the Pico's. A
-** word that faults stops there: in a slot, the kernel ends the task and the word is
-** stopped, its error FORTH_STALLED; at the console, the interpreter starts again, its
-** stacks emptied, after a line that says the fault. A slot's task has a kernel budget
-** too, half its period, which stops a word of C stuck there the same way.
+** With ESCAPEMENT_UMODE (make umode, docs/umode.md), the console and the slots' tasks
+** run in U-mode, the PMP keeping them to the SRAM's last UDATA bytes, the SDRAM and the
+** peripherals for writes (forth_u.ld); the dictionary lies in the SDRAM, at the Forth's
+** own sizes, the Pico's. A word that faults stops there: in a slot, the kernel ends the
+** task and the word is stopped, its error FORTH_STALLED; at the console, the interpreter
+** starts again, its stacks emptied, after a line that says the fault. A slot's task has
+** a kernel budget too, half its period, which stops a word of C stuck there the same
+** way.
 */
 #include "Escapement.h"
-#include "edf.h"
-#include "uart.h"
+#include "../edf/uart.h"
 #include "forth.h"
 #include "forth_platform.h"
 #include "slots.h"
@@ -30,13 +30,13 @@
 #ifndef SOC_KHZ
 #define SOC_KHZ       18750        /* the SoC's clock, fpga/clock.mk */
 #endif
-#define TICK_US       (EDF_TICK_CYCLES * 1000 / SOC_KHZ)
+#define TICK_US       (XH3EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */
 #define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
 
-#if EDF_TICK_CYCLES * 1000 % SOC_KHZ != 0
+#if XH3EDF_TICK_CYCLES * 1000 % SOC_KHZ != 0
    #error "the tick is not a whole number of microseconds"
 #endif
 
@@ -114,13 +114,14 @@ void ForthEmit(char c)
 }
 
 /* ForthNow: The tick and the cycles since it, read again if a tick fell between. */
+#define EDFPHASE 0xbce   /* docs/xh3edf.md; Escapement's kernel does not read it */
 uint32_t ForthNow(void)
 {
   uint32_t time, phase;
   do {
-     time = EDF_READ(EDFTIME);
-     phase = EDF_READ(EDFPHASE);
-  } while (EDF_READ(EDFTIME) != time);
+     time = _OSXh3edfRead(XH3EDF_EDFTIME);
+     phase = _OSXh3edfRead(EDFPHASE);
+  } while (_OSXh3edfRead(XH3EDF_EDFTIME) != time);
   return time * TICK_US + phase * 1000 / SOC_KHZ;
 }
 
@@ -141,9 +142,13 @@ static int Within(uintptr_t address, size_t size, uintptr_t base, uintptr_t leng
 
 int ForthMemory(uintptr_t address, size_t size, int write)
 {
-#ifdef EDF_UMODE
-  /* All of the SRAM to read, the U-mode region above the U-mode stack to write, and the
-  ** SDRAM's first 16 MiB, region 0. */
+  extern char _OSStackGuard[], _OSStackGuardEnd[];
+  /* The stack's guard, region 0 of the PMP: an access faults, in M-mode too. */
+  if (address < (uintptr_t)_OSStackGuardEnd && address + size > (uintptr_t)_OSStackGuard)
+     return 0;
+#ifdef ESCAPEMENT_UMODE
+  /* The rest of the SRAM to read, the U-mode region above the U-mode stack to write, and the
+  ** SDRAM's first 16 MiB, region 3. */
   extern char _ustack_top[];
   if (Within(address,size,0x20000000u,0x10000u))
      return !write || Within(address,size,(uintptr_t)_ustack_top,
@@ -151,9 +156,9 @@ int ForthMemory(uintptr_t address, size_t size, int write)
   if (Within(address,size,0x11000000u,0x1000000u))
      return 1;
 #else
-  extern char _stack_top[];
+  extern char _OSEndRAM[];
   (void)write;
-  if (Within(address,size,0x20000000u,(uintptr_t)_stack_top - 0x20000000u))
+  if (Within(address,size,0x20000000u,(uintptr_t)_OSEndRAM - 0x20000000u))
      return 1;
 #endif
   if (address % 4 != 0 || size != 4)
@@ -180,7 +185,7 @@ int ForthBreak(void)
 
 /* The store of SAVE: the flash's last 128 KiB, read through the XIP, written through
 ** QMI's direct mode (fpga/soc_qmi.v) as the pico-sdk's flash functions drive it, the
-** console in U-mode reaching both through PMP region 0. While the direct mode is on the
+** console in U-mode reaching both through PMP region 3. While the direct mode is on the
 ** XIP answers ERROR, so nothing reads it: the image runs from the SRAM. As on the Pico
 ** (escapement-forth, pico/store.c), the first page, which holds the header, is written
 ** last, so that a reset meanwhile leaves the store empty. */
@@ -356,18 +361,18 @@ int ForthStore(const void *const part[], const size_t size[], int parts)
   return stored && !Stuck;
 }
 
-#ifdef EDF_UMODE
-/* In U-mode, system calls (edf.h): the external interrupts held, the timer's not, which
-** still ends a task at its budget. */
+#ifdef ESCAPEMENT_UMODE
+/* In U-mode, system calls (OSUserCall): the external interrupts held, the timer's not,
+** which still ends a task at its budget. */
 uint32_t ForthMask(void)
 {
-  return EDFUserMask();
+  return OSUserMask();
 }
 
 void ForthUnmask(uint32_t mask)
 {
   if (mask)
-     EDFUserUnmask();
+     OSUserUnmask();
 }
 #else
 uint32_t ForthMask(void)
@@ -387,7 +392,7 @@ void ForthUnmask(uint32_t mask)
 /* OUTPUT, HIGH, LOW, TOGGLE ( mask -- ), PINS ( -- n ): The pins, as on the Pico, through
 ** SIO's registers: OUTPUT sets the pins of mask driven, FUNCSEL not needed on the SoC;
 ** PINS reads GPIO_IN, the pins driven and the board's inputs, its buttons (fpga/top.v).
-** In U-mode the PMP keeps SIO from the Forth: a system call reaches it (edf.h). */
+** In U-mode the PMP keeps SIO from the Forth: a system call reaches it. */
 #define SIO_BASE      0xd0000000u
 #define GPIO_IN       0x04u
 #define GPIO_OUT_SET  0x18u
@@ -397,8 +402,8 @@ void ForthUnmask(uint32_t mask)
 
 static uint32_t Sio(uint32_t reg, uint32_t value)
 {
-#ifdef EDF_UMODE
-  return EDFUserPins(reg == GPIO_IN ? 0 : reg,value);
+#ifdef ESCAPEMENT_UMODE
+  return reg == GPIO_IN ? OSUserReadPins() : OSUserWritePins(reg,value);
 #else
   if (reg == GPIO_IN)
      return *(volatile uint32_t *)(SIO_BASE + GPIO_IN);
@@ -525,13 +530,16 @@ void ForthPlatformWords(void)
   SlotsWords();
 }
 
+/* SlotTask: A user task ends by its return, where OSEndTask faults. */
 static void SlotTask(void *argument)
 {
   int period = (int)(intptr_t)argument;
   InSlot += 1;
   (void)SlotsRun(period);
   InSlot -= 1;
+#ifndef ESCAPEMENT_UMODE
   OSEndTask();
+#endif
 }
 
 static UINT8 Overrun(void *argument)
@@ -541,7 +549,7 @@ static UINT8 Overrun(void *argument)
   return OS_OVERRUN_CONTINUE;
 }
 
-#ifdef EDF_UMODE
+#ifdef ESCAPEMENT_UMODE
 static uint32_t FaultsSeen;
 
 /* Hex: n in hexadecimal, whatever BASE is. */
@@ -557,9 +565,9 @@ static void Hex(uint32_t n)
 ** slot, the word that ran stopped, as after a restart of the core; SlotsRestarted also
 ** forgets which words the slots below were running, so that a restart then would stop
 ** none of them, the one cost. */
-static void Faulted(UINT32 done)
+static void Faulted(INT32 slot)
 {
-  if ((done & 31) != 0) {
+  if (slot >= 0) {
      SlotsRestarted();
      if (InSlot > 0)
         InSlot -= 1;
@@ -586,7 +594,7 @@ static UINT8 Spent(void *argument)
 /* Faults: The faults and the cuts since the console last looked, said. */
 static void Faults(void)
 {
-  uint32_t count = EDFUserFault.Count;
+  uint32_t count = OSUserFault.Count;
   if (Cuts != CutsSeen) {
      CutsSeen = Cuts;
      ForthPrintText("\na slot's task spent half its period, its word stopped\n");
@@ -595,21 +603,21 @@ static void Faults(void)
      return;
   FaultsSeen = count;
   ForthPrintText("\nfault ");
-  Hex(EDFUserFault.Cause);
+  Hex(OSUserFault.Cause);
   ForthPrintText(" at ");
-  Hex(EDFUserFault.Pc);
-  ForthPrintText((EDFUserFault.Done & 31) != 0 ? " in a slot, its word stopped\n"
-                                                : " at the console\n");
+  Hex(OSUserFault.Address);
+  ForthPrintText(OSUserFault.Slot >= 0 ? " in a slot, its word stopped\n"
+                                       : " at the console\n");
 }
 #endif
 
-/* Console: The idle loop: a line edited as on the Pico, then interpreted. With EDF_UMODE,
-** after a fault at the console too, its argument then not 0. */
+/* Console: The idle loop: a line edited as on the Pico, then interpreted. With
+** ESCAPEMENT_UMODE, after a fault at the console too, its argument then not 0. */
 static void Console(void *restarted)
 {
   uint32_t length = 0;
   char last = 0;
-#ifdef EDF_UMODE
+#ifdef ESCAPEMENT_UMODE
   InSlot = 0;
   if (restarted) {
      Faults();
@@ -640,7 +648,7 @@ static void Console(void *restarted)
   }
   for (;;) {
      char c;
-#ifdef EDF_UMODE
+#ifdef ESCAPEMENT_UMODE
      Faults();
 #endif
      Pump();
@@ -683,39 +691,29 @@ static void Console(void *restarted)
   }
 }
 
-#ifdef EDF_UMODE
-/* ConsoleStub: Where the console goes after a fault, in U-mode: its stack again. */
-__asm(".p2align 2\n"
-      "ConsoleStub:\n"
-      "  la   sp, _ustack_top\n"
-      "  li   a0, 1\n"
-      "  j    Console\n");
-void ConsoleStub(void);
-
-static void Idle(void)
+#ifdef ESCAPEMENT_UMODE
+/* Idle: The console, the kernel's idle code in U-mode; again after a fault there, its
+** stack emptied, again then 1. */
+static void Idle(UINT32 again)
 {
-  EDFEnterUser(Console,0);
+  Console((void *)(uintptr_t)again);
 }
 
-/* The PMP (docs/umode.md): region 0 the XIP and the SDRAM's first 16 MiB, 32 MiB, RW,
-** for SAVE's store and the dictionary (the XIP answers a write ERROR); region 1 the
-** SRAM's last UDATA bytes (forth_u.ld), RW; region 2 the whole SRAM, R and X, which
-** region 1 overrides, the lower number matching first; region 3 the peripherals, 1 MiB,
-** RW. R in bit 2 and X in bit 0, as the core reads them (the RP2350's erratum E6). */
-static void Protect(void)
+/* User: What U-mode may write (docs/umode.md): the SRAM's last UDATA bytes, 4 KiB of
+** stack first (forth_u.ld), and all below 0x80000000 but the rest of the SRAM: the XIP,
+** for SAVE's store (it answers a write ERROR), the SDRAM and the peripherals. */
+static BOOL User(void)
 {
-  __asm volatile ("csrw pmpaddr0, %0" :: "r"((0x10000000u | (0x2000000 / 2 - 1)) >> 2));
-  __asm volatile ("csrw pmpaddr1, %0" :: "r"(((0x20010000u - UDATA) | (UDATA / 2 - 1)) >> 2));
-  __asm volatile ("csrw pmpaddr2, %0" :: "r"((0x20000000u | (0x10000 / 2 - 1)) >> 2));
-  __asm volatile ("csrw pmpaddr3, %0" :: "r"((0x40000000u | (0x100000 / 2 - 1)) >> 2));
-  __asm volatile ("csrs pmpcfg0, %0" :: "r"(0x1eu | 0x1eu << 8 | 0x1du << 16 | 0x1eu << 24));
+  extern char _OSEndRAM[], _ustack_top[];
+  return OSSetUserMemory(_OSEndRAM,UDATA,(UINT32)(_ustack_top - _OSEndRAM)) &&
+         OSSetUserDevices(0,0x80000000u) && OSSetUserIdle(Idle);
 }
-#define SLOT_TASK EDF_USER_TASK(SlotTask)
+#define SLOT_TASK OS_USER_TASK(SlotTask)
 #else
 #define SLOT_TASK SlotTask
 #endif
 
-#ifndef EDF_UMODE
+#ifndef ESCAPEMENT_UMODE
 static void ConsoleIdle(void)
 {
   Console(0);
@@ -725,23 +723,30 @@ static void ConsoleIdle(void)
 int main(void)
 {
   int i;
+#ifdef ESCAPEMENT_UMODE
+  /* The Forth's data, out of the .bss the kernel's start clears (forth_u.ld). */
+  extern UINT32 _ubss[], _eubss[];
+  volatile UINT32 *p;
+  for (p = _ubss; p < _eubss; p += 1)
+     *p = 0;
+#endif
+  OSInitializeSystemClocks();
   ForthInit();
+#ifdef ESCAPEMENT_UMODE
+  if (!User())   /* first: without its stack, the kernel refuses a user task */
+     for (;;);
+#endif
   for (i = 0; i < SLOT_PERIODS; i += 1)
      if (!OSCreateTask(SLOT_TASK,0,(INT32)(SlotPeriod[i] / TICK_US),
                        (INT32)(SlotPeriod[i] / TICK_US),(void *)(intptr_t)i))
         for (;;);
   OSSetOverrunHook(Overrun);
-#ifdef EDF_UMODE
+#ifdef ESCAPEMENT_UMODE
   for (i = 0; i < SLOT_PERIODS; i += 1)
      if (!OSSetBudget(i,SlotPeriod[i] / 2 / TICK_US))
         for (;;);
   OSSetBudgetHook(Spent);
-  extern char _ustack_top[];
-  Protect();
-  EDFSetUserStack(_ustack_top);
-  EDFUserStub = ConsoleStub;
-  EDFUserFaultHook = Faulted;
-  _OSIdleHook = Idle;
+  OSSetUserFaultHook(Faulted);
 #else
   _OSIdleHook = ConsoleIdle;
 #endif

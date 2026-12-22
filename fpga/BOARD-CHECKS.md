@@ -206,7 +206,7 @@ sets it, with a load and a store at 0x40071000, where no peripheral answers, fau
 **The debugger across a KEEP `mret`**, which only the board can check:
 
 1. Load the Forth, then find the `mret` that launches a U-mode task, the one after
-   `csrsi MWINDOWS, 2` in `ulaunch` (`riscv64-elf-objdump -d
+   `csrsi 0xbcc, 2` in `UserEnter` (`riscv64-elf-objdump -d
    sw/forth/build/forth.elf`).
 2. Set a hardware breakpoint there with OpenOCD (`bp ADDRESS 2 hw`), without a reset,
    and resume.

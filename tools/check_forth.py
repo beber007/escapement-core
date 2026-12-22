@@ -246,10 +246,10 @@ def main():
     if faults:
         # The Forth in U-mode with CRASH (make UEXTRA=-DCHECK_FAULTS): a store to the
         # kernel's part of the SRAM faults at the console, at its start then just below
-        # the U-mode region (forth_u.ld's _stack_top), then in a slot; each time the
+        # the U-mode region (forth_u.ld's _OSEndRAM), then in a slot; each time the
         # console goes on.
         low = str(0x20000100)
-        below = str(symbol(elf, "_stack_top") - 4)
+        below = str(symbol(elf, "_OSEndRAM") - 4)
         lines = ["1 2 + .", low + " crash", "1 2 + .", below + " crash", "1 2 + .",
                  ": bad " + low + " crash ;",
                  "' bad 1 every", "20 ms", "slots", "3 4 + .",

@@ -7,13 +7,14 @@
 # reads, hold them with nothing changed in the files git tracks. It warns if not;
 # with STRICT=1, as the CI and published figures need, it stops.
 #
-# ESCAPEMENT_REF: Escapement's main of 2026-12-22, past v0.2.0 for KERNEL=XH3EDF, its
-# target for this core. FORTH_REF: escapement-forth's main of 2026-12-18, whose
-# src/forth.h lets a platform cut the dictionary and put its names and entries in the
-# SDRAM.
+# ESCAPEMENT_REF: Escapement's main of 2026-12-24, past v0.2.0 for KERNEL=XH3EDF, its
+# target for this core, with BUDGET=1, WINDOWS=1 and UMODE=1, which sw/forth takes.
+# FORTH_REF: escapement-forth's main of 2026-12-24, whose src/forth.h lets a platform cut
+# the dictionary and put its names and entries in the SDRAM, and which has the words run
+# on an event.
 
-ESCAPEMENT_REF ?= 933e71e0f359f678d7105539f12d701e46007c6f
-FORTH_REF      ?= d59ca5d954382844f0395b1c3747860c67f81209
+ESCAPEMENT_REF ?= 47c28b0563f6d0b62bcb25d8026e0259f5f13cb0
+FORTH_REF      ?= 584c500ca21162a6683a0145c6726f269030ac8b
 
 # $(call deps_check,name,checkout,ref): empty if the checkout is at ref with nothing
 # changed in its tracked files, else what is wrong.

@@ -25,14 +25,16 @@ and why. The bits of `MWINDOWS` and `EDFCTRL` it uses are specified in the
 Escapement Forth on the SoC (`sw/forth/platform_core.c`) has two kinds of code that
 run words:
 
-- the console, which is the kernel's idle loop (`_OSIdleHook`, depth 0, no EDF task);
+- the console, which is the kernel's idle code (`OSSetUserIdle`, depth 0, no EDF task);
 - `SlotTask`, an EDF task per period that runs the words attached to it.
 
 Both run in U-mode. The kernel, its trap handlers and any task in C stay in M-mode.
 
 `make -C sw/forth` builds the U-mode Forth (`build/forth.elf`); `make -C sw/forth
-machine` builds it all in M-mode instead (`build-m/forth.elf`). The kernel has U-mode
-support when built with `EDF_UMODE`, which needs `EDF_WINDOWS`.
+machine` builds it all in M-mode instead (`build-m/forth.elf`). The Forth runs
+over Escapement's own kernel on Xh3edf, built with `BUDGET=1 UMODE=1 WINDOWS=1`. This
+repository's kernel, `sw/edf`, which it ran over until 2026-12-22, has the same support
+when built with `EDF_UMODE`, which needs `EDF_WINDOWS`.
 
 ## Why the core had to change
 
@@ -89,10 +91,10 @@ about 10 % of the clock. The lowest-numbered region that matches decides
 
 | Region | What | Access from U |
 |---|---|---|
-| 0 | In the Forth: the flash's XIP and the SDRAM's first 16 MiB, 32 MiB at 0x10000000, for the Forth's arrays and `SAVE`'s store (the XIP refuses a write with ERROR). In Escapement's port: its stack guard, 1 KB below the M-mode stack, `PMPCFGM0` | RW; none for the guard (M-mode too) |
+| 0 | Escapement's stack guard, 1 KB below the M-mode stack, `PMPCFGM0` | none (M-mode too) |
 | 1 | The SRAM's last 8 KiB, at 0x2000e000, or its last 32 KiB with `SDRAM=words` or `far`: the U-mode stack at its bottom, then the Forth's globals and the console's buffers, and whatever of its arrays `SDRAM=` keeps in the SRAM ([sw/forth/README.md](../sw/forth/README.md#memory)) | RW |
-| 2 | The whole SRAM, 64 KiB at 0x20000000, region 1 matching first: all the code, the read-only data, the kernel's data and the M-mode stack | R and X |
-| 3 | The peripherals, 0x40000000 to 0x400fffff, 1 MiB | RW |
+| 2 | The SRAM and its mirrors, 256 MiB at 0x20000000, region 1 matching first: all the code, the read-only data, the kernel's data and the M-mode stack | R and X |
+| 3 | All below 0x80000000 that the others leave: the flash's XIP and the SDRAM, for `SAVE`'s store (the XIP refuses a write with ERROR) and the Forth's arrays, and the peripherals | RW |
 | 4-7 | off for good (`PMP_HARDWIRED`) | none |
 | 8-10 | the RP2350's hardwired ROM, peripherals and SIO, U-mode RWX on the chip: off on the FPGA | none |
 
@@ -119,6 +121,9 @@ start and just below region 1 each faulted, the console going on, and `i2c.fs`,
 - The U-mode stack sits at the bottom of region 1, so that an overflow runs into
   region 2, which U-mode cannot write, and faults instead of eating the Forth's data.
 
+The table is that of Escapement's kernel, as the Forth sets it. The one of `sw/edf`
+gave the XIP and the SDRAM region 0, without a guard, and the peripherals region 3.
+
 **Region 3 is wider than the Forth needs.** It opens TIMER0 and the watchdog as well
 as the UART, the I2C controllers and the chip's registers that `i2c.fs` reaches, so a
 word could stop the watchdog. The Forth's own check (`ForthMemory`) still filters
@@ -133,7 +138,9 @@ Machine mode does not use them: Escapement and its port see no difference.
 ## The kernel
 
 In `sw/edf/edf_a.S` and `edf.c`, under `EDF_UMODE`. Built without it, the handler is
-the same instructions as before.
+the same instructions as before. Escapement's kernel follows the same design under its
+own names (`Escapement_Xh3edf_a.S` and `docs/api.md` there, "On escapement-core's
+Hazard3"); `sw/edf`'s remains for the checks of this directory.
 
 **Tasks in U-mode.** Bit 0 of a task's entry address in `_EDFTasks`, free since code
 is 2-byte aligned, marks a U-mode task (`EDF_USER_TASK` in `edf.h`). The handler,
@@ -210,7 +217,7 @@ of its own so that the Forth's data go to region 1.
 
 | Part | Holds |
 |---|---|
-| the first 56 KiB | 24 KiB of code, 150 bytes of the kernel's data, the M-mode stack above them, 31 KiB to spare |
+| the first 56 KiB | 27 KiB of code and constants, 0.5 KiB of the kernel's data, the stack's guard, the M-mode stack above it |
 | the last 8 KiB, region 1 | a 4 KiB U-mode stack, 1.2 KiB of the Forth's globals and buffers |
 | SDRAM | 93 KiB: the Forth's dictionary, code space, names and contexts |
 
@@ -223,17 +230,18 @@ console's, 1,016 with the I2C examples, 1,108 with the display's, a quarter of t
 
 - **Masking.** `ForthMask` and `ForthUnmask` are the system calls. The Forth's own
   `slots.c` masks around its bookkeeping, and the platform around its ring.
-- **Memory.** `ForthMemory` lets the Forth read all of the SRAM and write only the
-  part above the U-mode stack, so that a write to the kernel's part gives a Forth
-  error rather than a fault.
+- **Memory.** `ForthMemory` lets the Forth read the SRAM but the stack's guard, and
+  write only the part above the U-mode stack, so that a read of the guard or a write to
+  the kernel's part gives a Forth error rather than a fault.
 - **The pins.** The Forth's `output`, `high`, `low`, `toggle` and `pins` reach SIO
   through system call 3.
 - **A fault in a slot.** The platform's hook stops the word of a slot that faulted
   through `SlotsRestarted`, as a restart of the core does on the Pico. That also
   forgets which words the slots below run: a restart then would stop none of them.
-- **A fault at the console** goes to a stub that takes the stack again, the likeliest
-  fault being a stack overflow, and runs `abort`, whose error empties the stacks and
-  undoes a definition under way. The console prints the fault.
+- **A fault at the console** has the kernel call the idle code again on an empty stack,
+  the likeliest fault being a stack overflow; the console then runs `abort`, whose
+  error empties the stacks and undoes a definition under way. The console prints the
+  fault.
 - **A word stuck in a slot.** Each slot's task has a kernel budget of half its period,
   under the Forth's own check at NEXT. A word of C stuck in a slot, which never
   reaches NEXT, is cut there: its task is ended before its deadline, and the
