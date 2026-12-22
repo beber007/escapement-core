@@ -32,7 +32,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 | Tool | Checks | Options |
 |---|---|---|
 | `check_masking.py` | `soc_sim --masking` on masked sections of known length | `MaskCheck` |
-| `check_forth.py [SOC_SIM [ELF]]` | a session typed at Escapement Forth's console on the simulated SoC, which it runs itself. Some ten minutes. | `--i2c`, `--accel`, `--display`: the Forth's I2C examples instead, twenty to forty minutes; `--faults`: the faults of U-mode, on a build with `UEXTRA=-DCHECK_FAULTS`; `--pins`: the pins' words of `fpga/BOARD-CHECKS.md`, GPIO 10 held high; `--trace`: the events the web page's timeline reads |
+| `check_forth.py [SOC_SIM [ELF]]` | a session typed at Escapement Forth's console on the simulated SoC, which it runs itself. Some ten minutes. | `--i2c`, `--accel`, `--display`: the Forth's I2C examples instead, twenty to forty minutes; `--events`: words run on an event, on a build of `MEXTRA=-DFORTH_EVENTS`, some five minutes; `--faults`: the faults of U-mode, on a build with `UEXTRA=-DCHECK_FAULTS`; `--pins`: the pins' words of `fpga/BOARD-CHECKS.md`, GPIO 10 held high; `--trace`: the events the web page's timeline reads |
 | `check_uart.py [SOC_SIM]` | Escapement's two UART examples, its port built for the SoC, to the criteria of Escapement's own board check. It runs the simulation itself. | `--only echo`, `--only senders` |
 | `check_gpio.py LOG` | the pins an image drove, from `soc_sim --gpio-log` | `--blink PIN:HIGH:LOW`, `--pulses PIN`, `--skip US`, `--tolerance FRACTION`, `--cycles-per-us N`, `--chip-mhz MHZ` |
 | `check_litmus.py` | what Escapement's `LitmusPico2` left after running on both cores (stdin) | `--rounds N`, 1000 by default |

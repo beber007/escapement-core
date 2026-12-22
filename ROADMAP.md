@@ -144,7 +144,8 @@ Escapement, this core and escapement-forth move together
   ([docs/ideas.md](docs/ideas.md), "Masking less").
 - The Forth on Escapement v0.2.
 - escapement-forth#65, event-driven tasks in the Forth, on the SoC then the web,
-  through a platform interface of the Forth that hides which API is below.
+  through a platform interface of the Forth that hides which API is below. Done on the
+  web and the Pico, and here in M-mode, 2026-12-24.
 - The target for the hard kernel under EDF (step 9, escapement#207).
 - The `EDFCFG` bit that clears a release ([docs/ideas.md](docs/ideas.md), "Deleting a
   task"). Done on the unit's benches, 2026-12-20: bit 5 (`docs/xh3edf.md`).
@@ -159,7 +160,8 @@ Escapement, this core and escapement-forth move together
 **Medium term.**
 
 - Step 10, the Forth here on the target, then `sw/edf/Escapement.h` removed.
-- #65 on the Pico and the timeline's rows for events.
+- #65's words run on an event in U-mode too, which takes event-driven tasks there from
+  Escapement's kernel.
 - The console over Bluetooth (step 7).
 - Deadline-monotonic scheduling, then the soft kernel in hardware (step 11).
 - Escapement's #23 on the Hazard3; live tasks and `wfi` in the Forth.

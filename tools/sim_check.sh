@@ -6,7 +6,7 @@
 # the CI runs on each push to main or integration and on each pull request, and what a
 # release asks before its tag.
 #
-#   tools/sim_check.sh [--mutants]     # some 40 min; with the mutants, hours more
+#   tools/sim_check.sh [--mutants]     # some 50 min; with the mutants, hours more
 #
 # ESCAPEMENT and FORTH name the checkouts of Escapement and escapement-forth, as for
 # make; they must be at the pinned commits. Each step's output goes to $LOG
@@ -160,5 +160,9 @@ step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 	"$ROOT/sim/unit/xh3edf"
 step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
 step "the Forth's trace on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --trace
+step "the Forth with events" make -C "$ROOT/sw/forth" -B STRICT=1 machine \
+	MEXTRA=-DFORTH_EVENTS MBUILD=build-e
+step "the Forth's events on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --events \
+	"$SOC" "$ROOT/sw/forth/build-e/forth.elf"
 [ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
 echo "all ok"

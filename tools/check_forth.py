@@ -2,7 +2,8 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 """Check Escapement Forth on the SoC, simulated (sw/forth, fpga/soc_sim.cpp).
 
-    tools/check_forth.py [--i2c | --accel | --display | --pins | --trace] [SOC_SIM [ELF]]
+    tools/check_forth.py [--i2c | --accel | --display | --pins | --trace | --events]
+                         [SOC_SIM [ELF]]
 
 Types a session at the console through the UART and checks what comes back:
 
@@ -44,6 +45,11 @@ waits 50 ms with a word on the 1 ms task, then stops it. The events, read as the
 reads them, must tell each line's start and end, the clock at least each 60 ms of the
 text, in the 50 ms the word's 50 runs, each 1 ms after the one before, nothing lost after
 the first event, which says that what came before is unknown, and nothing once stopped.
+
+With --events, on a build of make machine MEXTRA=-DFORTH_EVENTS, the session is words run
+on an event: signaled twice from the console, run once; signaled by a slot each
+millisecond, run once in the 5 ms its server gives it; run after a time; and one that
+never ends, cut at its budget of 500 us.
 
 The SoC runs at about 32,000 cycles a second simulated: this takes some ten minutes,
 twenty with --i2c or --accel, forty with --display.
@@ -89,6 +95,27 @@ SESSION = [
     "overruns . dropped .",
 ]
 PINS = "0x400"
+
+EVENTS_CYCLES = 7_000_000
+EVENTS_SESSION = [
+    "variable n",
+    ": w 1 n +! ;",
+    "' w event",
+    "16 signal 16 signal",
+    "12 ms n @ .",
+    ": tk 16 signal ;",
+    "' tk 1 every",
+    "0 n ! 15 ms n @ .",
+    "0 stop 6 ms 0 n !",
+    "16 8 after",
+    "5 ms n @ .",
+    "5 ms n @ .",
+    ": stuck begin again ;",
+    "' stuck event",
+    "\x0e17 signal 3 ms",
+    "\x0fslots",
+    "overruns . dropped .",
+]
 
 
 FORTH = os.environ.get("FORTH", os.path.expanduser("~/projects/escapement-forth"))
@@ -174,6 +201,23 @@ def run(sim, elf, lines, cycles, extra=(), raw=False):
 def example(name):
     with open(os.path.join(FORTH, "examples", name)) as f:
         return f.read().splitlines()
+
+
+def check_events(out, errors, expect):
+    # Two signals of the console before the 1 ms slot looks: one run, a second one due
+    # within 12 ms, two of the server's 5 and the rest.
+    expect(r"^12 ms n @ \. 1  ok$", "two signals from the console, one run")
+    # Signaled every millisecond, an entry runs once in the server's 5: 15 ms, 3 or 4.
+    m = expect(r"^0 n ! 15 ms n @ \. (\d+)  ok$", "an entry signaled by a slot")
+    if m and not 3 <= int(m.group(1)) <= 4:
+        errors.append(f"signaled each ms, {m.group(1)} runs in 15 ms, not 3 or 4")
+    counts = re.findall(r"^5 ms n @ \. (\d+)  ok$", out, re.M)
+    if counts != ["0", "1"]:
+        errors.append(f"AFTER 8 ms: {counts} runs after 5 and 10 ms, not 0 then 1")
+    m = expect(r"^17 stuck event runs 1 max (\d+) over 1 $", "a word stuck, cut")
+    if m and not 500 <= int(m.group(1)) <= 565:
+        errors.append(f"a word stuck cut at {m.group(1)} us, not within 13 % of 500")
+    expect(r"^overruns \. dropped \. 0 0  ok$", "no overrun, nothing dropped")
 
 
 def check_i2c(out, errors, expect):
@@ -269,7 +313,9 @@ def main():
     display = "--display" in args
     faults = "--faults" in args
     trace = "--trace" in args
-    args = [a for a in args if a not in ("--i2c", "--accel", "--display", "--faults", "--trace")]
+    events = "--events" in args
+    args = [a for a in args if a not in ("--events", "--i2c", "--accel", "--display",
+                                         "--faults", "--trace")]
     sim = args[0] if len(args) > 0 else os.path.join(ROOT, "fpga/build-sim/soc_sim")
     elf = args[1] if len(args) > 1 else os.path.join(ROOT, "sw/forth/build/forth.elf")
     errors = []
@@ -297,6 +343,24 @@ def main():
             sys.exit(1)
         print(f"ok: in U-mode, the PWM on GPIO 25 for {periods} periods, a quarter high, "
               "a button's edges kept, SPI0 looped inside and on its lines")
+        return
+    if events:
+        data = run(sim, elf, EVENTS_SESSION, EVENTS_CYCLES,
+                   ["--input-after", str(TRACE_AFTER)], raw=True)
+        # The stuck word's instance in the trace, of kind 7, started then cut.
+        instances = [(b[0] >> 5, b[0] >> 3 & 3)
+                     for b in re.findall(rb"\x1c([\s\S]{3})", data) if b[0] >> 5 == 7]
+        if instances != [(7, 0), (7, 2)]:
+            errors.append(f"the trace: {instances} for the word stuck, not its start and cut")
+        out = re.sub(rb"\x1c[\s\S]{3}", b"", data).decode(errors="replace").replace("\r", "")
+        print(out, end="")
+        check_events(out, errors, expect)
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print("ok: words run on an event: signaled from the console and from a slot, once "
+              "in the server's 5 ms, after a time, and one stuck cut at its budget")
         return
     if accel or display:
         if accel:

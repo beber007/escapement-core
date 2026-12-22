@@ -42,7 +42,8 @@
 #define ASK_TRACE     0x0E
 #define ASK_NO_TRACE  0x0F
 #define EVENT         0x1C
-enum { TRACE_START, TRACE_END, TRACE_END_OVER, TRACE_TICK, TRACE_LINE, TRACE_LINE_END, TRACE_LOST };
+enum { TRACE_START, TRACE_END, TRACE_END_OVER, TRACE_TICK, TRACE_LINE, TRACE_LINE_END, TRACE_LOST,
+       TRACE_EVENT };   /* an event's instance, its start or end where the others have a period */
 #define EVENTS        128u         /* kept until sent, a power of 2 */
 #define EVENTS_A_TURN 7            /* sent at once, their 28 bytes in the 32 of the empty FIFO */
 #define CLOCK_EVERY   50000u       /* us between two clocks for the page */
@@ -691,6 +692,33 @@ static void SlotTask(void *argument)
 #endif
 }
 
+#ifdef FORTH_EVENTS
+#ifdef ESCAPEMENT_UMODE
+#error "FORTH_EVENTS: the kernel's event-driven tasks run in M-mode: make machine"
+#endif
+/* The words run on an event (escapement-forth, src/slots.h), each entry one of the
+** kernel's event-driven tasks: with the four periods, the unit's eight slots. */
+static void *EventTasks[EVENT_ENTRIES];
+
+void ForthRelease(int event)
+{
+  OSScheduleSuspendedTask(EventTasks[event]);
+}
+
+static void EventTask(void *argument)
+{
+  int traced = TraceOn, over;
+  InSlot += 1;
+  if (traced)
+     TraceNote(TRACE_EVENT,TRACE_START);
+  over = EventsRun((int)(intptr_t)argument);
+  if (traced)
+     TraceNote(TRACE_EVENT,over ? TRACE_END_OVER : TRACE_END);
+  InSlot -= 1;
+  OSSuspendSynchronousTask();
+}
+#endif
+
 static UINT8 Overrun(void *argument)
 {
   (void)argument;
@@ -916,6 +944,13 @@ int main(void)
      if (!OSCreateTask(SLOT_TASK,0,(INT32)(SlotPeriod[i] / TICK_US),
                        (INT32)(SlotPeriod[i] / TICK_US),(void *)(intptr_t)i))
         for (;;);
+#ifdef FORTH_EVENTS
+  for (i = 0; i < EVENT_ENTRIES; i += 1)
+     if ((EventTasks[i] = OSCreateEventDescriptor()) == NULL ||
+         !OSCreateSynchronousTask(EventTask,EVENT_PERIOD / TICK_US,EventTasks[i],
+                                  (void *)(intptr_t)i))
+        for (;;);
+#endif
   OSSetOverrunHook(Overrun);
 #ifdef ESCAPEMENT_UMODE
   for (i = 0; i < SLOT_PERIODS; i += 1)

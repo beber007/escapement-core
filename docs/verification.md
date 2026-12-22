@@ -355,7 +355,7 @@ where the flash asks 7).
 
 | Check | What it runs |
 |---|---|
-| `tools/check_forth.py` | a session at Escapement Forth's console; with `--i2c`, `--accel`, `--display`, its I2C examples typed unchanged; with `--faults`, the faults of U-mode; with `--trace`, the events of the web page's timeline |
+| `tools/check_forth.py` | a session at Escapement Forth's console; with `--i2c`, `--accel`, `--display`, its I2C examples typed unchanged; with `--faults`, the faults of U-mode; with `--trace`, the events of the web page's timeline; with `--events`, words run on an event, on a build of its own |
 | `tools/check_uart.py` | Escapement's two UART examples, on its own port |
 | `tools/check_gpio.py` | the GPIO an image of Escapement's port drove |
 | `tools/check_litmus.py` | Escapement's memory-model litmus tests on the two cores |
