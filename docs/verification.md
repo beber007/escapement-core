@@ -216,8 +216,8 @@ runs on the bench of `sim/rp2350`, some 10 minutes each, the scripts caught 12. 
 missed the budgets' 7, which the model leaves out, and `evstart`, an event-driven task's
 `EDFSTART` taken as its deadline less its relative one: the two differ when the task is
 released while the server's last deadline is still to come, and no script reads
-`EDFSTART` then. Not in `tools/sim_check.sh` yet: the Escapement that `sw/deps.mk` pins,
-v0.2.0, has no scripts.
+`EDFSTART` then. The ten scripts of the Escapement that `sw/deps.mk` pins since
+2026-12-22 pass, 363 steps, and `tools/sim_check.sh` replays them.
 
 ## Mutants
 

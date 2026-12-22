@@ -68,8 +68,9 @@ checkout of Escapement, whose latency test is built unchanged.
 
 ```sh
 brew install yosys riscv64-elf-gcc       # macOS; see docs/getting-started.md for others
+git clone https://github.com/beber007/escapement-core && cd escapement-core
 git clone https://github.com/beber007/escapement ~/projects/escapement
-git -C ~/projects/escapement checkout v0.2.0
+git -C ~/projects/escapement checkout $(sed -n 's/^ESCAPEMENT_REF *?= *//p' sw/deps.mk)
 
 make -C sim/rp2350                       # three benches: the RP2350's core, and this one
 make -C sw/edf                           # the kernel over Xh3edf, and its test images

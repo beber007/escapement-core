@@ -11,7 +11,7 @@ this one is the map.
 - [The kernel](#the-kernel)
 - [Three ways to run an image](#three-ways-to-run-an-image)
 - [The SoC](#the-soc)
-- [Two ways to run Escapement](#two-ways-to-run-escapement)
+- [Three ways to run Escapement](#three-ways-to-run-escapement)
 - [The three projects](#the-three-projects)
 
 ## The idea in one paragraph
@@ -161,9 +161,9 @@ SDRAM sits behind a cache where the RP2350 puts its PSRAM; a boot ROM starts an 
 from the flash. The aim is that code for a Pico 2 runs on it
 unchanged. [fpga/README.md](../fpga/README.md) describes it.
 
-## Two ways to run Escapement
+## Three ways to run Escapement
 
-The SoC runs Escapement two ways, which the results always tell apart:
+The SoC runs Escapement three ways, which the results always tell apart:
 
 - **`sw/edf`: over Xh3edf.** The core schedules. Only the part of the API described
   above exists. This is where the 23 cycles come from.
@@ -171,11 +171,14 @@ The SoC runs Escapement two ways, which the results always tell apart:
   Makefile, unchanged but for the size of the SRAM in its linker script. It runs the
   hard kernel whole, or the soft kernel, on both cores, and schedules in software:
   460 cycles for the hard kernel. Xh3edf and the windows stay off.
+- **`make -C sw/edf target`: Escapement's target for this core**, its
+  `KERNEL=XH3EDF`. It gives only the scheduling to Xh3edf and keeps the rest of the hard
+  kernel's API: 68 cycles in the simulation, without the windows. It has not run on
+  the board.
 
 The second is the reference: it shows the SoC is a faithful RP2350 for the kernel's
-purposes, and gives the software figure on the same hardware. The roadmap joins the
-two, with a target in Escapement that keeps its API whole and hands only the
-scheduling to the core ([ROADMAP.md](../ROADMAP.md), step 9).
+purposes, and gives the software figure on the same hardware. The third is to replace
+the first ([ROADMAP.md](../ROADMAP.md), step 9).
 
 ## The three projects
 
@@ -183,12 +186,12 @@ escapement-core depends on two other repositories at build time:
 
 | Project | Used for | Found in |
 |---|---|---|
-| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port` | `ESCAPEMENT`, by default `~/projects/escapement` |
+| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port` and `make target` | `ESCAPEMENT`, by default `~/projects/escapement` |
 | [escapement-forth](https://github.com/beber007/escapement-forth) | the Forth's sources, for `sw/forth` | `FORTH`, by default `~/projects/escapement-forth` |
 
-`sw/deps.mk` pins the commit of each: Escapement's tag v0.2.0 and a commit of
-escapement-forth's main. The Makefiles check that the checkouts hold those commits
-with nothing changed, and warn if not; with `STRICT=1` they stop. Published figures
+`sw/deps.mk` pins the commit of each, on its main. The Makefiles check that the
+checkouts hold those commits with nothing changed, and warn if not; with `STRICT=1`
+they stop. Published figures
 are meant to come from the pinned versions, and `tools/fpga_run.py` prints the three
 commits beside a board run, so that a figure always goes with the versions it was
 measured on.

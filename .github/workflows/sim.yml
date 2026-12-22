@@ -106,5 +106,5 @@ jobs:
       - uses: ./.github/actions/deps
         with:
           ref: main
-      - run: make -C sw/edf all fpga
+      - run: make -C sw/edf all fpga port target
       - run: make -C sw/forth

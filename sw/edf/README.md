@@ -27,14 +27,15 @@ use it.
 ## Build
 
 You need `riscv64-elf-gcc` and a checkout of
-[Escapement](https://github.com/beber007/escapement) at the commit `../deps.mk` names,
-its tag v0.2.0: `LatencyEDF.elf` is Escapement's `LatencyPico2.c`, unchanged, built
+[Escapement](https://github.com/beber007/escapement) at the commit `../deps.mk` names:
+`LatencyEDF.elf` is Escapement's `LatencyPico2.c`, unchanged, built
 against this kernel.
 
 ```sh
 make -C sw/edf                     # for the bench, into build/
 make -C sw/edf fpga                # for the SoC, into build-fpga/
 make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
+make -C sw/edf target              # its target for this core, into build-port-xh3edf/
 make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
 make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
 ```
@@ -87,9 +88,9 @@ int main(void)
 
 Not implemented: Escapement's (m,k)-firm and power-aware kernels, deadline-monotonic
 scheduling, event descriptors, live tasks, the second core, the FIFO queues and
-buffers. `Escapement.h` was taken from Escapement v0.2.0-rc1 and is frozen: the plan
-is a target for this core in Escapement itself
-([ROADMAP.md](../../ROADMAP.md), step 9).
+buffers. `Escapement.h` was taken from Escapement v0.2.0-rc1 and is frozen: a
+target for this core in Escapement itself is to replace it
+([below](#escapements-own-port)).
 
 ### U-mode
 
@@ -168,3 +169,8 @@ Escapement's examples in `build-port/`. `PORT_KERNEL=SOFT` builds its soft kerne
 instead, into `build-port-soft/`. These images schedule in software and run on the
 simulated SoC and the board
 ([fpga/README.md](../../fpga/README.md#escapements-port)).
+
+`make -C sw/edf target` builds the same examples on Escapement's target for this core,
+its `KERNEL=XH3EDF`, into `build-port-xh3edf/`: Escapement's API, the scheduling left to
+Xh3edf. It first runs `tools/check_target.py`, which fails if the CSRs, the slots or the
+lines that target is written for are not this core's.

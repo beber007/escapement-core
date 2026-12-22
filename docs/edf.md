@@ -236,9 +236,9 @@ A device's line needs `EDF_DEVICES`. The
 kernel hands out slots with a counter and frees none.
 
 `Escapement.h` was taken from Escapement v0.2.0-rc1 and does not follow Escapement as
-it changes. The roadmap replaces it with a target for this core in Escapement itself
-([ROADMAP.md](../ROADMAP.md), step 9). [sw/edf/README.md](../sw/edf/README.md) lists
-the API, the build options and the images.
+it changes. Escapement's own target for this core is to replace it
+([architecture.md](architecture.md#three-ways-to-run-escapement)).
+[sw/edf/README.md](../sw/edf/README.md) lists the API, the build options and the images.
 
 ## Early release
 

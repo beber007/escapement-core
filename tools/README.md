@@ -35,6 +35,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 | `check_uart.py [SOC_SIM]` | Escapement's two UART examples, its port built for the SoC, to the criteria of Escapement's own board check. It runs the simulation itself. | `--only echo`, `--only senders` |
 | `check_gpio.py LOG` | the pins an image drove, from `soc_sim --gpio-log` | `--blink PIN:HIGH:LOW`, `--pulses PIN`, `--skip US`, `--tolerance FRACTION`, `--cycles-per-us N`, `--chip-mhz MHZ` |
 | `check_litmus.py` | what Escapement's `LitmusPico2` left after running on both cores (stdin) | `--rounds N`, 1000 by default |
+| `check_target.py ESCAPEMENT` | that the CSRs, the slots and the lines Escapement's target for this core is written for are this core's; `make -C sw/edf target` runs it | |
 | `check_soak.py` | what `SoakEDF` left (stdin): no error, every task near its count of instances, the watchdog armed | `--seconds N`; `--reset timer`, `--reset force` for the two reset tests |
 
 ## Runners

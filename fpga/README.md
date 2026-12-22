@@ -531,10 +531,13 @@ make -C sw/edf port ESCAPEMENT=<a checkout of Escapement>   # into sw/edf/build-
 fpga/build-sim/soc_sim sw/edf/build-port/LatencyPico2.elf
 ```
 
-- The build warns if that checkout is not at the commit `sw/deps.mk` pins,
-  Escapement's tag v0.2.0, or has changes; with `STRICT=1` it stops.
+- The build warns if that checkout is not at the commit `sw/deps.mk` pins, or has
+  changes; with `STRICT=1` it stops.
 - `PORT_KERNEL=SOFT` builds Escapement's soft kernel instead, into
   `sw/edf/build-port-soft/`.
+- `make -C sw/edf target` builds Escapement's target for this core instead, which leaves
+  the scheduling to Xh3edf, into `sw/edf/build-port-xh3edf/`. Its `LatencyPico2` takes
+  68 cycles in the simulation where the port takes 460.0; it has not run on the board.
 
 **What a slower clock changes.** The kernel's own delays are cycles, and the SoC
 runs 18.75 to the microsecond where a Pico 2 runs 150.
