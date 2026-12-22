@@ -32,6 +32,12 @@
 #endif
 #define TICK_US       (XH3EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */
+/* The two requests of escapement-forth's web page the console answers, and what marks the
+** answer, as on the Pico (pico/console.c). */
+#define ASK_PINS      0x05
+#define ASK_SLOTS     0x06
+#define FRAME_START   0x1E
+#define FRAME_END     0x1F
 #define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
@@ -412,7 +418,20 @@ static uint32_t Sio(uint32_t reg, uint32_t value)
 #endif
 }
 
-static void POutput(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OE_SET,(uint32_t)FORTH_POP(c)); }
+/* The pins OUTPUT drove: nothing here undoes it, and in U-mode GPIO_OE cannot be read. A
+** slot's word may preempt the console's: one instruction, amoor.w. */
+static uint32_t Driven;
+
+static void POutput(Context *c, const Word *w)
+{
+  uint32_t mask;
+  (void)w;
+  FORTH_NEED(c,1);
+  mask = (uint32_t)FORTH_POP(c);
+  (void)Sio(GPIO_OE_SET,mask);
+  (void)__atomic_fetch_or(&Driven,mask,__ATOMIC_RELAXED);
+}
+
 static void PHigh(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_SET,(uint32_t)FORTH_POP(c)); }
 static void PLow(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_CLR,(uint32_t)FORTH_POP(c)); }
 static void PToggle(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)Sio(GPIO_OUT_XOR,(uint32_t)FORTH_POP(c)); }
@@ -611,6 +630,22 @@ static void Faults(void)
 }
 #endif
 
+/* Frame: Answers a page's request, the pins the words drive or the slots, between
+** FRAME_START and FRAME_END, apart from the text, as on the Pico. */
+static void Frame(char c)
+{
+  Send(FRAME_START);
+  if (c == ASK_PINS) {
+     ForthPrintText("p ");
+     ForthPrintNumber((Cell)(Sio(GPIO_IN,0) & Driven));
+  }
+  else {
+     ForthPrintText("s ");
+     SlotsReport();
+  }
+  Send(FRAME_END);
+}
+
 /* Console: The idle loop: a line edited as on the Pico, then interpreted. With
 ** ESCAPEMENT_UMODE, after a fault at the console too, its argument then not 0. */
 static void Console(void *restarted)
@@ -668,6 +703,10 @@ static void Console(void *restarted)
            ForthPrintText(" ^C\n");
         length = 0;
         last = 0;
+        continue;
+     }
+     if (c == ASK_PINS || c == ASK_SLOTS) {
+        Frame(c);
         continue;
      }
      last = c;

@@ -13,6 +13,8 @@ Types a session at the console through the UART and checks what comes back:
   run and counted over its budget, and the other word keeps its rhythm;
 - the pins: GPIO 25 driven high, then toggled, read back by PINS with GPIO 10, an
   input soc_sim holds high (--pins), as a button of the board;
+- the two requests of escapement-forth's web page, answered apart from the text: the
+  pins driven alone, GPIO 10 left out, and the slots, with the line half typed kept;
 - no overrun, no byte the slots printed dropped.
 
 With --i2c, the session is instead Escapement Forth's own examples, typed as they
@@ -76,6 +78,7 @@ SESSION = [
     "slots",
     "33554432 dup output high pins .",
     "33554432 toggle pins .",
+    "33554432 high 5 \x05\x066 + .",
     "overruns . dropped .",
 ]
 PINS = "0x400"
@@ -317,6 +320,9 @@ def main():
                           "than the check's step")
     expect(r"^33554432 dup output high pins \. 33555456  ok$", "GPIO 25 high, GPIO 10 in")
     expect(r"^33554432 toggle pins \. 1024  ok$", "GPIO 25 toggled low")
+    expect(r"^33554432 high 5 \x1ep 33554432 \x1f\x1es \d+ \d+ \n"
+           r"0 \d+ \d+ \d+ \d+ \d+ \d+ tk \n1 \d+ \d+ \d+ \d+ \d+ \d+ slow [^\x1f]*\x1f"
+           r"6 \+ \. 11  ok$", "the pins and the slots, as the web page asks for them")
     final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")
     if final and final.groups() != ("0", "0"):
         errors.append(f"overruns {final.group(1)}, dropped {final.group(2)}, not 0 and 0")
