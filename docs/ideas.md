@@ -284,11 +284,11 @@ The soft kernel is the software reference: Escapement's port builds it for RISC-
 - **A periodic task** can be deleted by software alone. Writing 0 to `EDFCFG` clears
   its periodic flag, so no instance arrives again, and one that runs ends as usual;
   the slot is free once its active flag falls.
-- **An event-driven task** cannot. A release waiting (`pending`) or kept (`signal`)
-  survives the write, which clears only the periodic flag, and would run after the
-  delete. Until the hardware changes, the kernel would point the task's entry at an
-  empty function and free the slot after that last instance. The fix is a bit of
-  `EDFCFG` that clears `pending` and `signal`, a few LUT.
+- **An event-driven task** could not: a release waiting (`pending`) or kept
+  (`signal`) survived the write, which clears only the periodic flag, and would have
+  run after the delete. Built on 2026-12-20: bit 5 of `EDFCFG`, written 1, clears
+  both (`docs/xh3edf.md`, "EDFCFG"; `sim/unit/tb_edf_clear.v`). An instance already
+  released still runs to its end.
 
 ## More slots
 
@@ -334,8 +334,8 @@ costs, measured with the kernel's entries in, must be measured again.
 
 ## Releases by time and by a device
 
-Both mean new bits of `EDFCFG`, where only bit 0 is written today. They are to be
-designed together with the bit that clears a release ([above](#deleting-a-task)), as
+Both mean new bits of `EDFCFG`, where bit 0 and, since 2026-12-20, the bit that clears a
+release ([above](#deleting-a-task)) are written. They are to be designed together, as
 a Tiny Tapeout tile would fix the map of the registers.
 
 - **A release at a time**, for escapement-forth#65's `after`. A one-shot exists

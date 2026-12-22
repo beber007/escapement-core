@@ -134,6 +134,8 @@ step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
 step "Escapement's target on soc_sim" target
 step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 	"${ESCAPEMENT:-$HOME/projects/escapement}/test/host/xh3edf"
+step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
+	"$ROOT/sim/unit/xh3edf"
 step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
 [ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
 echo "all ok"

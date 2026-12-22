@@ -331,9 +331,10 @@ budget ([umode.md](umode.md)).
 `tools/check_edf.py` replays the trace of a task set (`sw/edf/CheckEDF.c`) against
 its own model of EDF and of the total bandwidth server, to the cycle.
 `tools/check_overrun.py`, `tools/check_budget.py` and `tools/check_umode.py` check
-overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 28 faults into the unit
+overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 31 faults into the unit
 and the windows, one at a time, and fails unless a check catches each.
-`sim/unit/tb_edf_halt.v` checks the unit under a debugger's halt.
+`sim/unit/tb_edf_halt.v` checks the unit under a debugger's halt, and
+`sim/unit/tb_edf_clear.v` the bit of `EDFCFG` that clears a slot's releases.
 
 [verification.md](verification.md) describes each check, what it covers, what it
 misses, and what the checks missed at first.

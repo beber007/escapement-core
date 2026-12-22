@@ -5,7 +5,8 @@
 # tools/check_edf.py must catch on CheckEDF and its variants, tools/check_overrun.py
 # on CheckOverrun, tools/check_budget.py on CheckBudget (docs/edf.md, "Verification"),
 # tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md), or, for the unit
-# while the debugger halts the core, sim/unit/tb_edf_halt.v under Icarus Verilog:
+# while the debugger halts the core, sim/unit/tb_edf_halt.v under Icarus Verilog, and
+# for EDFCFG's bit that clears a slot's releases, sim/unit/tb_edf_clear.v:
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -59,6 +60,9 @@ no_utime#hazard3_csr.v#s/decode_match = match_mrw \|\| edf_utime && match_uro;/d
 halt_tick#hazard3_edf.v#s/tick = enable && prescale == prescale_div && !halted;/tick = enable \&\& prescale == prescale_div;/#unit#tb_edf_halt
 halt_prescale#hazard3_edf.v#s/end else if \(enable && !halted\) begin/end else if (enable) begin/#unit#tb_edf_halt
 halt_charge#hazard3_edf.v#s/^( +)!halted;$/\11;/#unit#tb_edf_halt
+clear_wait#hazard3_edf.v#s/ \& ~cleared;/;/#unit#tb_edf_clear
+clear_pending#hazard3_edf.v#s/pending\[wsel\] <= 1.b0;/pending[wsel] <= pending[wsel];/#unit#tb_edf_clear
+clear_signal#hazard3_edf.v#s/signal\[wsel\] <= 1.b0;/signal[wsel] <= signal[wsel];/#unit#tb_edf_clear
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""

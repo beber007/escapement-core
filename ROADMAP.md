@@ -145,7 +145,7 @@ Escapement, this core and escapement-forth move together
   through a platform interface of the Forth that hides which API is below.
 - The target for the hard kernel under EDF (step 9, escapement#207).
 - The `EDFCFG` bit that clears a release ([docs/ideas.md](docs/ideas.md), "Deleting a
-  task").
+  task"). Done on the unit's benches, 2026-12-20: bit 5 (`docs/xh3edf.md`).
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
   slots").
 - Escapement's small issues (#202, #195, #194, #179) fit in between.

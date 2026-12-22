@@ -167,9 +167,17 @@ The absolute deadline of the slot's current or last instance: the arrival plus
 | 2 | active | RO | Released and not yet ended: ready, or on the stack. |
 | 3 | pending | RO | An event-driven release waits for the slot's previous deadline. |
 | 4 | signal | RO | An event-driven release is kept for the end of the instance. |
+| 5 | clear | WO | Written 1, clears `pending` and `signal`; reads 0. |
 
 Clearing bit 0 stops further releases of a periodic slot; an instance under way ends
-as usual. It does not clear `pending` or `signal`.
+as usual. It does not clear `pending` or `signal`: bit 5 does, so that writing 0x20
+deletes an event-driven slot as writing 0 deletes a periodic one. No release reaches an
+event-driven slot after the write, even one waiting whose deadline comes in the cycle of
+the write; a periodic slot's arrival in that cycle still releases it, whichever of the
+two is written. An instance already released, ready or running, still runs to its end,
+and the slot is free once `active` falls. A set of `EDFCFG` (`csrs`) clears the two
+flags if bit 5 is among the bits it names; one of other bits, or a clear (`csrc`),
+writes back bit 5 as read, 0, and leaves them.
 
 ### EDFBUD (0xbd4)
 
