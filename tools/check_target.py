@@ -5,10 +5,10 @@
     tools/check_target.py ESCAPEMENT
 
 ESCAPEMENT is a checkout of Escapement. Its Escapement/RISC-V/Escapement_Xh3edf.h copies
-the numbers of the unit's CSRs, its slots and the first of its lines: each must be that of
-hazard3/hdl/hazard3_csr_addr.vh and of sim/rp2350/config_rp2350.vh, which the benches and
-the SoC take. Prints what differs, and fails on it, on a CSR this core does not have,
-and on one the target uses that its header no longer defines as a plain number.
+the numbers of the unit's CSRs, its slots and the first of its lines: each must be that
+of hazard3/hdl/hazard3_csr_addr.vh and of sim/rp2350/config_rp2350.vh, which the benches
+and the SoC take. Prints what differs, and fails on it, on a CSR this core does not
+have, and on one the target uses that its header no longer defines as a plain number.
 """
 import re
 import sys
@@ -58,7 +58,8 @@ def main() -> int:
         print(f"{name}: {ours:#x} in Escapement, "
               f"{'absent' if theirs is None else hex(theirs)} here")
     if not wrong:
-        print(f"Escapement's target: {len(target)} CSRs, the slots and the lines as here")
+        print(f"Escapement's target: {len(target)} CSRs, "
+              "the slots and the lines as here")
     return 1 if wrong else 0
 
 
