@@ -7,7 +7,9 @@ code, to be measured. `E/` is Escapement, `C/` escapement-core. The line numbers
 those of these two commits.
 
 What has been done since is in [ROADMAP.md](../ROADMAP.md), step 9; the decisions
-are in section 6.
+are in section 6. On 2026-12-22 the maintainer made the windows, the budgets and U-mode,
+"later" below, a step of their own: step 10, with the removal of `sw/edf/Escapement.h`
+that follows them.
 
 The goal (C/ROADMAP.md, step 9, item 2): a target in Escapement that keeps its API
 whole and gives only the scheduling to Xh3edf; then `C/sw/edf/Escapement.h` goes.
