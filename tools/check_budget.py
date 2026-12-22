@@ -10,7 +10,11 @@ gives the command).
   the mret back into the task, which count for it. A preemption itself costs hundreds.
 - Task 1's count is the cycles from its first instruction to its last plus the
   handler's few, the same within SPREAD, and never more by EXTRA: neither the wait of
-  an early release nor anything else is counted.
+  an early release nor anything else is counted. --chained N allows N cycles more
+  between two instances, for a kernel whose handler does less once a slot is claimed at
+  the end of a task than once it is at an interrupt, as Escapement's, whose
+  BudgetPico2 this checks too: 16 there, the registers it has pushed already, and
+  none with the core's windows, which spare it that push.
 - The budget hook is called three times, with the task's argument: task 3 once, past
   its 10 ticks, task 2 twice, past 100 then past 20, the budget it set during the
   instance before; and no overrun. The count the hook reads, OSGetTaskCycles, is past
@@ -20,6 +24,7 @@ gives the command).
 - OSGetMaxCycles gives the longest count of each task, its last cycles added.
 """
 
+import argparse
 import re
 import sys
 
@@ -31,6 +36,10 @@ HOOKS = [(3, 10), (2, 100), (2, 20)]   # (task, budget in ticks), in their order
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Check the budgets of Xh3edf.")
+    parser.add_argument("--chained", type=int, default=0, metavar="N",
+                        help="cycles more allowed between task 1's instances")
+    spread1 = SPREAD + parser.parse_args().chained
     sym, dump = {}, {}
     for line in sys.stdin:
         m = re.match(r"(\w+): (\d+)$", line.strip())
@@ -63,9 +72,9 @@ def main():
         faults.append(f"task 0 was preempted {pre0} times: the same each instance, "
                       "which checks nothing")
     diff1 = [u - e for u, e in zip(arr["Used1"], arr["Elapsed1"])]
-    if min(diff1) < 0 or max(diff1) > EXTRA or max(diff1) - min(diff1) > SPREAD:
+    if min(diff1) < 0 or max(diff1) > EXTRA or max(diff1) - min(diff1) > spread1:
         faults.append(f"task 1's count less its own cycles was {min(diff1)} to "
-                      f"{max(diff1)}, not 0 to {EXTRA} within {SPREAD}")
+                      f"{max(diff1)}, not 0 to {EXTRA} within {spread1}")
 
     calls = list(zip(arr["HookArgument"], arr["HookRun"]))[:sym["HookCalls"]]
     if [task for task, _ in calls] != [task for task, _ in HOOKS]:

@@ -16,7 +16,7 @@ produces their input is at the top of the image's source in `sw/edf/`.
 |---|---|---|
 | `check_edf.py` | a schedule against EDF, replayed to the cycle: every start, end, release and deadline ([docs/verification.md](../docs/verification.md#the-schedule-against-edf)) | `CheckEDF`, `CheckTies`, `CheckTBS` and their variants |
 | `check_overrun.py` | overruns as Escapement's hard kernel handles them | `CheckOverrun` and its variants |
-| `check_budget.py` | the cycles counted per task, and the budget hook | `CheckBudget` and its variants |
+| `check_budget.py` | the cycles counted per task, and the budget hook | `CheckBudget` and its variants; Escapement's `BudgetPico2`, with `--chained 16` when built without `WINDOWS=1` |
 | `check_umode.py` | a U-mode test's `Results`: its marker, then no error | `UmodeCheck`, `CheckUser`, `UpmpCheck` |
 
 For example:
