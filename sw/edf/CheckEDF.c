@@ -10,9 +10,17 @@
 **   sim/rp2350/tb-edf build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 24 \
 **     --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
 **     --symbol RegisterFault --symbol CheckConfig | tools/check_edf.py
+**
+** make checks builds it over Escapement's own kernel too, for the SoC (target.h), which
+** runs on fpga/build-sim/soc_sim with --no-stop and --symbol LateReleases besides.
 */
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+#include <Escapement.h>   /* Escapement's, not the one beside this file */
+#include "target.h"
+#else
 #include "Escapement.h"
 #include "edf.h"
+#endif
 
 #define TRACE_EVENTS 4096
 #define START 0u
@@ -59,12 +67,15 @@ const UINT32 CheckTasks[8][3] = {
 const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 #endif
 
-/* What the checker must know of the kernel: EDF_LEAD, bit 8 unless EDF_TIES_STRICT, and
-** from bit 16 the cycles of a tick. */
+/* What the checker must know of the kernel: EDF_LEAD, bit 8 unless EDF_TIES_STRICT, bit 9
+** if the first instances arrive at tick 0, as over Escapement's kernel, rather than at
+** EDF_START_LEAD, and from bit 16 the cycles of a tick. */
 #ifndef EDF_LEAD
 #define EDF_LEAD 0
 #endif
-#ifdef EDF_TIES_STRICT
+#if defined ESCAPEMENT_VERSION_HARD_XH3EDF
+volatile UINT32 CheckConfig;   /* main writes it, or the link drops it, unread */
+#elif defined EDF_TIES_STRICT
 volatile UINT32 CheckConfig = EDF_LEAD | (UINT32)EDF_TICK_CYCLES << 16;
 #else
 volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
@@ -73,6 +84,9 @@ volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16
 volatile UINT32 TraceCount;
 volatile UINT32 Trace[2 * TRACE_EVENTS];
 volatile UINT32 Overruns;
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+volatile UINT32 LateReleases;   /* releases a tick's edge followed, their time in doubt */
+#endif
 
 /* IdleCheck: The idle loop. It sets the sixteen registers a call does not keep, and
 ** s0 and s4 to s11 that a call keeps, to values of its own, then checks them without
@@ -212,16 +226,28 @@ static void Record(UINT32 cycle, UINT32 type, UINT32 slot, UINT32 flag, UINT32 t
 ** its instance. A PEND and an END wait for the middle of a tick, so that no tick's edge,
 ** at which the unit makes the releases that wait, falls between the read of EDFCFG and
 ** the release, nor between an END and the EDFDONE that follows it: an END leaves the
-** interrupts off for the kernel's handler. A START does not wait, its time measured. */
+** interrupts off for the kernel's handler. A START does not wait, its time measured.
+** Over Escapement's kernel, a release and an event-driven task's end go through the
+** event's queue: they wait for the tick's start. A release takes 180 to 211 cycles
+** (2026-12-22, soc_sim), more than a tick, and the write that makes it comes last: its
+** time is read after it. The phase read then tells that no edge fell in between. One that
+** finds the slot active, or waiting for its last deadline, writes nothing, and is kept or
+** lost at the time it was asked for. */
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+#define PHASE_END 25
+#define PHASE_RELEASED 40   /* more than from the write of EDFREL to the phase's read */
+#else
+#define PHASE_END (EDF_TICK_CYCLES - 60)
+#endif
 static void Log(UINT32 type, UINT32 slot)
 {
-  UINT32 cycle, time, phase, flag = 0;
+  UINT32 cycle, time, phase, config, flag = 0;
   for (;;) {
      __asm volatile ("csrci mstatus, 8");
      if (type == START)
         break;
      phase = EDF_READ(EDFPHASE);
-     if (phase >= 10 && phase < EDF_TICK_CYCLES - 60)
+     if (phase >= 10 && phase < PHASE_END)
         break;
      __asm volatile ("csrsi mstatus, 8");
   }
@@ -229,8 +255,20 @@ static void Log(UINT32 type, UINT32 slot)
   time = EDF_READ(EDFTIME);
   if (type == PEND) {
      EDF_WRITE(EDFSEL, slot);
-     flag = EDF_READ(EDFCFG) >> 2 & 1;
+     config = EDF_READ(EDFCFG);
+     flag = config >> 2 & 1;
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+     OSScheduleSuspendedTask(Events[slot]);
+     if ((config & 12) == 0) {   /* neither active nor waiting: released */
+        phase = EDF_READ(EDFPHASE);
+        __asm volatile ("csrr %0, mcycle" : "=r"(cycle));
+        time = EDF_READ(EDFTIME);
+        if (phase < PHASE_RELEASED || phase > EDF_TICK_CYCLES - 10)
+           LateReleases += 1;
+     }
+#else
      __asm volatile ("csrrw %0, 0xbcb, %1" : "=r"(time) : "r"(slot));
+#endif
   }
   Record(cycle, type, slot, flag, time);
   if (type == START) {
@@ -260,17 +298,29 @@ static void Task(void *argument)
      Log(PEND, Releases[slot]);
   Overruns = OSGetOverruns();
   Log(END, slot);
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+  if (CheckTasks[slot][0] == 0)
+     OSSuspendSynchronousTask();
+#endif
   OSEndTask();
 }
 
 int main(void)
 {
   UINT32 slot;
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+  OSInitializeSystemClocks();
+  CheckConfig = 3u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
+#endif
   for (slot = 0; slot < 8 && CheckTasks[slot][1] != 0; slot++)
      if (CheckTasks[slot][0] != 0)
         OSCreateTask(Task, 0, CheckTasks[slot][0], CheckTasks[slot][1], (void *)slot);
      else
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+        CreateEventTask(Task, CheckTasks[slot][1], slot);
+#else
         OSCreateEventTask(Task, CheckTasks[slot][1], (void *)slot);
+#endif
   _OSIdleHook = IdleCheck;
   return OSStartMultitasking(NULL, NULL);
 }

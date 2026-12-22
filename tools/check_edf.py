@@ -24,7 +24,8 @@ by tick against EDF and checks:
 - an instance that should run, its deadline the earliest of those released, and
   strictly earlier than the running task's (or equal unless EDF_TIES_STRICT), or
   none running, starts within LATENCY_CYCLES of the instant it became due (its
-  arrival's tick, or the end that left it first), and within LATENCY ticks at worst; an
+  arrival's tick, or the end that left it first; EVENT_END_CYCLES after some ends), and
+  within LATENCY ticks at worst; an
   instance that stops being due, an earlier one released, is timed afresh when it is
   due again;
 - every periodic instance whose deadline has passed has ended, and no overrun;
@@ -41,12 +42,15 @@ import sys
 
 LATENCY = 2          # ticks from when an instance should run to its start
 LATENCY_CYCLES = 120 # cycles from when an instance should run to its logged start
+EVENT_END_CYCLES = 300 # the same after the end of an event-driven task over Escapement's
+                       # kernel, which queues it on its event first: 261 at most measured
+                       # (2026-12-22, soc_sim)
 TICK = 150           # cycles a tick, EDF_TICK_CYCLES, unless the image's CheckConfig gives it
 RELEASE = 2          # cycles from a tick's edge to a release the unit can select
 CLAIM = 25           # cycles a start is logged after its claim, at the least
 START, END, PEND, DL = 0, 1, 2, 3
 MASK = 0x1ffffff     # the bits of a time in the trace
-FIRST_ARRIVAL = 20   # EDF_START_LEAD in sw/edf/edf.h
+FIRST_ARRIVAL = 20   # EDF_START_LEAD in sw/edf/edf.h; 0 with CheckConfig's bit 9
 
 
 def parse(lines):
@@ -70,6 +74,9 @@ def main():
         if name not in dumps:
             sys.exit(f"check_edf.py: no dump of {name} on the input")
     config = symbols.get("CheckConfig", 0)
+    if config >> 9 & 1 and "LateReleases" not in symbols:
+        sys.exit("check_edf.py: an image over Escapement's kernel (CheckConfig's bit 9): "
+                 "no --symbol LateReleases on the input")
     lead, ties = config & 0xff, bool(config >> 8 & 1)
     global TICK
     TICK = config >> 16 or TICK
@@ -111,7 +118,7 @@ def main():
     last_tick = events[-1][0]
     for s, (period, dl, _) in enumerate(tasks):
         if period:
-            a = FIRST_ARRIVAL
+            a = 0 if config >> 9 & 1 else FIRST_ARRIVAL
             while a <= last_tick:
                 instances[s].append([a, a + dl, None, None, a - lead])
                 a += period
@@ -162,7 +169,7 @@ def main():
                     out.append((s, inst))
         return out
 
-    def mark_due(t, cycle):
+    def mark_due(t, cycle, limit=LATENCY_CYCLES):
         # The ready instances of the earliest deadline are due, when they preempt the
         # running task; an instance due before and no longer is timed afresh. One
         # released early is due from its arrival at the soonest.
@@ -181,15 +188,15 @@ def main():
                         since = max(t, inst[0])
                         should_since.setdefault(
                             id(inst), (since, s, inst,
-                                       max(cycle, base + TICK * inst[0])))
-        for key, (_, _, inst, _) in list(should_since.items()):
+                                       max(cycle, base + TICK * inst[0]), limit))
+        for key, (_, _, inst, _, _) in list(should_since.items()):
             if key not in now and inst[2] is None:
                 del should_since[key]
 
     def check_due(t):
         release_waiting(t)
         mark_due(t, base + TICK * t)
-        for key, (since, s, inst, _) in list(should_since.items()):
+        for key, (since, s, inst, _, _) in list(should_since.items()):
             if inst[2] is not None:
                 del should_since[key]
             elif since <= t and t - since > LATENCY:
@@ -243,7 +250,7 @@ def main():
             due = should_since.get(id(inst))
             if due is not None:
                 longest[0] = max(longest[0], cycle - due[3])
-            if due is not None and cycle - due[3] > LATENCY_CYCLES:
+            if due is not None and cycle - due[3] > due[4]:
                 error(f"tick {t}: slot {slot} starts {cycle - due[3]} cycles after it became "
                       f"due, at tick {due[0]}")
             inst[2] = t
@@ -260,7 +267,8 @@ def main():
             if kept[slot]:
                 kept[slot] = False
                 event_release(slot, t)
-            mark_due(t, cycle)
+            queued = config >> 9 & 1 and not tasks[slot][0]
+            mark_due(t, cycle, EVENT_END_CYCLES if queued else LATENCY_CYCLES)
 
     for s, insts in instances.items():
         for inst in insts:
@@ -269,6 +277,9 @@ def main():
                       "never ended")
     if symbols.get("Overruns", 0):
         error(f"overruns: 0x{symbols['Overruns']:x}")
+    if symbols.get("LateReleases", 0):
+        error(f"{symbols['LateReleases']} releases with a tick's edge beside them: their "
+              "time is in doubt")
     if symbols.get("RegisterFault", 0):
         error(f"the idle loop found register {symbols['RegisterFault']} of its list changed")
     if "RegisterChecks" in symbols and symbols["RegisterChecks"] == 0:
