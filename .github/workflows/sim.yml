@@ -2,11 +2,12 @@ name: sim
 
 # Every check that needs no board (tools/sim_check.sh), against the versions sw/deps.mk
 # pins, on each push to main or integration and each pull request, and the ULX3S's
-# bitstream, which fails if the SoC misses its clock. The 28 mutants of
+# bitstream, which fails if the SoC misses its clock. The 31 mutants of
 # tools/edf_mutants.sh take some 9 hours, past a job's 6: they run in seven jobs of
-# four, each Monday and by hand. A last job, Mondays and by hand, builds against
-# Escapement's and escapement-forth's main to show drift before a pin moves; it never
-# fails the run.
+# four and one of the three EDFCFG's clear adds, on its unit bench, each Monday and by
+# hand. A mutant left out of the matrix is never run. A last job, Mondays and by hand,
+# builds against Escapement's and escapement-forth's main to show drift before a pin
+# moves; it never fails the run.
 #
 # The tools (.github/actions/deps): the OSS CAD Suite of the date the Makefiles name,
 # and xPack's GCC for riscv-none-elf, both cached. xPack has no GCC 16: the figures
@@ -90,6 +91,7 @@ jobs:
           - budget0 nobmtip norestore nokeep_pop
           - ecall_push keep_sticky no_ovf irq_pop
           - no_utime halt_tick halt_prescale halt_charge
+          - clear_wait clear_pending clear_signal
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: ./.github/actions/deps
