@@ -59,7 +59,7 @@ SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
 | `OSStartMultitasking(f, argument)` | starts the time, the first instances arriving together `EDF_START_LEAD` ticks on (20), and runs the idle loop, `_OSIdleHook` if set |
 | `OSInitializeSystemClocks()` | nothing here; kept so that Escapement's examples build |
 | `OSSetOverrunHook(hook)`, `OSGetOverruns()`, `OSGetTaskOverruns()` | overruns, as in Escapement's hard kernel |
-| `OSSetBudget(slot, ticks)`, `OSSetBudgetHook(hook)`, `OSGetBudgetOverruns()` | budgets, which Escapement's hard kernel does not have |
+| `OSSetBudget(slot, ticks)`, `OSSetBudgetHook(hook)`, `OSGetBudgetOverruns()` | budgets, which Escapement's `EscapementHard.c` does not have |
 | `OSGetMaxCycles(slot)`, `OSGetTaskCycles(slot)`, `OSGetCycles()` | the cycles the unit counted for a task |
 | `OSSetDeviceHandler(line, handler)` | with `EDF_DEVICES`, a device's interrupt line, below 64, enabled at priority 15 with a short handler in M-mode, which releases an event-driven task |
 
