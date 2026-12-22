@@ -215,11 +215,13 @@ $(BUILD)/SoakEDFForce.elf: $(SOAK_DEPS)
 # 64 KiB of SRAM. The SoC answers what they reach of the RP2350 (fpga/README.md).
 # PORT_KERNEL=SOFT builds its soft kernel instead, into build-port-soft/, and
 # PORT_KERNEL=XH3EDF its kernel on Xh3edf, into build-port-xh3edf/: KERNEL is this
-# Makefile's own sources.
+# Makefile's own sources. All of it is built each time (-B): Escapement's Makefile goes
+# by dates, and would keep the images of another checkout.
 PORT_KERNEL ?=
 PORT_B      := build-port$(if $(PORT_KERNEL),-$(shell echo $(PORT_KERNEL) | tr A-Z a-z))
 port: build-port/soc.ld
-	$(MAKE) -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) $(if $(PORT_KERNEL),KERNEL=$(PORT_KERNEL)) \
+	$(MAKE) -B -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) \
+		$(if $(PORT_KERNEL),KERNEL=$(PORT_KERNEL)) \
 		B=$(abspath $(PORT_B)) LINKERFILE=$(abspath build-port/soc.ld)
 
 build-port/soc.ld: $(ESCAPEMENT)/Escapement/RISC-V/RP2350/RP2350_SRAM.ld Makefile
