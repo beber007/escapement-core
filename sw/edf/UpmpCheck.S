@@ -1,9 +1,9 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
 ** What U-mode code may and may not do on the SoC (docs/umode.md, step 2), with the PMP
-** set as the Forth will have it: region 2 R and X over the low 32 KB, the code's;
-** region 1 R and W over the high 32 KB; region 3 R and W over the peripherals, 1 MB
-** from 0x40000000; regions 8 to 10, the RP2350's hardwired ones, off on the SoC.
+** set as the Forth had it until 2026-12-17: region 2 R and X over the low 32 KB, the
+** code's; region 1 R and W over the high 32 KB; region 3 R and W over the peripherals,
+** 1 MB from 0x40000000; regions 8 to 10, the RP2350's hardwired ones, off on the SoC.
 ** MWINDOWS off: no window moves here (UmodeCheck.S tests them).
 **
 ** U-mode runs a list of accesses; each trap is recorded with its cause, the handler

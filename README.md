@@ -103,8 +103,9 @@ Cycles from a task's arrival to its first instruction:
 
 The bench (`sim/rp2350`) models the RP2350's bus and its wait states; the SoC has no
 wait states, so the two differ by about a cycle. All figures move by up to about 2.5
-cycles depending on where the code sits in memory. On an ECP5 FPGA, Xh3edf adds about
-9,100 logic cells to the core and costs 20 % of its maximum frequency.
+cycles depending on where the code sits in memory. On an ECP5 FPGA, Xh3edf without its
+budgets added about 9,100 logic cells to the core and cost 20 % of its maximum frequency
+(2026-12-13).
 [docs/results.md](docs/results.md) lists every figure with its date and method, and
 [docs/verification.md](docs/verification.md) explains how the scheduler was
 verified.
@@ -118,11 +119,11 @@ with a Grove hub's SHT4x on 2026-12-17. The board matched the simulated cycle
 counts, and found one bug the simulation could not: the scheduler's clock kept running
 while the debugger halted the core. It now stops.
 
-The kernel over Xh3edf (`sw/edf`) does not yet implement these parts of Escapement:
-the (m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event
-descriptors, creating or deleting tasks at run time, the second core, and the FIFO
-queues and buffers. Escapement's own RISC-V port, which has all of them, runs on the
-SoC unchanged, with scheduling in software.
+The kernel over Xh3edf (`sw/edf`) does not yet implement these parts of Escapement: the
+(m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event descriptors,
+deleting tasks at run time, the second core, and the FIFO queues and buffers.
+Escapement's own RISC-V port, which has all of them but the power-aware kernel, runs on
+the SoC unchanged, with scheduling in software.
 
 The SoC boots from the board's flash and uses its 32 MiB SDRAM through a cache;
 Escapement Forth keeps its data there and saves its dictionary to the flash. A pin's

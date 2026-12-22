@@ -315,6 +315,23 @@ v0.2.0 builds them too. Each move of the pin moves the software reference: 460.0
 6. **What comes from `sw/edf`** (Apache 2.0, same author) relicensed under
    Escapement's terms by its author; the handler's pico-sdk notice stays.
 
+### What was done otherwise
+
+Found on 2026-12-21 (#4) and checked against Escapement's main of 2026-12-22:
+
+- Section 1: `Escapement_Xh3edf_Timer.c` is in `E/Escapement/RISC-V/RP2350/`. Sections 2
+  and 3: the count of slots is `XH3EDF_SLOTS`.
+- Section 2, *Ties*: of two tasks of one deadline released together, the hard kernel
+  runs the one created first, the unit the one of the higher slot, so the one created
+  last (Escapement's `docs/api.md`, "On escapement-core's Hazard3").
+- Section 4: none of `sw/edf`'s four checks was rewritten on Escapement's API, and the
+  target has not run on the ULX3S. The model's scripts were replayed on the unit
+  instead, its rule of ties among them; they do not run the target's own handler.
+- Section 4, *Before a merge*: a run on `tb-edf` is reported for PR 3 alone, those on
+  `soc_sim` for each.
+- Section 6: `sw/edf/Escapement.h` goes once the Forth here is on the target too, as it
+  is built on that file (`sw/forth/platform_core.c`).
+
 ## 7. Review findings not taken
 
 None is refused. Two are taken with a difference, one could not be checked:

@@ -236,8 +236,8 @@ SoC takes about half a second.
   150 MHz;
 - the kernel's `EDF_TICK_CYCLES` and the Forth's time.
 
-18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 19 % of margin on the
-worst of three placements.
+18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 16 % of margin on the
+worst of three placements (2026-12-17).
 
 To build for another clock, set both on make's command line, the same for each:
 
@@ -433,7 +433,8 @@ escapement-forth's pull request #64 it runs it every 10 ms on every chip
 ([docs/results.md](../docs/results.md#escapements-port-on-the-simulated-soc) has the
 figures).
 
-The buses have not been checked on a board with a real sensor.
+On the ULX3S, on 2026-12-17, I2C0 read a SHT4x and an ADXL345 and wrote a display, on a
+Grove hub on J1 ([docs/results.md](../docs/results.md)).
 
 ## The pins
 
@@ -450,9 +451,10 @@ The buses have not been checked on a board with a real sensor.
 GPIO_IN reads the board's inputs ORed with the pins driven, two cycles late,
 undebounced.
 
-Neither Escapement's port nor the Forth uses the three blocks below yet. Each keeps of
-the RP2350 what the pico-sdk's `hardware_gpio`, `hardware_pwm` and `hardware_spi`
-write, and its header lists what it leaves out.
+Escapement's port uses none of the three blocks below yet. The Forth drives the PWM and
+SPI0 with escapement-forth's `examples/pwm.fs` and `examples/spi.fs`. Each block keeps of
+the RP2350 what the pico-sdk's `hardware_gpio`, `hardware_pwm` and `hardware_spi` write,
+and its header lists what it leaves out.
 
 **The pins' interrupts** (`soc_io.v`). For each pin the board has, IO_BANK0's four
 events: the two levels as they are, and the two edges, kept until 1 is written to

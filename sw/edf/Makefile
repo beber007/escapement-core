@@ -178,8 +178,8 @@ $(BUILD)/UmodeCheck.elf: UmodeCheck.S $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
-# What U-mode may do on the SoC, the PMP set as for the Forth (docs/umode.md): for the
-# SoC only, whose PMP has regions 8 to 10 off.
+# What U-mode may do on the SoC, the PMP set as the Forth's was until 2026-12-17
+# (docs/umode.md): for the SoC only, whose PMP has regions 8 to 10 off.
 $(BUILD)/UpmpCheck.elf: UpmpCheck.S $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@

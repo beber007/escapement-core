@@ -1,9 +1,10 @@
 #!/bin/sh
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 #
-# Every check that needs no board, from a clean tree, against the versions sw/deps.mk
-# pins (STRICT=1): what the CI runs on each commit of main (docs/ideas.md, "The three
-# projects together"), and what a release asks before its tag.
+# The checks that need no board, but those docs/verification.md, "The layers", says are
+# run by hand, from a clean tree, against the versions sw/deps.mk pins (STRICT=1): what
+# the CI runs on each push to main or integration and on each pull request, and what a
+# release asks before its tag.
 #
 #   tools/sim_check.sh [--mutants]     # some 40 min; with the mutants, hours more
 #

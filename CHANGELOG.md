@@ -30,10 +30,11 @@ board.
 ### The core
 
 - Hazard3 at v1.0-rc1 with the two fixes the RP2350 carries as metal ECOs.
-- **Xh3edf**, an earliest-deadline-first scheduler unit: up to 16 slots (8
-  configured), periodic tasks released by the unit, event-driven tasks under a total
-  bandwidth server, overruns, a stack of running tasks up to 16 deep, and a choice of
-  tie rule ([docs/edf.md](docs/edf.md), [docs/xh3edf.md](docs/xh3edf.md)).
+- **Xh3edf**, an earliest-deadline-first scheduler unit: up to 16 slots (8 configured),
+  periodic tasks released by the unit, event-driven tasks under a total bandwidth
+  server, overruns, a stack of running tasks up to 16 deep (13 with 16 register
+  windows), and a choice of tie rule ([docs/edf.md](docs/edf.md),
+  [docs/xh3edf.md](docs/xh3edf.md)).
 - **Register windows**: up to 16, switched on trap entry and `mret`, with `MWINDOWS`.
 - **Early release** of periodic tasks, `EDFLEAD`.
 - **Budgets**: a count of cycles per task, with an interrupt on the first cycle past
@@ -84,8 +85,8 @@ board.
 
 ### Measured
 
-- 22.0 cycles from a task's arrival to its first instruction on the bench, 23.0 on
-  the board, 8.3 when released a tick early; 480.9 for Escapement's hard kernel in
+- 22.0 cycles from a task's arrival to its first instruction on the bench, 23.0 on the
+  board, 8.3 when released a tick early; 480.9 for Escapement's hard kernel in
   software on the same bench ([docs/results.md](docs/results.md)).
 - Every board check passed at 12.5 MHz and at 18.75 MHz; the I2C's at 18.75 MHz, with
   a Grove hub's SHT4x on 2026-12-17. The same day, booted from the flash, the board

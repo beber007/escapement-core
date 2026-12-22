@@ -188,7 +188,7 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-// EDFSEL addresses the slot of EDFARR, EDFPER, EDFDL, EDFABS and EDFCFG; tasks that
+// EDFSEL addresses the slot of EDFARR to EDFCFG, EDFBUD, EDFUSED and EDFMAX; tasks that
 // preempt each other must not share it, and the kernel writes it only before the start
 // or with interrupts off.
 

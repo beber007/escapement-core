@@ -183,9 +183,12 @@ simulated whole, and `tb-edfw --no-contention` agreed to the cycle at a tick of 
 The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler
 moved the code, which shows how much placement matters without wait states.
 
-For Escapement's port, the bench counts `LatencyPico2` of v0.2.0 at 460.9 cycles with
-`--no-contention --apb-waits 0 0`, that is without its wait states, and 491.9 with
-them. The 480.9 above was v0.2.0-rc1's.
+For Escapement's port, the bench counts this `LatencyPico2`, linked for the SoC's 64 KiB
+(`make -C sw/edf port`), at 460.9 cycles with `--no-contention --apb-waits 0 0`, that is
+without its wait states, and 491.9 with them. Linked for the RP2350, as Escapement's
+Makefile does by itself, it takes the 480.9 above, v0.2.0-rc1's and v0.2.0's alike: on
+2026-12-22 the bench gave the pinned Escapement 480.9 linked so, and 491.8 for the SoC,
+on 30 instances.
 
 ### What U-mode costs M-mode tasks
 
@@ -317,9 +320,9 @@ Notes on the rows:
   register files 4.
 - **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
   core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
-- **The margin.** At 18.75 MHz the worst seed leaves 19 % of margin. The board's chip
-  is marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
-  frequencies are on the safe side.
+- **The margin.** At 18.75 MHz the worst seed of the last row, 21.74 MHz, leaves 16 % of
+  margin. The board's chip is marked for speed grade 7, faster than the grade 6 the SoC
+  is placed for, so the frequencies are on the safe side.
 - **The flash, the SDRAM and the pins** cost no path of their own: the critical paths
   stay in the cores, from a register file or the multiplier. The frequency moves with
   placement, 20.49 to 22.86 MHz for one logic within a day.
@@ -529,7 +532,8 @@ models of the simulation shared ([verification.md](verification.md#the-soc)).
 
 ### Not run on the board
 
-- Step 7, the I2C: no sensor on J1 yet.
+- Step 7, the I2C, at 12.5 MHz: no sensor was on J1 yet. It ran at 18.75 MHz on
+  2026-12-17 (above).
 - The logic analyser on `TaskLEDPico2` and `TestTimerEventPico2`.
 - The PL011 images of the port at 12.5 MHz (120,000 baud); they ran at 18.75 MHz.
 - The overrun check of `UARTEchoPico2`, which halts the core while bytes come: the

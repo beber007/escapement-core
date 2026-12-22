@@ -173,15 +173,15 @@ localparam MEICONTEXT     = 12'hbe5; // External interrupt context register
 localparam MSLEEP         = 12'hbf0; // M-mode sleep control register
 
 // Xh3edf, escapement-core's scheduler of tasks (hazard3_edf.v):
-localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), cycles a tick less one in 31:16
+localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), U-mode reads (bit 2), cycles a tick less one in 31:16
 localparam EDFTIME        = 12'hbc1; // Time base, in ticks
-localparam EDFSEL         = 12'hbc2; // Slot the next five registers address
+localparam EDFSEL         = 12'hbc2; // Slot that EDFARR to EDFCFG, EDFBUD, EDFUSED and EDFMAX address
 localparam EDFARR         = 12'hbc3; // Its next arrival
 localparam EDFPER         = 12'hbc4; // Its period
 localparam EDFDL          = 12'hbc5; // Its relative deadline
 localparam EDFABS         = 12'hbc6; // Its absolute deadline, read only
 localparam EDFCFG         = 12'hbc7; // Its flags: periodic; ready, active, waiting, kept, read only
-localparam EDFOVR         = 12'hbc8; // Overruns, a bit a slot, write 1 to clear
+localparam EDFOVR         = 12'hbc8; // Overruns in 15:0, budgets spent in 31:16, a bit a slot, write 1 to clear
 localparam EDFNEXT        = 12'hbc9; // Read: claim the slot that preempts, bit 31 if none
 localparam EDFDONE        = 12'hbca; // Write: end the task on top; read: the depth
 localparam EDFREL         = 12'hbcb; // Write: release the event-driven slot written; read: the time
@@ -194,7 +194,7 @@ localparam EDFMAX         = 12'hbd6; // The most of them in an instance; write t
 localparam EDFRUN         = 12'hbd7; // The cycles of the task on top, read only
 
 // escapement-core's windows of registers (REGFILE_WINDOWS):
-localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; off at reset
+localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; 1: KEEP; 2: overflow; off at reset
 
 // ----------------------------------------------------------------------------
 // U-mode CSRs

@@ -279,8 +279,8 @@ first, then the waiting slot of lowest number.
 | 31:16 | Budgets spent, one bit per slot: the instance ran its first cycle past `EDFBUD`. |
 
 While any bit is set, the unit raises the core's timer interrupt, `mip.MTIP`. Writing
-1 to a bit clears it. Use `csrw`: `csrs` and `csrc` write back the bits they read,
-and so clear them all.
+1 to a bit clears it. Use `csrw`: `csrs` writes back the bits it reads, and so clears
+them all, and `csrc` clears all but those it names.
 
 **Overruns.** A periodic slot still active when its next arrival comes overruns. The
 unit sets its bit, skips that release, and moves the arrival one period on. The

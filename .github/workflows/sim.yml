@@ -1,6 +1,6 @@
 name: sim
 
-# Every check that needs no board (tools/sim_check.sh), against the versions sw/deps.mk
+# The checks that need no board (tools/sim_check.sh), against the versions sw/deps.mk
 # pins, on each push to main or integration and each pull request, and the ULX3S's
 # bitstream, which fails if the SoC misses its clock. The 31 mutants of
 # tools/edf_mutants.sh take some 9 hours, past a job's 6: they run in seven jobs of

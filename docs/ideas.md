@@ -228,7 +228,8 @@ the time, plus the workload. What differs is small:
   this core keeps Escapement's queue of tasks per event and writes `EDFREL` for the
   one it takes;
 - releases at the same moment are served in another order;
-- ties go to the last arrived there, to the lowest slot here;
+- ties go there to the last arrived, and to the one created first of those that arrive
+  together; here, with ties on, to the highest slot;
 - `OSEndTask` must not return into the task, as Escapement's does not.
 
 **The soft kernel cannot run as it is.** Each instance is mandatory or optional by a
@@ -308,10 +309,13 @@ What it needs, and risks:
 - `fpga/Makefile` lets core 1's configuration differ from core 0's by one line only;
   that check must allow `EDF_SLOTS` too.
 - The frequency: the selection compares every slot in one cycle. 4 slots instead of
-  8 changed nothing, but 16 was never built, and the worst of three seeds has 19 %
+  8 changed nothing, but 16 was never built, and the worst of three seeds has 16 %
   to spare above 18.75 MHz.
 - With register windows, 13 tasks at most can preempt each other, so with more than
   13 slots the kernel must refuse a set that could nest deeper.
+- Escapement's target for this core takes the unit at 8 slots: it refuses to build
+  above, its start refuses a unit of another size, and it gives the devices the
+  priorities from 8 to 15, so it must change with the unit.
 
 The choice: 12 on core 0, 1 or 2 on core 1; then build it, and 16 too, on three
 seeds each, about an hour a build. The 8 slots are meant to be shared as 4 for the
