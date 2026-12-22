@@ -24,6 +24,7 @@ on the board are in [results.md](results.md#on-the-board);
 |---|---|---|
 | The bench against silicon | the model of the RP2350's bus gives the Pico 2's cycle counts within 1.5 | five measurements, [results.md](results.md#calibration-of-the-bench) |
 | The schedule | every start, end and deadline against a model of EDF and of the server, to the cycle | `sw/edf/CheckEDF.c`, `tools/check_edf.py` |
+| The same over Escapement's kernel | the schedule, the server, the ties and the overruns, that kernel in place of `sw/edf`'s, on the simulated SoC | `make -C sw/edf checks`, [sw/edf/README.md](../sw/edf/README.md#escapements-own-port) |
 | Overruns, budgets | the unit's and the kernel's handling, as Escapement's | `CheckOverrun.c`, `CheckBudget.c`, their checkers |
 | U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
 | The checks themselves | 31 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |

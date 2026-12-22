@@ -11,6 +11,9 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
   one was held back meanwhile, by `mstatus.MIE` or by its bit of `mie`
   ([fpga/README.md](fpga/README.md#the-simulated-soc)).
+- `make -C sw/edf checks` runs the checks of the schedule and of the overruns over
+  Escapement's kernel on Xh3edf too, and `tools/sim_check.sh` runs six of the ten
+  ([sw/edf/README.md](sw/edf/README.md#escapements-own-port)).
 - `sw/forth` runs over Escapement's own kernel on Xh3edf, its tasks and its console in
   that kernel's U-mode, and no longer over `sw/edf`
   ([sw/forth/README.md](sw/forth/README.md)).

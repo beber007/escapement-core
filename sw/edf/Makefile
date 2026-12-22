@@ -241,9 +241,33 @@ target:
 	python3 -I ../../tools/check_target.py $(ESCAPEMENT)
 	$(MAKE) port PORT_KERNEL=XH3EDF
 
-clean:
-	rm -rf build build-fpga build-port build-port-soft build-port-xh3edf
+# CheckEDF.c and CheckOverrun.c over that kernel (target.h), for the SoC, into
+# build-checks/, without the windows and, their name ending in W, with them. The kernel
+# and its port are the objects each image of Escapement's Makefile links, built by it.
+PORT_OBJS := Escapement_RamEntry_rv.o Escapement_RISCV.o Escapement_Port.o \
+             Escapement_Xh3edf_a.o Escapement_Xh3edf.o Escapement_Atomic_rv.o \
+             Escapement_Interrupts.o Escapement_Xh3edf_Timer.o Escapement_Processor.o \
+             EscapementHardXh3edf.o
+E         := $(ESCAPEMENT)/Escapement
+TFLAGS    := $(ARCH) -O2 -g -std=gnu99 -ffreestanding -nostdlib -Wall -fwrapv \
+             -DESCAPEMENT_VERSION_HARD_XH3EDF -I$(PICO2) -I$(E)/CORTEX-Mx/RP2350 \
+             -I$(E)/RISC-V -I$(E)/CORTEX-Mx -I$(E)
+checks: build-port/soc.ld
+	for w in "" W; do \
+	  o=$(abspath build-checks)/kernel$$w; f=$${w:+-DESCAPEMENT_WINDOWS}; \
+	  $(MAKE) -B -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) KERNEL=XH3EDF \
+	    WINDOWS=$${w:+1} B=$$o $(addprefix $$o/,$(PORT_OBJS)) || exit 1; \
+	  for i in EDF:CheckEDF TBS:CheckEDF:-DCHECK_TBS Ties:CheckEDF:-DCHECK_TIES \
+	           Overrun:CheckOverrun OverrunStop:CheckOverrun:-DCHECK_STOP; do \
+	    n=$${i%%:*}; s=$${i#*:}; d=$${s#*:}; s=$${s%%:*}; [ "$$d" = "$$s" ] && d=; \
+	    $(CC) $(TFLAGS) $$f $$d -Wl,--gc-sections -T build-port/soc.ld $$s.c \
+	      $(addprefix $$o/,$(PORT_OBJS)) -lgcc -o build-checks/Check$$n$$w.elf || exit 1; \
+	  done; \
+	done
 
-.PHONY: all fpga port target clean
+clean:
+	rm -rf build build-fpga build-port build-port-soft build-port-xh3edf build-checks
+
+.PHONY: all fpga port target checks clean
 
 FORCE:

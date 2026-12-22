@@ -21,6 +21,7 @@ use it.
 | `edf.c` | the kernel: creating tasks, starting the time, the overrun and budget handler |
 | `edf_a.S` | an image's entry, the vector table, the handler of the scheduler's interrupt, the U-mode entry and system calls |
 | `edf.ld` | the linker script: an image in SRAM at 0x20000000 |
+| `target.h` | what `CheckEDF.c` and `CheckOverrun.c` need to run over Escapement's kernel (`make checks`) |
 | `uart.h`, `watchdog.h` | the SoC's UART and watchdog, for the images that use them |
 | `Check*.c`, `Latency*.c`, `Soak*.c`, `*.S` | the images, below |
 
@@ -36,6 +37,7 @@ make -C sw/edf                     # for the bench, into build/
 make -C sw/edf fpga                # for the SoC, into build-fpga/
 make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
 make -C sw/edf target              # its target for this core, into build-port-xh3edf/
+make -C sw/edf checks              # the checks below over that target, into build-checks/
 make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
 make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
 ```
@@ -168,3 +170,12 @@ simulated SoC and the board
 its `KERNEL=XH3EDF`, into `build-port-xh3edf/`: Escapement's API, the scheduling left to
 Xh3edf. It first runs `tools/check_target.py`, which fails if the CSRs, the slots or the
 lines that target is written for are not this core's.
+
+`make -C sw/edf checks` builds the checks of this kernel over that one, for the SoC,
+into `build-checks/`: `CheckEDF`, `CheckTBS`, `CheckTies`, `CheckOverrun` and
+`CheckOverrunStop`, from the same sources (`target.h`), read by the same checkers. A
+name ending in `W` has the windows. An event-driven task is released through its event
+there, and the first instances arrive at tick 0. `CheckBudget` and `CheckUser` have their
+counterparts in Escapement's examples, `BudgetPico2` and `UserPico2`. What that kernel
+does not take, the early release (`EDF_LEAD`), strict ties and `EDF_DEVICES`, is checked
+over this one alone.

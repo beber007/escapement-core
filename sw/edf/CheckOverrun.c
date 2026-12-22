@@ -14,8 +14,13 @@
 **     --symbol KeptArrival --symbol Progress --symbol OtherRuns --symbol CheckStop \
 **     | tools/check_overrun.py
 */
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+#include <Escapement.h>   /* Escapement's, not the one beside this file */
+#include "target.h"
+#else
 #include "Escapement.h"
 #include "edf.h"
+#endif
 
 #define INSTANCES 8
 
@@ -72,6 +77,9 @@ static void Other(void *argument)
 
 int main(void)
 {
+#ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
+  OSInitializeSystemClocks();
+#endif
   OSCreateTask(Task, 0, 100, 100, (void *)0x5a);
   OSCreateTask(Other, 0, 1000, 1000, (void *)1);
   OSSetOverrunHook(Hook);

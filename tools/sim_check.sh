@@ -36,25 +36,34 @@ step() {
 # An image of sw/edf/build run on a bench of sim/rp2350, read by its checker, as
 # tools/edf_mutants.sh runs them.
 image() {
-	bench=$1; image=$2; elf=$SW/build/$image.elf
+	check "$SIM/$1" "$SW/build/$2.elf" 13000000
+}
+# The same check over Escapement's kernel (sw/edf/target.h), on soc_sim, fewer cycles:
+# 20,000 ticks, under half of the 42,000 after which CheckEDF's schedule repeats.
+over_target() {
+	check "$ROOT/fpga/build-sim/soc_sim" "$SW/build-checks/$1.elf" 3000000 --no-stop \
+		${2:+--symbol $2}
+}
+check() {   # check SIMULATOR ELF CYCLES-OF-CheckEDF [OPTION...]
+	bench=$1; elf=$2; cycles=$3; image=$(basename "$2" .elf); shift 3
 	case "$image" in
 	CheckOverrun*)
-		"$SIM/$bench" "$elf" --cycles 200000 --dump Starts 8 --dump Arrivals 8 \
+		"$bench" "$elf" "$@" --cycles 200000 --dump Starts 8 --dump Arrivals 8 \
 			--symbol Instances --symbol Ends --symbol HookCalls --symbol HookArgument \
 			--symbol HookTime --symbol Overruns --symbol TaskOverruns --symbol KeptArrival \
 			--symbol Progress --symbol OtherRuns --symbol CheckStop |
 			python3 -I "$ROOT/tools/check_overrun.py" ;;
 	CheckBudget*)
-		"$SIM/$bench" "$elf" --cycles 1500000 --dump Used0 4 --dump Preempted0 4 \
+		"$bench" "$elf" "$@" --cycles 1500000 --dump Used0 4 --dump Preempted0 4 \
 			--dump Used1 40 --dump Elapsed1 40 --dump HookArgument 4 --dump HookRun 4 \
 			--dump MaxCycles 4 --symbol HookCalls --symbol BudgetOverruns --symbol Overruns \
 			--symbol Instances0 --symbol Instances1 --symbol CheckConfig |
 			python3 -I "$ROOT/tools/check_budget.py" ;;
 	UmodeCheck|CheckUser)
-		"$SIM/$bench" "$elf" --cycles 1500000 --dump Results 11 |
+		"$bench" "$elf" "$@" --cycles 1500000 --dump Results 11 |
 			python3 -I "$ROOT/tools/check_umode.py" ;;
 	*)
-		"$SIM/$bench" "$elf" --cycles 13000000 --dump CheckTasks 24 --dump TraceCount 1 \
+		"$bench" "$elf" "$@" --cycles "$cycles" --dump CheckTasks 24 --dump TraceCount 1 \
 			--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
 			--symbol RegisterFault --symbol CheckConfig |
 			python3 -I "$ROOT/tools/check_edf.py" ;;
@@ -138,6 +147,13 @@ step "the pins on soc_sim" pins
 step "soc_sim --masking on known sections" masking
 step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
 step "Escapement's target on soc_sim" target
+step "the checks over Escapement's kernel, STRICT=1" make -C "$SW" -B STRICT=1 checks
+for i in CheckOverrun CheckOverrunStopW; do
+	step "$i over Escapement's kernel" over_target $i
+done
+for i in CheckEDF CheckEDFW CheckTBSW CheckTies; do
+	step "$i over Escapement's kernel" over_target $i LateReleases
+done
 step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 	"${ESCAPEMENT:-$HOME/projects/escapement}/test/host/xh3edf"
 step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
