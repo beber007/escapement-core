@@ -100,7 +100,7 @@ clean:
 # The benches of the blocks the two cores share, of the UART, of the microsecond, of the
 # pins' interrupts, the PWM and SPI, of the flash's and the SDRAM's controllers against
 # models of the board's parts, and of the EDF unit while the debugger halts the core
-# (sim/unit/tb_edf_halt.v), under
+# (sim/unit/tb_edf_halt.v) and when EDFCFG clears a slot's releases (tb_edf_clear.v), under
 # Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
@@ -119,5 +119,10 @@ test:
 	$(BIN)/vvp -n $(HERE)/build-test/tb_edf_halt > $(HERE)/build-test/tb_edf_halt.log
 	echo "tb_edf_halt: $$(tail -1 $(HERE)/build-test/tb_edf_halt.log)"
 	tail -1 $(HERE)/build-test/tb_edf_halt.log | grep -qx ok
+	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_clear \
+		$(HERE)/../sim/unit/tb_edf_clear.v $(HERE)/../hazard3/hdl/hazard3_edf.v
+	$(BIN)/vvp -n $(HERE)/build-test/tb_edf_clear > $(HERE)/build-test/tb_edf_clear.log
+	echo "tb_edf_clear: $$(tail -1 $(HERE)/build-test/tb_edf_clear.log)"
+	tail -1 $(HERE)/build-test/tb_edf_clear.log | grep -qx ok
 
 .PHONY: all prog sim rom test clean FORCE

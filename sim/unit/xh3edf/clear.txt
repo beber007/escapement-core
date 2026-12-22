@@ -1,0 +1,40 @@
+# Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
+#
+# EDFCFG bit 5, written 1, clears the slot's pending and signal (docs/xh3edf.md,
+# "EDFCFG"): a deleted event-driven task gets no release after its deletion. Slot 2,
+# event-driven, relative deadline 50. Without the bit the reads after each clear give
+# 0x18 and 0x16, and the releases they show run after it. Written in the format of
+# Escapement's scripts (test/host/xh3edf/README.md there) and replayed by
+# tools/xh3edf_replay.sh sim/unit/xh3edf; Escapement's model of the unit does not know
+# the bit yet. sim/unit/tb_edf_clear.v adds the case a script cannot state.
+w EDFSEL 2
+w EDFDL 50
+w EDFCTRL 3
+t 10
+w EDFREL 2
+r EDFABS 60
+r EDFNEXT 2
+w EDFDONE 0
+w EDFREL 2             # before 60: waits
+w EDFREL 2             # kept
+r EDFCFG 0x18
+w EDFCFG 0x20          # both cleared
+r EDFCFG 0
+t 50                   # 60: nothing to release
+r EDFCFG 0
+i -1 0
+w EDFREL 2             # past its deadline: released at once
+r EDFCFG 0x6
+r EDFABS 110
+w EDFREL 2             # kept
+r EDFCFG 0x16
+w EDFCFG 0x20          # the kept one cleared, the instance released stays
+r EDFCFG 0x6
+r EDFNEXT 2
+w EDFDONE 0            # ends with nothing kept
+r EDFCFG 0
+t 100
+r EDFCFG 0
+i -1 0
+w EDFREL 2             # the slot serves again
+r EDFCFG 0x6

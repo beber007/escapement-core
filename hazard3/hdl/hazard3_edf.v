@@ -240,7 +240,13 @@ wire sw_rel    = (rel_write && !rel_keep) || rel_kept;
 wire rel_now   = sw_rel && dl_passed[sw_slot];
 wire rel_defer = sw_rel && !dl_passed[sw_slot];
 
-wire [EDF_SLOTS-1:0] waited = pending & dl_passed;
+// EDFCFG written with bit 5 set clears the slot's pending and signal: an event-driven
+// task deleted gets no release after the write (docs/ideas.md, "Deleting a task"). A
+// release waiting whose deadline comes in the cycle of the write is cleared too.
+wire                 cfg_clear = wen_m_mode && addr == EDFCFG && wsel_ok && wdata[5];
+wire [EDF_SLOTS-1:0] cleared = cfg_clear ? {{EDF_SLOTS-1{1'b0}}, 1'b1} << wsel
+                                         : {EDF_SLOTS{1'b0}};
+wire [EDF_SLOTS-1:0] waited = pending & dl_passed & ~cleared;
 reg  [W_SLOT-1:0]    waited_slot;
 integer j;
 always @ (*) begin
@@ -354,6 +360,13 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			EDFCFG:   if (wsel_ok) periodic[wsel] <= wdata[0];
 			default: begin end
 		endcase
+		// After the releases above: no event-driven release of this cycle reaches the slot
+		// cleared, EDFREL and EDFDONE being other writes, and waited leaving it out. A
+		// periodic slot's arrival does, as when 0 is written.
+		if (cfg_clear) begin
+			pending[wsel] <= 1'b0;
+			signal[wsel] <= 1'b0;
+		end
 	end
 end
 

@@ -275,6 +275,10 @@ The unit alone under yosys, `synth_ecp5` (2026-12-16):
 
 A slot costs about 710 LUT4 and 237 flip-flops.
 
+`EDFCFG`'s bit that clears a slot's releases costs 26 LUT4 and no flip-flop with 8 slots:
+6,305 against 6,279 without it, both under Yosys 0.71+243 on 2026-12-22
+(`synth_ecp5 -top hazard3_edf`).
+
 ### The SoC
 
 The SoC of `fpga/`, placed and routed for the LFE5U-85F at speed grade 6. Where three

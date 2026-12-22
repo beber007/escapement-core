@@ -26,8 +26,9 @@ on the board are in [results.md](results.md#on-the-board);
 | The schedule | every start, end and deadline against a model of EDF and of the server, to the cycle | `sw/edf/CheckEDF.c`, `tools/check_edf.py` |
 | Overruns, budgets | the unit's and the kernel's handling, as Escapement's | `CheckOverrun.c`, `CheckBudget.c`, their checkers |
 | U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
-| The checks themselves | 28 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
+| The checks themselves | 31 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
 | The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
+| A slot's releases cleared | `EDFCFG` bit 5 leaves no release to a deleted slot | `sim/unit/tb_edf_clear.v`, `sim/unit/xh3edf/clear.txt` |
 | Escapement's model of the unit | its scripts of CSR accesses give on the unit what they give on the host | `sim/unit/tb_edf_script.v`, `tools/xh3edf_replay.sh` |
 | The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
 | The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
@@ -44,8 +45,8 @@ bitstream, which fails if the SoC misses its clock: on the runner, on 2026-12-18
 for the checks and 1 h 29 for the bitstream, its routing 81 minutes, where the Mac's
 takes 23, at 22.28 MHz for 18.75. The CI runs the mutants each Monday, in seven jobs of
 four side by side: 4 h 23 in all on 2026-12-18, the longest job 66 minutes, every mutant
-caught. It compiles with xPack's GCC 15.2, as xPack has no GCC 16; the figures published
-are from GCC 16.2.
+caught. The three of `EDFCFG`'s clear, on the unit bench, take an eighth. It compiles
+with xPack's GCC 15.2, as xPack has no GCC 16; the figures published are from GCC 16.2.
 
 ## The schedule against EDF
 
@@ -211,11 +212,11 @@ core's does.
 
 On 2026-12-18 the eight scripts of Escapement's branch `xh3edf-host-model` (f742e2f)
 passed, 341 steps, and passed again with 16 cycles to settle; the eight take some 12
-seconds. Of the 20 faults `tools/edf_mutants.sh` puts in `hazard3_edf.v`, 17 of which it
-runs on the bench of `sim/rp2350`, some 10 minutes each, the scripts caught 12. They
-missed the budgets' 7, which the model leaves out, and `evstart`, an event-driven task's
-`EDFSTART` taken as its deadline less its relative one: the two differ when the task is
-released while the server's last deadline is still to come, and no script reads
+seconds. Of the 20 faults `tools/edf_mutants.sh` then put in `hazard3_edf.v`, 17 of
+which it ran on the bench of `sim/rp2350`, some 10 minutes each, the scripts caught 12.
+They missed the budgets' 7, which the model leaves out, and `evstart`, an event-driven
+task's `EDFSTART` taken as its deadline less its relative one: the two differ when the
+task is released while the server's last deadline is still to come, and no script reads
 `EDFSTART` then. The ten scripts of the Escapement that `sw/deps.mk` pins since
 2026-12-22 pass, 363 steps, and `tools/sim_check.sh` replays them.
 
@@ -279,6 +280,10 @@ the opening of the time, one at a time; all six were caught in the whole run of
 **The halt.** Three mutants take `halted` out of the tick (`halt_tick`), of the cycles
 toward it (`halt_prescale`) and of the budget's count (`halt_charge`).
 `sim/unit/tb_edf_halt.v` catches each (2026-12-16).
+
+**The clear.** Three mutants keep a slot's waiting release that comes in the cycle of
+the write (`clear_wait`), its `pending` (`clear_pending`) and its `signal`
+(`clear_signal`). `sim/unit/tb_edf_clear.v` catches each (2026-12-20).
 
 **One fault is left out** of the script because it changes nothing: forwarding a
 result to an instruction of another window. A bubble always separates the last
