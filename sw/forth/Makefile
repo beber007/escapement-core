@@ -1,47 +1,53 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 #
-# Escapement Forth on the board's SoC (platform_core.c): make FORTH=<a checkout of
-# escapement-forth>, then run it in the simulated SoC, or load it on the board. Its words
-# run in U-mode behind the PMP (docs/umode.md); make machine builds build-m/forth.elf,
-# all of it in M-mode, as before:
+# Escapement Forth on the board's SoC (platform_core.c), over Escapement's kernel on
+# Xh3edf: make ESCAPEMENT=<a checkout of Escapement> FORTH=<one of escapement-forth>,
+# then run it in the simulated SoC, or load it on the board. Its words run in U-mode
+# behind the PMP (docs/umode.md); make machine builds build-m/forth.elf, all of it in M-mode:
 #
 #   fpga/build-sim/soc_sim sw/forth/build/forth.elf --console --cycles 4000000000
 #   (on the board, OpenOCD loads it and leaves it running: fpga/BOARD-CHECKS.md, step 6)
 #
-# Its dictionary is cut to fit the SoC's 64 KiB, which needs an escapement-forth whose
-# src/forth.h lets a platform set FORTH_WORDS, FORTH_CODE and FORTH_NAMES.
+# The M-mode build's dictionary is cut to fit the SoC's 64 KiB, which needs an
+# escapement-forth whose src/forth.h lets a platform set FORTH_WORDS, FORTH_CODE and
+# FORTH_NAMES.
 
-FORTH   ?= $(HOME)/projects/escapement-forth
+ESCAPEMENT ?= $(HOME)/projects/escapement
+FORTH      ?= $(HOME)/projects/escapement-forth
 include ../deps.mk
 include ../../fpga/clock.mk
-EDF     := ../edf
+ifneq ($(EDF_TICK_CYCLES),150)
+$(error sw/forth: a tick of $(EDF_TICK_CYCLES) cycles, not Escapement's 150)
+endif
 RV      ?= riscv64-elf-
 CC      := $(RV)gcc
-ARCH    := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align
-SIZES   := -DFORTH_WORDS=384 -DFORTH_CODE=4096 -DFORTH_NAMES=3072
-CFLAGS  := $(ARCH) -O2 -g -std=c99 -ffreestanding -nostdlib -Wall -fwrapv \
-           -DEDF_WINDOWS -DEDF_TICK_CYCLES=$(EDF_TICK_CYCLES) -DSOC_KHZ=$(SOC_KHZ) $(SIZES) \
-           -I$(EDF) -I$(FORTH)/src
-LDFLAGS := -T $(EDF)/edf.ld -Wl,--defsym=__sram_size=0x10000 -lgcc
+E       := $(ESCAPEMENT)/Escapement
+PICO2   := $(E)/CORTEX-Mx/RP2350/Examples/pico2
 MBUILD  ?= build-m
+UBUILD  ?= build
+MSIZES  := -DFORTH_WORDS=384 -DFORTH_CODE=4096 -DFORTH_NAMES=3072
+CFLAGS  := -march=rv32ima_zicsr_zifencei_zba_zbb_zbs_zca_zcb -mabi=ilp32 -mstrict-align \
+           -O2 -g -std=gnu99 -ffreestanding -nostdlib -Wall -fwrapv -MMD -MP \
+           -DESCAPEMENT_VERSION_HARD_XH3EDF -DESCAPEMENT_WINDOWS -DSOC_KHZ=$(SOC_KHZ) \
+           -I$(PICO2) -I$(E)/CORTEX-Mx/RP2350 -I$(E)/RISC-V -I$(E)/CORTEX-Mx -I$(E) \
+           -I$(FORTH)/src
+OURS    := platform_core.o forth.o slots.o
 
-SOURCES := platform_core.c $(FORTH)/src/forth.c $(FORTH)/src/slots.c \
-           $(EDF)/edf.c $(EDF)/edf_a.S
-HEADERS := $(FORTH)/src/forth.h $(FORTH)/src/forth_platform.h $(FORTH)/src/slots.h \
-           $(EDF)/edf.h $(EDF)/Escapement.h $(EDF)/uart.h
+# The kernel and its port, the objects each image of Escapement's Makefile links under
+# KERNEL=XH3EDF, built by that Makefile with its own flags; each time (-B), as sw/edf's
+# port, since it goes by dates and would keep those of another checkout.
+KERNEL  := Escapement_RamEntry_rv.o Escapement_RISCV.o Escapement_Port.o \
+           Escapement_Xh3edf_a.o Escapement_Xh3edf.o Escapement_Atomic_rv.o \
+           Escapement_Interrupts.o Escapement_Xh3edf_Timer.o Escapement_Processor.o \
+           EscapementHardXh3edf.o
+kernel   = $(MAKE) -B -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) KERNEL=XH3EDF \
+           WINDOWS=1 $(2) B=$(abspath $(1))/kernel \
+           $(addprefix $(abspath $(1))/kernel/,$(KERNEL))
+LINK     = $(CC) $(CFLAGS) -Wl,--gc-sections $(addprefix $(1)/,$(OURS)) \
+           $(addprefix $(1)/kernel/,$(KERNEL))
 
 all: umode
 
-machine: $(MBUILD)/forth.elf
-
-$(MBUILD)/forth.elf: $(SOURCES) $(HEADERS) Makefile $(EDF)/edf.ld
-	mkdir -p $(MBUILD)
-	$(CC) $(CFLAGS) $(SOURCES) $(LDFLAGS) -o $@
-	$(RV)size $@
-
-# In U-mode (docs/umode.md, step 4), the default: each source an object of its own, for
-# forth_u.ld to put the Forth's data in the U-mode region, at the SRAM's top.
-UBUILD  ?= build
 # SDRAM says what of the Forth lies in the SDRAM (forth_u.ld), behind soc_sdram's cache:
 # all, the default, the code space, the dictionary and the contexts, at the Forth's own
 # sizes, the Pico's (64 KiB of code, 1024 words), 7 % slower than in the SRAM; words, the
@@ -63,31 +69,63 @@ UDATA_all    := 0x2000
 ifeq ($(USIZES_$(SDRAM)),)
 $(error sw/forth: SDRAM=$(SDRAM), not far, words or all)
 endif
-UCFLAGS := $(filter-out $(SIZES),$(CFLAGS)) -DEDF_UMODE $(USIZES_$(SDRAM)) \
+UCFLAGS := $(CFLAGS) -DESCAPEMENT_BUDGET -DESCAPEMENT_UMODE $(USIZES_$(SDRAM)) \
            -DUDATA=$(UDATA_$(SDRAM)) $(UEXTRA)
-UOBJS   := $(UBUILD)/platform_core.o $(UBUILD)/forth.o $(UBUILD)/slots.o \
-           $(UBUILD)/edf.o $(UBUILD)/edf_a.o
+SIZE     = $(RV)size -A $@ | grep -E "^\.(text|data|bss|stack_guard|ustack|udata|ubss) "
 
 umode: $(UBUILD)/forth.elf
 
-$(UBUILD)/%.o: %.c $(HEADERS) Makefile
+# The flags and the checkouts of the last build, in each folder's flags file: under
+# others, the Forth's objects go, removed, not dated, since make 3.81, macOS's, dates to
+# the second. Not under make -n, which builds nothing.
+DRY_RUN := $(findstring n,$(filter-out --%,$(firstword -$(MAKEFLAGS))))
+define flags
+$(shell mkdir -p $(1); printf '%s\n' '$(subst ','\'',$(2) $(abspath $(ESCAPEMENT) $(FORTH)))' \
+        > $(1)/flags.new; cmp -s $(1)/flags.new $(1)/flags && rm $(1)/flags.new || \
+        { rm -f $(1)/*.o; mv $(1)/flags.new $(1)/flags; })
+endef
+ifeq ($(filter clean,$(MAKECMDGOALS))$(DRY_RUN),)
+$(call flags,$(UBUILD),$(CC) $(UCFLAGS))
+$(call flags,$(MBUILD),$(CC) $(CFLAGS) $(MSIZES))
+endif
+
+$(UBUILD)/%.o: %.c Makefile
 	mkdir -p $(UBUILD)
 	$(CC) $(UCFLAGS) -c $< -o $@
-$(UBUILD)/%.o: $(FORTH)/src/%.c $(HEADERS) Makefile
-	mkdir -p $(UBUILD)
-	$(CC) $(UCFLAGS) -c $< -o $@
-$(UBUILD)/%.o: $(EDF)/%.c $(HEADERS) Makefile
-	mkdir -p $(UBUILD)
-	$(CC) $(UCFLAGS) -c $< -o $@
-$(UBUILD)/%.o: $(EDF)/%.S $(HEADERS) Makefile
+$(UBUILD)/%.o: $(FORTH)/src/%.c Makefile
 	mkdir -p $(UBUILD)
 	$(CC) $(UCFLAGS) -c $< -o $@
 
-$(UBUILD)/forth.elf: $(UOBJS) forth_u.ld
-	$(CC) $(UCFLAGS) $(UOBJS) -Wl,--defsym=UDATA=$(UDATA_$(SDRAM)) -T forth_u.ld -lgcc -o $@
-	$(RV)size -A $@ | grep -E "^\.(text|data|bss|ustack|udata|ubss) "
+$(UBUILD)/forth.elf: $(addprefix $(UBUILD)/,$(OURS)) forth_u.ld FORCE
+	$(call kernel,$(UBUILD),BUDGET=1 UMODE=1)
+	$(call LINK,$(UBUILD)) -Wl,--defsym=UDATA=$(UDATA_$(SDRAM)) -T forth_u.ld -lgcc -o $@
+	$(SIZE)
+
+# All of it in M-mode, in the SRAM: no PMP and no budget of the kernel's, to tell a fault
+# of U-mode from another. Escapement's linker script, cut to the SoC's SRAM.
+machine: $(MBUILD)/forth.elf
+
+$(MBUILD)/%.o: %.c Makefile
+	mkdir -p $(MBUILD)
+	$(CC) $(CFLAGS) $(MSIZES) -c $< -o $@
+$(MBUILD)/%.o: $(FORTH)/src/%.c Makefile
+	mkdir -p $(MBUILD)
+	$(CC) $(CFLAGS) $(MSIZES) -c $< -o $@
+
+$(MBUILD)/soc.ld: $(E)/RISC-V/RP2350/RP2350_SRAM.ld Makefile
+	mkdir -p $(MBUILD)
+	sed 's/LENGTH = 520K/LENGTH = 64K/' $< > $@
+	grep -q 'LENGTH = 64K' $@ || \
+		{ rm -f $@; echo "$<: no LENGTH = 520K to cut" >&2; exit 1; }
+
+$(MBUILD)/forth.elf: $(addprefix $(MBUILD)/,$(OURS)) $(MBUILD)/soc.ld FORCE
+	$(call kernel,$(MBUILD),)
+	$(call LINK,$(MBUILD)) -T $(MBUILD)/soc.ld -lgcc -o $@
+	$(SIZE)
 
 clean:
 	rm -rf $(MBUILD) $(UBUILD)
 
-.PHONY: all clean umode machine
+-include $(wildcard $(UBUILD)/*.d $(MBUILD)/*.d)
+
+.PHONY: all clean umode machine FORCE

@@ -186,7 +186,7 @@ escapement-core depends on two other repositories at build time:
 
 | Project | Used for | Found in |
 |---|---|---|
-| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port` and `make target` | `ESCAPEMENT`, by default `~/projects/escapement` |
+| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port`, `make target` and `make checks`, and under `sw/forth` | `ESCAPEMENT`, by default `~/projects/escapement` |
 | [escapement-forth](https://github.com/beber007/escapement-forth) | the Forth's sources, for `sw/forth` | `FORTH`, by default `~/projects/escapement-forth` |
 
 `sw/deps.mk` pins the commit of each, on its main. The Makefiles check that the

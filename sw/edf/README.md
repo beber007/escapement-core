@@ -106,8 +106,7 @@ With `EDF_UMODE`, declared in `edf.h` ([docs/umode.md](../../docs/umode.md)):
 | `EDFUserMask()`, `EDFUserUnmask()` | system calls 1 and 2: hold the external interrupts, and let them in again |
 | `EDFUserPins(reg, value)` | system call 3: read SIO's GPIO_IN, or write one of its set, clear and XOR registers |
 
-The kernel does not set the PMP: the image does, as `sw/forth/platform_core.c` and
-`UpmpCheck.S` do.
+The kernel does not set the PMP: the image does, as `UpmpCheck.S` does.
 
 ## Build options
 

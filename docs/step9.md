@@ -281,8 +281,8 @@ the file joins `check_shared.py` there, not before. Until PR 4 the target builds
 examples with periodic tasks only.
 
 `ESCAPEMENT_REF` (C/sw/deps.mk) was v0.2.0, four commits behind `main`, on 2026-12-17;
-it is 933e71e since 2026-12-22, whose images of the port are v0.2.0's, where
-v0.2.0 builds them too. Each move of the pin moves the software reference: 460.0 and
+it was 933e71e from 2026-12-22, and is 47c28b0 since 2026-12-24, whose images of the
+port are v0.2.0's, where v0.2.0 builds them too. Each move of the pin moves the software reference: 460.0 and
 573.0 are measured again at the new pin, or marked as v0.2.0's.
 
 ## 6. Decisions

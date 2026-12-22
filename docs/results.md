@@ -50,7 +50,9 @@ Escapement's was its tag v0.2.0 until 2026-12-22, then a commit of its main, 933
 which has its target for this core. The figures of v0.2.0 hold for it: on
 2026-12-22 the images of `sw/edf`, and those of Escapement's port that v0.2.0 builds
 too, on the hard and the soft kernels, were the same from both, byte for byte
-(`objcopy -O binary`). `tools/fpga_run.py` prints the
+(`objcopy -O binary`). Since 2026-12-24 it is 47c28b0, whose images of `sw/edf` and of
+the port, the target's among them, are 933e71e's, compared the same way.
+`tools/fpga_run.py` prints the
 three projects' commits beside a board run. Earlier figures, on Escapement v0.2.0-rc1
 (e94b33b), say so.
 

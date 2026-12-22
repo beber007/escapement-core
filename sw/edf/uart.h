@@ -2,12 +2,11 @@
 **
 ** UART0 of the board's SoC (fpga/soc_uart.v), a PL011 as on the RP2350, polled. It
 ** leaves reset set up, 115,200 baud at the SoC's clock (fpga/clock.mk). Only the SoC has it: the bench of
-** sim/rp2350 does not.
+** sim/rp2350 does not. Included after an Escapement.h, this kernel's or Escapement's
+** (sw/forth), for its types.
 */
 #ifndef UART_H
 #define UART_H
-
-#include "Escapement.h"
 
 #define UART_BASE   0x40070000u
 #define UART_DR     (*(volatile UINT32 *)(UART_BASE + 0x00))

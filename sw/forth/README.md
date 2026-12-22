@@ -1,25 +1,28 @@
 # Escapement Forth on the SoC
 
 [Escapement Forth](https://github.com/beber007/escapement-forth) built for the SoC
-of `fpga/`: its sources as they are, over the kernel of `sw/edf` and the SoC's UART.
-This directory holds only the platform, the part a Forth port must provide.
+of `fpga/`: its sources as they are, over Escapement's kernel on Xh3edf
+(`KERNEL=XH3EDF`) and the SoC's UART. This directory holds only the platform, the part
+a Forth port must provide.
 
 | File | |
 |---|---|
-| `platform_core.c` | the platform: the console on the UART, the time, the slots' tasks, the pins, and in U-mode the PMP and the faults |
-| `forth_u.ld` | the linker script of the U-mode build: code and the kernel's data in the low 32 KiB of SRAM, the U-mode stack and what the Forth keeps in the SRAM in the high 32 KiB, the rest in the SDRAM |
+| `platform_core.c` | the platform: the console on the UART, the time, the slots' tasks, the pins, and in U-mode what it may write and the faults |
+| `forth_u.ld` | the linker script of the U-mode build: code, the kernel's data and the M-mode stack at the bottom of the SRAM, the U-mode stack and what the Forth keeps in the SRAM in its last 8 or 32 KiB, the rest in the SDRAM |
 | `Makefile` | |
 
 ## Build
 
-You need `riscv64-elf-gcc` and a checkout of escapement-forth at the commit
-`../deps.mk` names, one whose `src/forth.h` lets a platform set the dictionary's size
-and place its arrays (`FORTH_KEEP_FAR`, `FORTH_KEEP_WORDS`).
+You need `riscv64-elf-gcc` and checkouts of Escapement and of escapement-forth at the
+commits `../deps.mk` names: an Escapement whose kernel on Xh3edf takes `UMODE=1`, and an
+escapement-forth whose `src/forth.h` lets a platform set the dictionary's size and place
+its arrays (`FORTH_KEEP_FAR`, `FORTH_KEEP_WORDS`).
 
 ```sh
 make -C sw/forth                    # build/forth.elf: the words in U-mode
 make -C sw/forth machine            # build-m/forth.elf: all in M-mode
 make -C sw/forth FORTH=<dir>        # another checkout than ~/projects/escapement-forth
+make -C sw/forth ESCAPEMENT=<dir>   # another than ~/projects/escapement
 ```
 
 The build prints the size of each section.
@@ -29,8 +32,8 @@ The build prints the size of each section.
 In U-mode the Forth's data lies in the SDRAM, behind its cache
 ([fpga/README.md](../../fpga/README.md#the-sdram)), at the Pico's sizes: 1,024 words,
 16,384 cells of code, 8 KiB of names. The SRAM keeps the code, the kernel, the U-mode
-stack and the Forth's few globals. PMP region 0 opens the flash's XIP and the SDRAM's
-first 16 MiB to U-mode ([docs/umode.md](../../docs/umode.md)). `SDRAM=` chooses the
+stack and the Forth's few globals. PMP region 3 opens the flash's XIP, the SDRAM and
+the peripherals to U-mode ([docs/umode.md](../../docs/umode.md)). `SDRAM=` chooses the
 split:
 
 | `SDRAM=` | In the SDRAM | Words | Cells of code | 100,000 turns of `DO LOOP` |
@@ -77,8 +80,9 @@ the board: type slowly. On the board, OpenOCD loads the image and leaves it runn
 
 - **One core.** The console is the idle loop. The Forth's slots are periodic tasks,
   one per period, which preempt it.
-- **Time.** The kernel's tick must be a whole number of microseconds, 8 by default;
-  `ForthNow` counts microseconds from the tick and its phase.
+- **Time.** The kernel's tick is of 150 cycles, 8 us at the 18.75 MHz of
+  `fpga/clock.mk`; the build stops at another. `ForthNow` counts
+  microseconds from the tick and its phase.
 - **Budgets.** A word that runs past its budget is cut at NEXT, as on the Pico.
 - **U-mode**, the default. The console and the slots' tasks run in U-mode; the PMP
   lets them write only the SRAM's last 8 KiB (32 with `SDRAM=words` or `far`). A
