@@ -11,6 +11,9 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
   one was held back meanwhile, by `mstatus.MIE` or by its bit of `mie`
   ([fpga/README.md](fpga/README.md#the-simulated-soc)).
+- `make -C sw/forth machine MEXTRA=-DFORTH_EVENTS` gives the Forth `EVENT`, `SIGNAL` and
+  `AFTER`, words run on an event, in M-mode alone
+  ([sw/forth/README.md](sw/forth/README.md#how-it-runs)).
 - escapement-forth's web page shows the SoC's Forth over USB: the console answers its
   requests for the pins, the slots and the trace
   ([sw/forth/README.md](sw/forth/README.md#how-it-runs)). GPIO 15 and 20, which its tour

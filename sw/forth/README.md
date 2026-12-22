@@ -100,6 +100,10 @@ the board: type slowly. On the board, OpenOCD loads the image and leaves it runn
   of the slots' tasks and of the console's lines, for the timeline. Here one core runs
   all: the console sends the trace, so that it waits while a word of C runs. A trace too
   long for its 128 events loses some of the slots', and the page is told where.
+- **Events.** `make -C sw/forth machine MEXTRA=-DFORTH_EVENTS` adds escapement-forth's
+  `EVENT`, `SIGNAL` and `AFTER`: four words run on an event, each a task of the kernel's
+  released by its event. The kernel runs such tasks in M-mode alone, so the U-mode build
+  refuses the option. The code space is then of 3,584 cells, not 4,096.
 - **I2C.** The Forth's own `i2c.fs`, `sht4x.fs`, `adxl345.fs`, `hub.fs` and `oled.fs`
   run unchanged on the SoC's I2C controllers
   ([fpga/README.md](../../fpga/README.md#the-i2c-buses)).
