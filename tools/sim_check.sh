@@ -106,6 +106,15 @@ pins() {
 	done
 }
 
+# LatencyPico2 on Escapement's target: 68 to 69 cycles with GCC 16, and under 100, the
+# bound of docs/step9.md, with any.
+target() {
+	r=$("$SOC" "$SW/build-port-xh3edf/LatencyPico2.elf" --instances 15); ok=$?
+	echo "$r"; [ $ok = 0 ] || return 1
+	echo "$r" | sed -n 's/^Results: Count 15, .*Max \([0-9]*\),.*/\1/p' |
+		{ read -r max && [ "$max" -lt 100 ]; }
+}
+
 step "sw/edf, STRICT=1" make -C "$SW" -B STRICT=1 all fpga
 step "sim/rp2350's benches" make -C "$SIM"
 for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckOverrun CheckBudget; do
@@ -121,6 +130,10 @@ step "the flash and the SDRAM on soc_sim" soc MemCheck
 step "both cores on the SDRAM, on soc_sim" dual
 step "booting from the flash on soc_sim" boot
 step "the pins on soc_sim" pins
+step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
+step "Escapement's target on soc_sim" target
+step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
+	"${ESCAPEMENT:-$HOME/projects/escapement}/test/host/xh3edf"
 step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
 [ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
 echo "all ok"

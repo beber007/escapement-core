@@ -44,14 +44,14 @@ riscv64-elf-gcc --version
 ## 2. Get the sources
 
 Two of the images are built from Escapement's own latency test, so you need a
-checkout of Escapement at the pinned version, v0.2.0. The Makefiles look for it in
+checkout of Escapement at the commit `sw/deps.mk` pins. The Makefiles look for it in
 `~/projects/escapement`.
 
 ```sh
 git clone https://github.com/beber007/escapement-core
 git clone https://github.com/beber007/escapement ~/projects/escapement
-git -C ~/projects/escapement checkout v0.2.0
 cd escapement-core
+git -C ~/projects/escapement checkout $(sed -n 's/^ESCAPEMENT_REF *?= *//p' sw/deps.mk)
 ```
 
 If your checkout is elsewhere, add `ESCAPEMENT=<dir>` to each `make -C sw/edf`

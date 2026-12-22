@@ -213,8 +213,9 @@ $(BUILD)/SoakEDFForce.elf: $(SOAK_DEPS)
 # Escapement's own port to the RP2350's Hazard3, not this kernel, for the board's SoC:
 # its examples built by its Makefile, unchanged, into build-port/, linked to the SoC's
 # 64 KiB of SRAM. The SoC answers what they reach of the RP2350 (fpga/README.md).
-# PORT_KERNEL=SOFT builds its soft kernel instead, into build-port-soft/: KERNEL is
-# this Makefile's own sources.
+# PORT_KERNEL=SOFT builds its soft kernel instead, into build-port-soft/, and
+# PORT_KERNEL=XH3EDF its kernel on Xh3edf, into build-port-xh3edf/: KERNEL is this
+# Makefile's own sources.
 PORT_KERNEL ?=
 PORT_B      := build-port$(if $(PORT_KERNEL),-$(shell echo $(PORT_KERNEL) | tr A-Z a-z))
 port: build-port/soc.ld
@@ -227,9 +228,15 @@ build-port/soc.ld: $(ESCAPEMENT)/Escapement/RISC-V/RP2350/RP2350_SRAM.ld Makefil
 	grep -q 'LENGTH = 64K' $@ || \
 		{ rm -f $@; echo "$<: no LENGTH = 520K to cut" >&2; exit 1; }
 
-clean:
-	rm -rf build build-fpga build-port build-port-soft
+# Escapement's target for this core: its port on Xh3edf, once the unit it is written for
+# is found to be this one.
+target:
+	python3 -I ../../tools/check_target.py $(ESCAPEMENT)
+	$(MAKE) port PORT_KERNEL=XH3EDF
 
-.PHONY: all fpga port clean
+clean:
+	rm -rf build build-fpga build-port build-port-soft build-port-xh3edf
+
+.PHONY: all fpga port target clean
 
 FORCE:

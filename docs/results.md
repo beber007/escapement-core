@@ -45,10 +45,14 @@ so the figures. Before the overrun handler was added, the same images measured 4
 and 26.9; the sources of commit f8cbd3c gave 41.5 and 24.5, with the handler's path
 unchanged. The tables give the current sources as built by `make -C sw/edf`.
 
-**Versions.** `sw/deps.mk` pins the versions of Escapement and escapement-forth the
-figures are measured against: Escapement's tag v0.2.0 and escapement-forth at
-60d488c. `tools/fpga_run.py` prints the three projects' commits beside a board run.
-Earlier figures, on Escapement v0.2.0-rc1 (e94b33b), say so.
+**Versions.** `sw/deps.mk` pins the versions of Escapement and escapement-forth.
+Escapement's was its tag v0.2.0 until 2026-12-22, then a commit of its main, 933e71e,
+which has its target for this core. The figures of v0.2.0 hold for it: on
+2026-12-22 the images of `sw/edf`, and those of Escapement's port that v0.2.0 builds
+too, on the hard and the soft kernels, were the same from both, byte for byte
+(`objcopy -O binary`). `tools/fpga_run.py` prints the
+three projects' commits beside a board run. Earlier figures, on Escapement v0.2.0-rc1
+(e94b33b), say so.
 
 ## Calibration of the bench
 
@@ -170,8 +174,10 @@ sources, built for its memory (`make -C sw/edf fpga`):
 | `LatencyTickWL` | 9.0 | |
 | Escapement's port, hard kernel, `LatencyPico2` (v0.2.0) | 460.0 | 460.0, 459 to 462 |
 | Escapement's port, soft kernel, `LatencyPico2` (v0.2.0) | | 573.0, 571 to 573 |
+| Escapement's target for this core, `LatencyPico2` (933e71e) | 68.0 | |
 
-The simulated figures are of 2026-12-15, the board's of 2026-12-16. The SoC,
+The simulated figures are of 2026-12-15, the target's of 2026-12-22, the board's of
+2026-12-16. The SoC,
 simulated whole, and `tb-edfw --no-contention` agreed to the cycle at a tick of 150.
 
 The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler
@@ -417,7 +423,7 @@ its flash an IS25LP128 (16 MiB), on 2026-12-16. The steps are those of
 The SoC built from commit 9cbe0d3, placed and routed for speed grade 6 at 22.99 MHz,
 a tick of 125 cycles, 10 us. The images of `sw/edf` were built against Escapement's
 checkout at a2e4716, four commits past v0.2.0, those of its port against v0.2.0
-itself (172f8e8), as `sw/deps.mk` pins; escapement-forth at 60d488c.
+itself (172f8e8), which `sw/deps.mk` pinned then; escapement-forth at 60d488c.
 
 | Step | Result |
 |---|---|

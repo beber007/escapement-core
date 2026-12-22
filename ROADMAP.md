@@ -73,12 +73,14 @@ of the unit's registers, so the new bits of `EDFCFG` ([docs/ideas.md](docs/ideas
 
 ### 9. All of Escapement on the core's scheduler
 
-Today the SoC runs Escapement two ways
-([docs/architecture.md](docs/architecture.md#two-ways-to-run-escapement)). Its own
+Today the SoC runs Escapement three ways
+([docs/architecture.md](docs/architecture.md#three-ways-to-run-escapement)). Its own
 RISC-V port runs the hard kernel whole, FIFOs and synchronous tasks included, but
 schedules in software. And `sw/edf/Escapement.h` rewrites the part of the API that
 periodic tasks use, over Xh3edf; it was taken from v0.2.0-rc1 and does not follow
-Escapement as it changes.
+Escapement as it changes. The third is this step's: Escapement's target for this
+core, on its main since 2026-12-20, 68 cycles in the simulation and not yet run on the
+board.
 
 The plan:
 

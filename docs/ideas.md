@@ -376,17 +376,17 @@ escapement-forth#65's event-driven tasks first of all.
 The rules that follow from it:
 
 - **Pinned versions.** `sw/deps.mk` names the commits of Escapement and of
-  escapement-forth this core is built against: Escapement's tag v0.2.0 and a commit
-  of the Forth's main. `sw/edf/Makefile` and `sw/forth/Makefile` include it, and
+  escapement-forth this core is built against, each on its main. `sw/edf/Makefile`
+  and `sw/forth/Makefile` include it, and
   check that their checkouts hold those commits with no change: a warning if not, an
   error with `STRICT=1`. `tools/fpga_run.py` prints the three commits beside its
   figures. A `git worktree` at the pinned commit serves, without the network.
 - **No figure of the board is published without the three commits beside it.**
-- **`sw/edf/Escapement.h` is frozen**, to be removed once a target for this core
-  exists in Escapement ([ROADMAP.md](../ROADMAP.md), step 9). Nothing is added to it.
-- **The target for this core lives on a branch of Escapement.** It is tested by this
-  core's runner, and merged only once this core is public, as Escapement's CI cannot
-  run it. No code goes into Escapement that its CI cannot run.
+- **`sw/edf/Escapement.h` is frozen**, to be removed once Escapement's target
+  for this core has what it has ([ROADMAP.md](../ROADMAP.md)). Nothing is added to it.
+- **The target for this core lives in Escapement**, on its main since 2026-12-20. Its CI
+  builds it and runs its kernel on a model of the unit; `tools/sim_check.sh` here runs
+  one of its images on the simulated SoC.
 - **The Forth moves to Escapement v0.2 before #65.**
 - **Not in the Forth:** the soft, power-aware or DMS kernels.
 

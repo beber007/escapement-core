@@ -2,3 +2,4 @@ build/
 build-fpga/
 build-port/
 build-port-soft/
+build-port-xh3edf/

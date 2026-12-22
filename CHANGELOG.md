@@ -15,6 +15,9 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
   `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
 - `soc_sim --no-stop` runs to `--cycles` whatever `Results` holds, for Escapement's
   examples, whose `Results` is no marker ([fpga/README.md](fpga/README.md), #2).
+- `make -C sw/edf target` builds Escapement's target for this core, `KERNEL=XH3EDF`, and
+  `sw/deps.mk` pins the Escapement that has it
+  ([sw/edf/README.md](sw/edf/README.md#escapements-own-port), #4).
 
 ## 0.1.0, 2026-12-18
 
