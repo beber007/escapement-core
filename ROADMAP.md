@@ -148,7 +148,7 @@ Escapement, this core and escapement-forth move together
   task").
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
   slots").
-- Escapement's small issues (#202, #195, #194, #179) fit in between.
+- Of Escapement's small issues, #179 is left, home's Pico 2 that stops after a reload.
 - A CI that builds against the pinned versions, and against Escapement's main too, to
   see drift without failing. Done: `.github/workflows/sim.yml`
   ([docs/verification.md](docs/verification.md#the-layers)).

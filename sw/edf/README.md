@@ -127,9 +127,10 @@ and `EXTRA=` adds more.
 
 ## The images
 
-`make` builds those marked bench; `make fpga` builds them all for the SoC, except
-`CheckUser`. The command that runs and checks each one is at the top of its source.
-A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with `EDF_LEAD=1` too.
+`make` builds those marked bench or `tb-edfw`; `make fpga` builds them all for the SoC,
+`FlashWrite` only with `FLASH_IMAGE=`. The command that runs and checks each one is at
+the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with
+`EDF_LEAD=1` too.
 
 | Image | Source | For | What it does | Checked by |
 |---|---|---|---|---|
@@ -142,7 +143,7 @@ A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with `EDF_LEAD=1` too.
 | `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |
 | `CheckUser` | `CheckUser.c` | `tb-edfw` | U-mode tasks: stacks, faults contained, system calls, a budget cutting a task | `tools/check_umode.py` |
-| `UpmpCheck` | `UpmpCheck.S` | SoC | what U-mode may and may not reach with the PMP set as for the Forth | `tools/check_umode.py` |
+| `UpmpCheck` | `UpmpCheck.S` | SoC | what U-mode may and may not reach with the PMP set as the Forth's was until 2026-12-17, the SRAM in two halves | `tools/check_umode.py` |
 | `PmpCheck` | `PmpCheck.c` | SoC | the PMP's refusals in M-mode, as Escapement's stack guard uses them | its `Results` |
 | `DeviceTask`, `DeviceTaskW` | `DeviceTask.c` | SoC | a pin's edge whose handler releases an event-driven task, which runs before the task that raised the pin goes on | its `Results` |
 | `GpioCheck`, `PwmCheck`, `SpiCheck` | `GpioCheck.c`, `PwmCheck.c`, `SpiCheck.c` | SoC | the pins' interrupts, the PWM and SPI0, without the kernel | its `Results` |
@@ -153,13 +154,6 @@ A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with `EDF_LEAD=1` too.
 | `I2cCheck` | `I2cCheck.c` | SoC | scans both buses, reads the SHT4x and the ADXL345, prints a line a second | by eye |
 | `SoakEDF` | `SoakEDF.c` | SoC | the endurance test, with the watchdog; a second of 1 s | `tools/check_soak.py` |
 | `SoakEDFSim`, `SoakEDFHang`, `SoakEDFForce` | `SoakEDF.c` | simulated SoC | the same with a second of 4,000 ticks; a task that hangs; a reset through TRIGGER | `tools/check_soak.py` |
-
-`CheckUser.elf` and `UmodeCheck.elf` for the bench are not in `make`'s default
-target; build them by name:
-
-```sh
-make -C sw/edf build/CheckUser.elf build/UmodeCheck.elf
-```
 
 ## Escapement's own port
 

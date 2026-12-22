@@ -37,9 +37,11 @@ Every image prints its results in one format on the three platforms: the bench, 
 simulated SoC, and `tools/fpga_run.py` on the board. The same checker reads all
 three.
 
-Every layer but the first and the last runs without a board, in `tools/sim_check.sh`.
-The CI (`.github/workflows/sim.yml`) runs it on each push to `main` or `integration` and
-on each pull request, against the versions `sw/deps.mk` pins, and builds the ULX3S's
+Every layer but the first and the last runs without a board, in `tools/sim_check.sh`:
+the injected faults only with `--mutants`, and of the SoC's scripts `check_forth.py`
+alone; the others, `UpmpCheck.S` and some variants of the images are run by hand. The CI
+(`.github/workflows/sim.yml`) runs it on each push to `main` or `integration` and on
+each pull request, against the versions `sw/deps.mk` pins, and builds the ULX3S's
 bitstream, which fails if the SoC misses its clock: on the runner, on 2026-12-18, 2 h 38
 for the checks and 1 h 29 for the bitstream, its routing 81 minutes, where the Mac's
 takes 23, at 22.28 MHz for 18.75. The CI runs the mutants each Monday, in seven jobs of

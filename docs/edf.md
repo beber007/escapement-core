@@ -46,8 +46,9 @@ The unit is `hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under
 
 - **Slots.** The unit has `EDF_SLOTS` slots (8 on the bench and the SoC), one per
   task. A slot holds the task's next arrival, its period (0 for an event-driven task),
-  its relative deadline and, once released, its absolute deadline. It has three flags:
-  periodic, ready, and active (released and not yet ended).
+  its relative deadline and, once released, its absolute deadline. It has five flags:
+  periodic, ready, active (released and not yet ended), and two for the releases that
+  wait ([xh3edf.md](xh3edf.md#slot-registers)).
 - **Time.** A 32-bit tick counter, advancing every `EDFCTRL[31:16] + 1` cycles: 150
   on the bench (one microsecond at 150 MHz) and 150 on the SoC (8 µs at 18.75 MHz).
   Comparisons are wrap-safe as long as no two times compared are 2^31 ticks apart, so
@@ -125,8 +126,8 @@ Three behaviours are worth knowing before reading the kernel:
   the slot registers are then ignored, and they read 0. `EDFREL` ignores such a
   number.
 - A debugger reading `EDFNEXT` claims nothing.
-- `EDFOVR` is cleared by writing 1, with `csrw`: `csrs` and `csrc` write back the bits
-  they read, and clear them.
+- `EDFOVR` is cleared by writing 1, with `csrw`: `csrs` and `csrc` write back bits they
+  read, and clear those too.
 
 ### Differences from Escapement's kernel
 
@@ -147,10 +148,12 @@ Three behaviours are worth knowing before reading the kernel:
   count as one.
 - **Event-driven tasks.** An instance always runs from the task's start, as in
   Escapement: `OSSuspendSynchronousTask` ends the instance and drops its stack
-  (`EscapementHard.c`, `ServeSuspendRequest`). Their deadlines are Escapement's, by
-  the same formula, but releases made at the same moment are served in another order,
-  and the server being shared, their deadlines are swapped. Between ready tasks of
-  equal deadlines, Escapement runs the last to arrive, the unit the lowest slot.
+  (`EscapementHard.c`, `ServeSuspendRequest`). Their deadlines are Escapement's, by the
+  same formula, but releases made at the same moment are served in another order, and
+  the server being shared, their deadlines are swapped. Of ready tasks of one deadline,
+  Escapement runs the last to arrive and, of those that arrive together, the one created
+  first; the unit claims the lowest slot, which with ties on each higher one preempts in
+  turn, so that the highest runs first.
 - **Period.** It must be below 2^31 ticks, about 36 minutes at one tick per
   microsecond. Escapement allows up to 2^46.
 - **Number of tasks.** A fixed number of slots. Escapement allocates tasks as long as
@@ -228,11 +231,10 @@ interrupts on, so the handler preempts any of them.
 change `EDFSEL` in between. [ideas.md](ideas.md), "Masking less", weighs how to avoid
 it.
 
-**Not implemented:** the (m,k)-firm and power-aware kernels, Escapement's API of
-events (`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
-`OSReleaseTask` take their place), creating and deleting tasks while running,
-deadline-monotonic scheduling, the second core, and the FIFO queues and buffers.
-A device's line needs `EDF_DEVICES`. The
+**Not implemented:** the (m,k)-firm and power-aware kernels, Escapement's API of events
+(`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
+`OSReleaseTask` take their place), deleting a task, deadline-monotonic scheduling, the
+second core, and the FIFO queues and buffers. A device's line needs `EDF_DEVICES`. The
 kernel hands out slots with a counter and frees none.
 
 `Escapement.h` was taken from Escapement v0.2.0-rc1 and does not follow Escapement as
@@ -348,10 +350,11 @@ On an ECP5 LFE5U-85F, speed grade 6, the core alone, three placements:
 | with Xh3edf, 8 slots | 15.80, 16.15, 15.65 | 21,903 | 3,336 | 0 |
 | with Xh3edf and 16 windows | 16.44, 16.33, 16.31 | 22,070 | 3,352 | 2 |
 
-Xh3edf adds about 9,100 logic cells and 1,500 flip-flops, and lowers the maximum
-frequency by 20 % on the mean of three seeds. The 16 windows take two block RAMs and
-little logic. [results.md](results.md#cost) has the method, where the frequency goes,
-and the changes that later took the whole two-core SoC to about 22 MHz.
+On 2026-12-13, before its budgets, Xh3edf added about 9,100 logic cells and 1,500
+flip-flops, and lowered the maximum frequency by 20 % on the mean of three seeds. The 16
+windows take two block RAMs and little logic. [results.md](results.md#cost) has the
+method, where the frequency goes, and the changes that later took the whole two-core SoC
+to about 22 MHz.
 
 ## Measured
 

@@ -176,7 +176,8 @@ in M-mode on the M-mode stack, sets `mepc` to a stub in U-mode code, forces `MPI
 
 - A task's stub is its return, `_EDFUserEnd`: the task ends as if it had finished.
 - The stub of the code under the tasks is `EDFUserStub`, set by the platform.
-- A fault with `mepc` inside a stub ends the task for good, or it would loop.
+- A fault with `mepc` inside a stub, or under the tasks with no `EDFUserStub` set, stops
+  the core: to go on would loop.
 
 `mtval` gives nothing more: the cause and `mepc` are what there is.
 
