@@ -419,6 +419,33 @@ sensors and the display on one bus every 10 ms. With `oled.fs` the display is wr
 but a run took up to 1,011 us, and 36 of 479 went over the budget of 1 ms and were cut
 (`soc_sim`, 2026-12-14, the SoC then at 12.5 MHz, twelve times slower than a Pico 2).
 
+### Where interrupts are masked
+
+`soc_sim --masking` ([fpga/README.md](../fpga/README.md)) on core 0, on 2026-12-22 and
+23, over 1.5 million cycles, 3 million for `LatencyTickW`, 16 million for the Forth. The
+start is the code before the kernel first lets the interrupts in, once. A trap is a
+device's or the scheduler's interrupt, masked from its entry until its handler lets the
+others in. The other sections are those of the check's own recorder, `Log`, which no
+application has.
+
+| Image, its kernel | The start | A trap, the longest | `Log`, the longest | Interrupts held back |
+|---|--:|--:|--:|---|
+| `CheckEDFW`, `sw/edf` with windows | 700 | 14 | 48 | none |
+| `LatencyTickW`, `sw/edf` with windows | 324 | 14 | none | none |
+| `CheckEDFW`, Escapement's with windows | 26,537 | 32 | 254 | one, 112 cycles, in the start |
+| `CheckTBSW`, Escapement's with windows | 26,605 | 32 | 251 | one, 69 cycles, in the start |
+| `CheckEDF`, Escapement's without windows | 26,528 | 61 | 286 | one, 112 cycles, in the start |
+| The Forth in U-mode, Escapement's kernel, the session of `tools/check_forth.py` | 15,282 | 64; 75 for a system call | none | one, 64 cycles, in the start |
+
+Once started, no interrupt waited on a masked section in any of these runs, and the
+kernels' own sections last 75 cycles at most, those of a system call from U-mode.
+`LatencyTickW` has one more of its own, `claim`, of 11 cycles. Few devices interrupt in
+these runs.
+
+`--masking` sees `mstatus.MIE` alone. The Forth's `ForthMask` holds the external
+interrupts in `mie`, by a system call, until a second one lets them in: what waits in
+between is not in these figures, and is still to be measured.
+
 ## On the board
 
 A ULX3S v3.1.8, its LFE5U-85F marked `7BG381C`, its SDRAM a W9825G6KH-6 (32 MiB) and
