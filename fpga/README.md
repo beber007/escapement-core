@@ -213,15 +213,20 @@ one loaded into the SRAM.
 | `--spi-loop` | SPI0's data out wired to its data in, as the board's jumper |
 | `--spi-log` | print each byte on SPI0 to stderr |
 | `--flash FILE` | a boot image of `tools/mkflash.py` at 0x400000 in the flash, which core 0 boots; the ELF then gives only the symbols |
-| `--masking` | print, for each core, each place that masks the interrupts: the sections, the cycles masked and the longest, those with an interrupt held back, the waits and the longest |
+| `--masking` | print, for each core, each place that masks the interrupts: the sections, the cycles masked and the longest, those with an interrupt held back, the waits and the longest; and each place that takes a source out of `mie` |
 | `--flash-busy CYCLE` | the flash busy from the start until that cycle, as after an erase cut short by a reset; the ROM gives up after 2^20 reads of its status |
 
 `--masking` tells where interrupts wait on the software. A section begins as
 `mstatus.MIE` falls, at a `csrc` of the code, given by the function and the PC in decode
 a few instructions on, or at a trap's entry, `trap:irq11` a device's or the scheduler's.
-It counts apart the cycles in which an interrupt enabled in `mie` is pending, held back by
-`MIE` alone; within a trap's section the interrupt being served counts until its handler
-takes it. What Xh3irq's priorities hold back is not pending, and is not counted.
+It ends as `MIE` rises, or at debug mode, which counts as neither. `soc_sim` counts
+apart the cycles in which an interrupt enabled in `mie` is pending, held back by `MIE`
+alone; within a trap's section the interrupt being served counts until its handler takes
+it. What Xh3irq's priorities hold back is not pending, and is not counted. Apart from
+these, `mie11:` marks a place that takes source 11, the external interrupts, out of
+`mie` once it was enabled there, as escapement-forth's `ForthMask` does; `mie3:` and
+`mie7:` the software's and the timer's. Each source has its own sections, which end as
+it is back, and count the cycles it was pending meanwhile.
 
 With an image that has `Results`, `soc_sim` exits with status 1 if it runs out of
 cycles before the instances asked for.

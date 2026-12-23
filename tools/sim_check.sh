@@ -92,7 +92,7 @@ dual() {
 		[ "$4" != 0x00000000 ] && [ "$7" != 0x00000000 ]
 }
 masking() {
-	"$SOC" "$FPGA/MaskCheck.elf" --cycles 70000 --masking --dump Results 4 |
+	"$SOC" "$FPGA/MaskCheck.elf" --cycles 70000 --masking --dump Results 7 |
 		python3 -I "$ROOT/tools/check_masking.py"
 }
 pins() {

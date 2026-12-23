@@ -442,9 +442,13 @@ kernels' own sections last 75 cycles at most, those of a system call from U-mode
 `LatencyTickW` has one more of its own, `claim`, of 11 cycles. Few devices interrupt in
 these runs.
 
-`--masking` sees `mstatus.MIE` alone. The Forth's `ForthMask` holds the external
-interrupts in `mie`, by a system call, until a second one lets them in: what waits in
-between is not in these figures, and is still to be measured.
+The table is of `mstatus.MIE` alone. The Forth's `ForthMask` holds the external
+interrupts back in `mie`, by a system call, until a second one lets them in. The same
+session, run again on 2026-12-23 with a monitor that sees that too, did so 3,274 times
+in its 16 million cycles: 408,770 cycles in all, 2.6 % of them, 125 each on average and
+173 at most, 9.2 µs at 18.75 MHz. No external interrupt was pending meanwhile. That says
+little of a busier device: one that came at the start of the longest would have waited
+those 173 cycles.
 
 ## On the board
 
