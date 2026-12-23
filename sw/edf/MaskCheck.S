@@ -2,10 +2,13 @@
 **
 ** An image whose answer soc_sim --masking must give (tools/check_masking.py): without
 ** the kernel, core 0 raises its software interrupt while mstatus.MIE is 0 and holds it
-** back for a loop of HOLD turns, twice, then masks for as long with none pending. The
-** loops' lengths, in cycles, go to Results, its first word the marker.
+** back for a loop of HOLD turns, twice, then masks for as long with none pending, and
+** holds it back by its bit of mie, MIE at 1. Then it takes that bit and the external
+** interrupts' off, one within the other, and last takes the same interrupt three times
+** at the same place. The loops' lengths, in cycles, go to Results, its first word the
+** marker.
 **
-**   fpga/build-sim/soc_sim build-fpga/MaskCheck.elf --masking --dump Results 4 \
+**   fpga/build-sim/soc_sim build-fpga/MaskCheck.elf --masking --dump Results 7 \
 **     | tools/check_masking.py
 */
 #define HOLD      200
@@ -23,6 +26,7 @@ main:                                /* called by _start (edf_a.S) */
     li   s0, SOFTIRQ
     la   s1, Results
     li   s2, 0                       /* interrupts taken */
+    li   s4, 0
     csrsi mstatus, 8
 
     .global HeldFirst
@@ -67,6 +71,64 @@ HeldNone:                            /* masked, nothing pending */
 1:  addi t1, t1, -1
     bnez t1, 1b
     csrsi mstatus, 8
+
+    .global HeldSource
+HeldSource:                          /* pending all along, its source off in mie */
+    csrci mie, 8
+    li   t0, 1
+    sw   t0, 0(s0)
+    csrr a0, mcycle
+    li   t1, HOLD
+    .p2align 2                       /* each loop fetched alike, two cycles a turn */
+1:  addi t1, t1, -1
+    bnez t1, 1b
+    csrr a1, mcycle
+    csrsi mie, 8
+    sub  a1, a1, a0
+    sw   a1, 16(s1)
+
+    li   t2, 0x800                   /* MEIE, none of Xh3irq's own enabled */
+    csrs mie, t2
+    csrr a0, mcycle
+    .global SourceOuter
+SourceOuter:                         /* off first, back first */
+    csrci mie, 8
+    li   t1, HOLD
+    .p2align 2                       /* each loop fetched alike, two cycles a turn */
+1:  addi t1, t1, -1
+    bnez t1, 1b
+    .global SourceInner
+SourceInner:
+    csrc mie, t2
+    li   t1, HOLD
+    .p2align 2                       /* each loop fetched alike, two cycles a turn */
+1:  addi t1, t1, -1
+    bnez t1, 1b
+    csrsi mie, 8
+    li   t1, HOLD
+    .p2align 2                       /* each loop fetched alike, two cycles a turn */
+1:  addi t1, t1, -1
+    bnez t1, 1b
+    csrs mie, t2
+    csrr a1, mcycle
+    sub  a1, a1, a0
+    sw   a1, 20(s1)
+
+    li   t2, 3                       /* its mepc and mcause the same each time */
+    li   s3, 0
+    .p2align 2
+1:  li   t0, 1
+    sw   t0, 0(s0)
+    .rept 16
+    nop
+    .endr
+    csrr t1, mepc
+    beq  t1, s3, 2f                  /* counts the places it was taken at */
+    mv   s3, t1
+    addi s4, s4, 1
+2:  addi t2, t2, -1
+    bnez t2, 1b
+    sw   s4, 24(s1)
     sw   s2, 12(s1)
     li   t0, MARKER
     sw   t0, 0(s1)
@@ -84,6 +146,6 @@ Handler:                             /* clears the request */
     .p2align 2
     .global Results
     .type Results, @object
-    .size Results, 16
+    .size Results, 28
 Results:
-    .space 16
+    .space 28

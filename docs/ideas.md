@@ -171,8 +171,8 @@ in U-mode. What could replace this, read from the code, nothing yet simulated:
   began, under `CheckEDFW`, `LatencyTickW` and the U-mode Forth running `hub.fs`.
   Done for the first two, and for Escapement's kernel: once started, no interrupt waited
   on a masked section ([results.md](results.md#where-interrupts-are-masked)). Nor did
-  one under the U-mode Forth, but for what `ForthMask` holds back: it clears a bit of
-  `mie`, which the monitor does not see. `hub.fs` was not run.
+  one under the U-mode Forth. Its `ForthMask`, which clears a bit of `mie`, held the
+  external interrupts back 173 cycles at most, with none waiting. `hub.fs` was not run.
 - **`EDFSEL` without masking, with no hardware.** Stacking `EDFSEL` with the running
   tasks would not be enough: the overrun hook is not a task, and `OSGetTaskCycles`
   writes `EDFSEL`. Since tasks and hooks nest and run to completion, a rule is
