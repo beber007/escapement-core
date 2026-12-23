@@ -44,7 +44,7 @@
 #include <string>
 #include <vector>
 
-#include "dut.cpp"
+#include "dut.h"
 
 // The SoC's clock, in kHz, from fpga/clock.mk: the I2C devices' time in microseconds.
 #ifndef SOC_KHZ
