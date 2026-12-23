@@ -424,6 +424,8 @@ struct Serial {
 	// sends a file to a console waits for its answer; else the console's echo and "ok",
 	// longer than what it is sent, fill its buffers over a long file.
 	bool paced = false, wait_line = false;
+	bool answer = false;   // within an answer to the web page, 0x1E to 0x1F, with LFs of its own
+	int event = 0;   // bytes left of an event of the Forth's trace, 0x1C and 3: one may be a LF
 
 	uint32_t bit_cycles() {
 		if (!ibrd || !fbrd)
@@ -469,7 +471,13 @@ struct Serial {
 				rbyte = rbyte >> 1 | level << 7;
 			if (rbit == 9) {
 				out = level ? rbyte : -1;
-				if (out == '\n')
+				if (event > 0)
+					event--;
+				else if (out == 0x1c)
+					event = 3;
+				else if (out == 0x1e || out == 0x1f)
+					answer = out == 0x1e;
+				else if (out == '\n' && !answer)
 					wait_line = false;
 				rbit = -1;
 			} else if (rbit >= 0) {

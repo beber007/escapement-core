@@ -10,7 +10,8 @@
 //
 // GPIO 25, 2, 3 and 4, those Escapement's examples drive on a Pico 2 (the LED, two
 // flags and the probe), light leds 1 to 4 and come out on gp[2] to gp[5] of the header
-// J1, for a logic analyser.
+// J1, for a logic analyser. GPIO 15 and 20, those the tour of escapement-forth's web
+// page drives, light leds 5 and 6.
 //
 // The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT, btn[1] to btn[6], high when
 // pressed, are GPIO 10 to 15 for SIO's GPIO_IN and IO_BANK0's interrupts, undebounced.
@@ -36,8 +37,8 @@ module top #(
 ) (
 	input  wire clk25,
 	output wire led,
-	output wire [3:0] leds,  // led[1] to led[4]: GPIO 25, 2, 3 and 4
-	output wire [3:0] gp,    // gp[2] to gp[5]: the same
+	output wire [5:0] leds,  // led[1] to led[6]: GPIO 25, 2, 3, 4, 15 and 20
+	output wire [3:0] gp,    // gp[2] to gp[5]: the first four
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
 	input  wire ftdi_txd,    // from its TX: the console's input
 	input  wire [6:1] btn,   // GPIO 10 to 15
@@ -89,7 +90,7 @@ wire        flash_sck;
 wire [15:0] sdram_dq_o;
 wire        sdram_dq_oe;
 wire [31:0] gpio;
-wire [3:0]  shown = {gpio[4], gpio[3], gpio[2], gpio[25]};
+wire [5:0]  shown = {gpio[20], gpio[15], gpio[4], gpio[3], gpio[2], gpio[25]};
 
 soc #(
 	.DTM ("ECP5")
@@ -151,6 +152,6 @@ always @ (posedge clk)
 	blink <= blink + 23'd1;
 assign led = (blink[22] && rst_n) == (LED_ON != 0);
 assign leds = LED_ON != 0 ? shown : ~shown;
-assign gp = shown;
+assign gp = shown[3:0];
 
 endmodule

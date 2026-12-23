@@ -32,12 +32,22 @@
 #endif
 #define TICK_US       (XH3EDF_TICK_CYCLES * 1000 / SOC_KHZ)
 #define BREAK_CHAR    0x03         /* Ctrl-C */
-/* The two requests of escapement-forth's web page the console answers, and what marks the
-** answer, as on the Pico (pico/console.c). */
+/* The requests of escapement-forth's web page the console answers, what marks an answer,
+** and the trace's events, as on the Pico (pico/console.c): EVENT and 3 bytes, 3 bits of
+** kind, 2 of period, 19 of time in us. */
 #define ASK_PINS      0x05
 #define ASK_SLOTS     0x06
 #define FRAME_START   0x1E
 #define FRAME_END     0x1F
+#define ASK_TRACE     0x0E
+#define ASK_NO_TRACE  0x0F
+#define EVENT         0x1C
+enum { TRACE_START, TRACE_END, TRACE_END_OVER, TRACE_TICK, TRACE_LINE, TRACE_LINE_END, TRACE_LOST };
+#define EVENTS        128u         /* kept until sent, a power of 2 */
+#define EVENTS_A_TURN 7            /* sent at once, their 28 bytes in the 32 of the empty FIFO */
+#define CLOCK_EVERY   50000u       /* us between two clocks for the page */
+#define SHARE_EVERY   5000u        /* us between two shares of the events in a long text */
+#define TRACE_ASKED   5000000u     /* us a page's asking holds */
 #define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
@@ -72,13 +82,109 @@ void *memcpy(void *d, const void *s, size_t n)
   return d;
 }
 
-/* Pump: What the UART received, into Input, a Ctrl-C counted; called by the console
-** alone, so that a slot never takes a byte from under it. */
+/* The trace: the slots' tasks and the console's lines write each event, the console sends
+** them, between its lines, while a word runs and in a long text. The ring full, the event
+** is lost and the place told. A page asks again each second, or it went away, and a
+** terminal must not get this. */
+static volatile uint32_t TraceOn, EventLost;
+static uint32_t Events[EVENTS];
+static volatile uint32_t EventHead, EventTail;
+static uint32_t TraceAsked, LastClock, LastShare;
+
+static uint32_t Event(uint32_t kind, uint32_t period)
+{
+  return kind << 21 | period << 19 | (ForthNow() & 0x7FFFF);
+}
+
+/* TraceNote: Masked, as tasks of shorter periods preempt this one, and write it too. */
+static void TraceNote(uint32_t kind, uint32_t period)
+{
+  uint32_t mask = ForthMask(), head = EventHead;
+  if (EventLost && head - EventTail < EVENTS) {
+     Events[head++ % EVENTS] = Event(TRACE_LOST,0);
+     EventLost = 0;
+  }
+  if (head - EventTail >= EVENTS)
+     EventLost = 1;
+  else
+     Events[head++ % EVENTS] = Event(kind,period);
+  EventHead = head;
+  ForthUnmask(mask);
+}
+
+static void SendEvent(uint32_t event)
+{
+  UartPut(EVENT);
+  UartPut((char)(event >> 16));
+  UartPut((char)(event >> 8));
+  UartPut((char)event);
+}
+
+/* SendEvents: As many as the empty FIFO holds, or the page's clock if it is time and
+** nothing waits: times must not go back, the page reads each from the last. No slot's
+** task is within TraceNote here, the console being the idle loop. */
+static void SendEvents(void)
+{
+  uint32_t now;
+  int sent;
+  if (!TraceOn || !(UART_FR & UART_FR_TXFE))
+     return;
+  now = ForthNow();
+  if (now - TraceAsked > TRACE_ASKED) {
+     TraceOn = 0;
+     return;
+  }
+  if (EventTail == EventHead && now - LastClock >= CLOCK_EVERY) {
+     uint32_t mask = ForthMask();
+     if (EventTail == EventHead) {
+        LastClock = now;
+        SendEvent(Event(TRACE_TICK,0));
+     }
+     ForthUnmask(mask);
+  }
+  for (sent = 0; sent < EVENTS_A_TURN && EventTail != EventHead; sent += 1) {
+     SendEvent(Events[EventTail % EVENTS]);
+     EventTail += 1;
+  }
+}
+
+/* TraceLine: The start or the end of a console's line, with room made for it, one sending's
+** worth: a line whose end is lost stays open in the page. LineOpen tells the end that a fault prevents. */
+static int LineOpen;
+static void TraceLine(uint32_t kind)
+{
+  while (TraceOn && EventHead - EventTail > EVENTS - EVENTS_A_TURN)
+     SendEvents();
+  if (TraceOn)
+     TraceNote(kind,0);
+  LineOpen = TraceOn && kind == TRACE_LINE;
+}
+
+/* TraceHeard: A page's asking: the ring from now on, what it held is old. */
+static void TraceHeard(char c)
+{
+  if (c == ASK_TRACE) {
+     TraceAsked = ForthNow();
+     if (!TraceOn) {
+        EventTail = EventHead;
+        EventLost = 1;   /* what ran before this may not have ended */
+     }
+     TraceOn = 1;
+  }
+  else
+     TraceOn = 0;
+}
+
+/* Pump: What the UART received, into Input, a Ctrl-C counted, the trace asked for or no
+** more taken; called by the console alone, so that a slot never takes a byte from under
+** it. */
 static void Pump(void)
 {
   INT32 c;
   while ((c = UartGet()) >= 0)
-     if (InputHead - InputTail < INPUT) {   /* else lost, a Ctrl-C too, uncounted */
+     if (c == ASK_TRACE || c == ASK_NO_TRACE)
+        TraceHeard((char)c);
+     else if (InputHead - InputTail < INPUT) {   /* else lost, a Ctrl-C too, uncounted */
         if (c == BREAK_CHAR)
            Breaks += 1;
         Input[InputHead++ % INPUT] = (uint8_t)c;
@@ -87,15 +193,27 @@ static void Pump(void)
 
 static void Send(char c)
 {
+  /* A long text keeps the FIFO full, which would hold back the events, and the clock,
+  ** without which the page reads a time 262 ms on as one gone back: their share. */
+  if (TraceOn && ForthNow() - LastShare >= SHARE_EVERY &&
+      (EventTail != EventHead || ForthNow() - LastClock >= CLOCK_EVERY)) {
+     LastShare = ForthNow();
+     while (!(UART_FR & UART_FR_TXFE))
+        ;
+     SendEvents();
+  }
   if (c == '\n')
      UartPut('\r');
   UartPut(c);
 }
 
-/* Drain: What the slots printed, out between the console's lines and while it waits. */
+/* Drain: What the slots printed, out between the console's lines and while it waits; as
+** far as the ring held at the start, as on the Pico: a slot that prints faster than the
+** UART sends would otherwise hold the console here, Ctrl-C unheard. */
 static void Drain(void)
 {
-  while (RingTail != RingHead)
+  uint32_t head = RingHead;
+  while (RingTail != head)
      Send(Ring[RingTail++ % RING]);
 }
 
@@ -183,6 +301,7 @@ int ForthBreak(void)
      return 0;
   Pump();
   Drain();
+  SendEvents();
   if (Breaks == 0)
      return 0;
   Breaks -= 1;
@@ -255,11 +374,14 @@ static void Write(uint8_t command, uint32_t at, const uint8_t *data, size_t n)
      return;
   Spi(0x06,0,0,0,0,0);
   Spi(command,1,at,data,n,0);
-  while (Spi(0x05,0,0,&zero,1,1) & 1)
+  while (Spi(0x05,0,0,&zero,1,1) & 1) {
      if (++polls == 1000000u) {
         Stuck = 1;
         return;
      }
+     if (!InSlot)
+        SendEvents();   /* an erasure is long, and the page's clock must go on */
+  }
 }
 
 static void Leave(void)
@@ -306,8 +428,11 @@ static uint32_t Read(size_t from, size_t to)
 {
   const volatile uint8_t *stored = (const volatile uint8_t *)(XIP_BASE + STORE_OFFSET);
   uint32_t sum = 2166136261u;
-  for (; from < to; from += 1)
+  for (; from < to; from += 1) {
      sum = (sum ^ stored[from]) * 16777619u;
+     if (from % SECTOR == 0 && !InSlot)
+        SendEvents();   /* some 7 us a byte */
+  }
   return sum;
 }
 
@@ -553,8 +678,13 @@ void ForthPlatformWords(void)
 static void SlotTask(void *argument)
 {
   int period = (int)(intptr_t)argument;
+  int traced = TraceOn && SlotsBound(period), over;
   InSlot += 1;
-  (void)SlotsRun(period);
+  if (traced)
+     TraceNote(TRACE_START,(uint32_t)period);
+  over = SlotsRun(period);
+  if (traced)
+     TraceNote(over ? TRACE_END_OVER : TRACE_END,(uint32_t)period);
   InSlot -= 1;
 #ifndef ESCAPEMENT_UMODE
   OSEndTask();
@@ -588,6 +718,7 @@ static void Faulted(INT32 slot)
 {
   if (slot >= 0) {
      SlotsRestarted();
+     EventLost = 1;   /* its end will not come */
      if (InSlot > 0)
         InSlot -= 1;
   }
@@ -605,6 +736,7 @@ static UINT8 Spent(void *argument)
   (void)argument;
   Cuts += 1;
   SlotsRestarted();
+  EventLost = 1;
   if (InSlot > 0)
      InSlot -= 1;
   return OS_OVERRUN_CONTINUE;
@@ -658,6 +790,8 @@ static void Console(void *restarted)
      Faults();
      ForthInterpret("abort");   /* its error empties the stacks and undoes a definition */
      Send('\n');
+     if (LineOpen)
+        TraceLine(TRACE_LINE_END);
   }
   else
 #endif
@@ -689,6 +823,7 @@ static void Console(void *restarted)
      Pump();
      if (InputTail == InputHead) {
         Drain();
+        SendEvents();
         continue;
      }
      c = (char)Input[InputTail++ % INPUT];
@@ -713,7 +848,9 @@ static void Console(void *restarted)
      if (c == '\r' || c == '\n') {
         Line[length] = 0;
         Send(' ');
+        TraceLine(TRACE_LINE);
         ForthInterpret(Line);
+        TraceLine(TRACE_LINE_END);
         Drain();
         length = 0;
      }

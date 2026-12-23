@@ -94,6 +94,12 @@ the board: type slowly. On the board, OpenOCD loads the image and leaves it runn
   [docs/umode.md](../../docs/umode.md) has the design and its limits.
 - **The pins.** `output`, `high`, `low`, `toggle` and `pins` reach SIO through a
   system call in U-mode.
+- **The web page.** escapement-forth's page, in Chrome or Edge, takes this console over
+  the board's USB port, as it takes a Pico's ("Connect a Pico"). The console answers the
+  page's requests as the Pico's does: the pins driven, the table of slots, and the trace
+  of the slots' tasks and of the console's lines, for the timeline. Here one core runs
+  all: the console sends the trace, so that it waits while a word of C runs. A trace too
+  long for its 128 events loses some of the slots', and the page is told where.
 - **I2C.** The Forth's own `i2c.fs`, `sht4x.fs`, `adxl345.fs`, `hub.fs` and `oled.fs`
   run unchanged on the SoC's I2C controllers
   ([fpga/README.md](../../fpga/README.md#the-i2c-buses)).

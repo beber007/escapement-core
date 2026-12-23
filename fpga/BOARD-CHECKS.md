@@ -162,6 +162,26 @@ $OSS_CAD/bin/openFPGALoader -b ulx3s --detect
 | `pins .` | 33554432; 33555456 with FIRE1, GPIO 10, held |
 | `33554432 toggle` | led 1 goes out |
 
+The web page of escapement-forth takes the same console. Close the terminal, open
+<https://beber007.github.io/escapement-forth/> in Chrome or Edge, click "Connect a
+Pico" and choose the ULX3S:
+
+| Do | Expect |
+|---|---|
+| type `1 2 + .` | `3 ok` |
+| type the tour's first step, "Type these lines" | GP15 blinks in the page, and led 5 with it; `blink` in the table of slots |
+| look at the timeline | `blink` every 100 ms |
+| `: slow 300 spend ;` then `' slow 1 every` | `slow` in red in the table, cut near 100 us, and in the timeline each millisecond |
+| `overruns . dropped .` | `0 0` |
+
+On 2026-12-22 the page showed the console, the pins, the slots and the timeline of the
+Forth loaded so, on a bitstream without led 5: `tk` ran 500 times in 500 ms under the
+page's requests, with no overrun and nothing dropped. On 2026-12-23, four words on three
+periods while `words` printed: the text unchanged and no event lost but the first, which
+stands for what ran before the trace. The same day, on a bitstream with leds 5 and 6,
+the page's checks passed again, 300 runs in 300 ms in the timeline; leds 5 and 6 were
+seen to blink, each driven by a word of its own on GP15 and GP20.
+
 Then the faults, with a build that has the words `CRASH` and `HANG`: `make -C
 sw/forth UEXTRA=-DCHECK_FAULTS`, loaded the same way. Type the lines
 `tools/check_forth.py --faults` types:

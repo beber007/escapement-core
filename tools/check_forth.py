@@ -2,7 +2,7 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 """Check Escapement Forth on the SoC, simulated (sw/forth, fpga/soc_sim.cpp).
 
-    tools/check_forth.py [--i2c | --accel | --display | --pins] [SOC_SIM [ELF]]
+    tools/check_forth.py [--i2c | --accel | --display | --pins | --trace] [SOC_SIM [ELF]]
 
 Types a session at the console through the UART and checks what comes back:
 
@@ -38,6 +38,12 @@ every 1,000; the edges of GPIO 10, a button soc_sim presses and lets go before t
 session looks, kept in IO_BANK0's INTR1 until cleared; a frame through SPI0 looped
 inside, then on its lines, where soc_sim's flash answers $FF to what is not its
 identification. A few minutes.
+
+With --trace, the session asks for the trace as the web page does, prints for 130 ms,
+waits 50 ms with a word on the 1 ms task, then stops it. The events, read as the page
+reads them, must tell each line's start and end, the clock at least each 60 ms of the
+text, in the 50 ms the word's 50 runs, each 1 ms after the one before, nothing lost after
+the first event, which says that what came before is unknown, and nothing once stopped.
 
 The SoC runs at about 32,000 cycles a second simulated: this takes some ten minutes,
 twenty with --i2c or --accel, forty with --display.
@@ -78,7 +84,8 @@ SESSION = [
     "slots",
     "33554432 dup output high pins .",
     "33554432 toggle pins .",
-    "33554432 high 5 \x05\x066 + .",
+    "33554432 high",
+    "5 \x05\x066 + .",
     "overruns . dropped .",
 ]
 PINS = "0x400"
@@ -87,19 +94,79 @@ PINS = "0x400"
 FORTH = os.environ.get("FORTH", os.path.expanduser("~/projects/escapement-forth"))
 I2C_CYCLES = 40_000_000
 DISPLAY_CYCLES = 80_000_000
+TRACE_CYCLES = 5_500_000
+# Past the banner, whose ends of line --paced would take for answers: the stop of the
+# trace would come two lines too early.
+TRACE_AFTER = 200_000
 
 
-def run(sim, elf, lines, cycles, extra=()):
+TRACE_SESSION = [
+    ": tk 1 drop ;",
+    ": text 400 0 do i . loop ;",
+    "\x0etext",
+    "' tk 1 every",
+    "50 ms",
+    "1 2 + .",
+    "\x0foverruns . dropped .",
+]
+
+
+def check_trace(raw, errors, expect):
+    """The events among the console's bytes: 0x1C and 3 bytes, anywhere."""
+    events, last, at = [], None, 0
+    while (at := raw.find(b"\x1c", at)) >= 0 and at + 4 <= len(raw):
+        e = int.from_bytes(raw[at + 1:at + 4], "big")
+        now = e & 0x7FFFF
+        last = now if last is None else last + ((now - last + 0x40000) & 0x7FFFF) - 0x40000
+        events.append((e >> 21, e >> 19 & 3, last))
+        at += 4
+    start, end, over, tick, line, line_end, lost = range(7)
+    kinds = [k for k, _, _ in events]
+    if not kinds or kinds[0] != lost or kinds.count(lost) != 1:
+        errors.append(f"trace: {kinds.count(lost)} events lost, not the first alone")
+    # Four lines, the end of the last perhaps not sent when the trace is stopped.
+    marks = [i for i, k in enumerate(kinds) if k in (line, line_end)]
+    if [kinds[i] for i in marks][:7] != [line, line_end] * 3 + [line] or len(marks) > 8:
+        errors.append("trace: not the four lines typed, one after the other")
+        return
+    stopped = raw.rfind(b"overruns .")   # an event within its echo would hide it
+    if stopped < 0 or b"\x1c" in raw[stopped:]:
+        errors.append("trace: events after the page said to stop")
+    # A text of some 130 ms with no slot: the clock alone, each 50 ms.
+    text = [t for _, _, t in events[marks[0]:marks[1] + 1]]
+    quiet = max(b - a for a, b in zip(text, text[1:]))
+    if tick not in kinds[marks[0]:marks[1]] or quiet > 60_000 or text[-1] - text[0] < 100_000:
+        errors.append(f"trace: {quiet} us without an event in a text of {text[-1] - text[0]}")
+    inside = events[marks[4]:marks[5]]
+    if any(b[2] < a[2] for a, b in zip(events, events[1:])):
+        errors.append("trace: a time goes back")
+    runs = [(k, t) for k, period, t in inside if k in (start, end, over) and period == 0]
+    if any(a[0] == b[0] for a, b in zip(runs, runs[1:])) or over in kinds:
+        errors.append("trace: starts and ends do not alternate, or a run over its budget")
+    starts = [t for k, t in runs if k == start]
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    if not 48 <= len(starts) <= 52 or any(not 950 <= g <= 1050 for g in gaps):
+        errors.append(f"trace: {len(starts)} runs in 50 ms, {min(gaps, default=0)} to "
+                      f"{max(gaps, default=0)} us apart, not about 50 each 1,000")
+    expect(r"^1 2 \+ \. 3  ok$", "the console, traced")
+    expect(r"^overruns \. dropped \. 0 0  ok$", "no overrun, nothing dropped")
+    print(f"trace: {len(events)} events, {len(starts)} runs, {min(gaps, default=0)} to "
+          f"{max(gaps, default=0)} us apart")
+
+
+def run(sim, elf, lines, cycles, extra=(), raw=False):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write("".join(line + "\r" for line in lines))
         script = f.name
     try:
         result = subprocess.run([sim, elf, "--input", script, "--paced", "--cycles", str(cycles),
                                  *extra],
-                                capture_output=True, text=True, timeout=TIMEOUT)
+                                capture_output=True, timeout=TIMEOUT)
     finally:
         os.unlink(script)
-    out = result.stdout.replace("\r", "")
+    if raw:
+        return result.stdout
+    out = result.stdout.decode(errors="replace").replace("\r", "")
     print(out, end="")
     return out
 
@@ -201,7 +268,8 @@ def main():
     accel = "--accel" in args
     display = "--display" in args
     faults = "--faults" in args
-    args = [a for a in args if a not in ("--i2c", "--accel", "--display", "--faults")]
+    trace = "--trace" in args
+    args = [a for a in args if a not in ("--i2c", "--accel", "--display", "--faults", "--trace")]
     sim = args[0] if len(args) > 0 else os.path.join(ROOT, "fpga/build-sim/soc_sim")
     elf = args[1] if len(args) > 1 else os.path.join(ROOT, "sw/forth/build/forth.elf")
     errors = []
@@ -298,6 +366,18 @@ def main():
             sys.exit(1)
         print("ok: i2c.fs and sht4x.fs, unchanged, on the SoC's I2C")
         return
+    if trace:
+        data = run(sim, elf, TRACE_SESSION, TRACE_CYCLES,
+                   ["--input-after", str(TRACE_AFTER)], raw=True)
+        out = re.sub(rb"\x1c[\s\S]{3}", b"", data).decode(errors="replace").replace("\r", "")
+        print(out, end="")
+        check_trace(data, errors, expect)
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print("ok: the trace, as the web page reads it")
+        return
     out = run(sim, elf, SESSION, CYCLES, ("--pins", PINS))
 
     expect(r"^Escapement Forth$", "the greeting")
@@ -320,7 +400,7 @@ def main():
                           "than the check's step")
     expect(r"^33554432 dup output high pins \. 33555456  ok$", "GPIO 25 high, GPIO 10 in")
     expect(r"^33554432 toggle pins \. 1024  ok$", "GPIO 25 toggled low")
-    expect(r"^33554432 high 5 \x1ep 33554432 \x1f\x1es \d+ \d+ \n"
+    expect(r"^5 \x1ep 33554432 \x1f\x1es \d+ \d+ \n"
            r"0 \d+ \d+ \d+ \d+ \d+ \d+ tk \n1 \d+ \d+ \d+ \d+ \d+ \d+ slow [^\x1f]*\x1f"
            r"6 \+ \. 11  ok$", "the pins and the slots, as the web page asks for them")
     final = expect(r"^overruns \. dropped \. (\d+) (\d+)  ok$", "overruns and dropped")

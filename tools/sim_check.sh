@@ -159,5 +159,6 @@ step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 	"$ROOT/sim/unit/xh3edf"
 step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
+step "the Forth's trace on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --trace
 [ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
 echo "all ok"

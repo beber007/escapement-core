@@ -55,8 +55,10 @@ As the Pico W's. The ULX3S's radio is an ESP32, wired to the FPGA by a serial li
 (`wifi_rxd` on K3, `wifi_txd` on K4). `top.v` would send the console to both the FTDI
 and the ESP32, the SoC unchanged. A small firmware on the ESP32 would offer the Pico
 W's Nordic UART service, the UUIDs that `web/view.js` of escapement-forth asks for,
-and pass the bytes both ways. The page's console would work as it is; its timeline
-needs the trace's events (`0x1C`), which the SoC's Forth does not send yet.
+and pass the bytes both ways. The page's console, slots and timeline would work as they do
+over USB ([sw/forth/README.md](sw/forth/README.md#how-it-runs)). Its pins would not: over
+Bluetooth it waits for the console to send them unasked, as the Pico W's does, and the
+console here answers only when asked.
 
 ### 8. A Tiny Tapeout tile
 
