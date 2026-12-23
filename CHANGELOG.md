@@ -11,6 +11,10 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
   one was held back meanwhile, by `mstatus.MIE` or by its bit of `mie`
   ([fpga/README.md](fpga/README.md#the-simulated-soc)).
+- escapement-forth's web page shows the SoC's Forth over USB: the console answers its
+  requests for the pins, the slots and the trace
+  ([sw/forth/README.md](sw/forth/README.md#how-it-runs)). GPIO 15 and 20, which its tour
+  drives, light leds 5 and 6 of the ULX3S.
 - `make -C sw/edf checks` runs the checks of the schedule and of the overruns over
   Escapement's kernel on Xh3edf too, and `tools/sim_check.sh` runs six of the ten
   ([sw/edf/README.md](sw/edf/README.md#escapements-own-port)).

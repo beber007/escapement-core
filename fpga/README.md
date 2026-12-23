@@ -456,6 +456,8 @@ Grove hub on J1 ([docs/results.md](../docs/results.md)).
 - GPIO 25, 2, 3 and 4, those Escapement's examples drive on a Pico 2 (the LED, two
   flags and the probe), light leds 1 to 4 and come out on gp[2] to gp[5] of the
   header J1, for a logic analyser.
+- GPIO 15 and 20, those the tour of escapement-forth's web page drives, light leds 5
+  and 6. GPIO 15 is RIGHT too: held, it reads high, driven or not, its led as driven.
 - The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT are GPIO 10 to 15, high when
   pressed.
 - SPI0 is on J1: gp[6] its data out, gn[6] its data in (pulled up), gp[7] its clock,
