@@ -32,24 +32,41 @@ ifneq ($(filter LISTFILES-FAILED,$(TOP_SRC) $(SOC_SRC)),)
 $(error tools/listfiles failed on $(HERE)/top.f or soc.f)
 endif
 HEADERS := $(wildcard $(HDL)/*.vh) $(SIM)/config_rp2350.vh $(HERE)/rom.vh \
-           $(GEN)/soc_config_inst.vh $(GEN)/soc_khz
+           $(GEN)/soc_config_inst.vh
 CXXRTL  := $(shell yosys-config --datdir)/include/backends/cxxrtl/runtime
+# What yosys does with each design, whose options files below make it again when it changes.
+TOP_SYNTH := chparam -set LED_ON $(LED_ON) top; synth_ecp5 -top top -json
+PACK_ARGS := --compress --freq 38.8
+SIM_SYNTH := chparam -set DTM "NONE" soc; hierarchy -top soc; write_cxxrtl -header
+SIM_CXX   := -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-sim
 
 all: $(OUT)/top.bit
 
 # The cores' parameters: Hazard3's own, but for their reset vector, the ROM's at 0. The
-# substitution must take, and change that one line.
+# substitution must take, and change that one line. Rewritten only when it changes: the
+# simulated design, long to compile, is made again after it.
 $(GEN)/soc_config_inst.vh: $(HDL)/hazard3_config_inst.vh Makefile
 	mkdir -p $(GEN)
-	sed 's/^\.RESET_VECTOR *(RESET_VECTOR),$$/.RESET_VECTOR        (32'"'"'h00000000),/' $< > $@
-	test "$$(diff $< $@ | grep -c '^[<>]')" = 2 || \
-		{ rm -f $@; echo "$<: its RESET_VECTOR line is not the one expected" >&2; exit 1; }
+	sed 's/^\.RESET_VECTOR *(RESET_VECTOR),$$/.RESET_VECTOR        (32'"'"'h00000000),/' $< > $@.new
+	test "$$(diff $< $@.new | grep -c '^[<>]')" = 2 || \
+		{ echo "$<: its RESET_VECTOR line is not the one expected" >&2; exit 1; }
+	cmp -s $@.new $@ || cp $@.new $@
 
 # The clock the last build was for (clock.mk), rewritten only when it changes, so that a
 # change rebuilds what depends on it and nothing else does.
 $(GEN)/soc_khz: FORCE
 	mkdir -p $(GEN)
 	echo $(SOC_KHZ) | cmp -s - $@ || echo $(SOC_KHZ) > $@
+
+# The options of the last build of each design, rewritten likewise.
+$(OUT)/options: FORCE
+	mkdir -p $(OUT)
+	echo '$(DEFINES) $(INCLUDE) $(TOP_SYNTH) $(NEXTPNR_ARGS) $(PACK_ARGS)' | cmp -s - $@ || \
+		echo '$(DEFINES) $(INCLUDE) $(TOP_SYNTH) $(NEXTPNR_ARGS) $(PACK_ARGS)' > $@
+$(HERE)/build-sim/options: FORCE
+	mkdir -p $(HERE)/build-sim
+	echo '$(DEFINES) $(INCLUDE) $(SIM_SYNTH) $(SIM_CXX)' | cmp -s - $@ || \
+		echo '$(DEFINES) $(INCLUDE) $(SIM_SYNTH) $(SIM_CXX)' > $@
 
 # The board's PLL, from its 25 MHz to the SoC's clock, which ecppll must reach exactly.
 $(GEN)/soc_pll.v: $(GEN)/soc_khz
@@ -67,30 +84,32 @@ rom:
 	$(RV)objcopy -O binary $(GEN)/rom.elf $(GEN)/rom.bin
 	$(ROOT)/tools/rom_vh.py $(GEN)/rom.bin 128 > $(HERE)/rom.vh
 
-$(OUT)/top.json: $(TOP_SRC) $(HEADERS) $(HERE)/top.f $(HERE)/soc.f $(BRD)/board.mk
-	mkdir -p $(OUT)
+$(OUT)/top.json: $(TOP_SRC) $(HEADERS) $(HERE)/top.f $(HERE)/soc.f $(BRD)/board.mk \
+		$(OUT)/options
 	$(BIN)/yosys -q -l $(OUT)/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) $(TOP_SRC)' \
-		-p 'chparam -set LED_ON $(LED_ON) top; synth_ecp5 -top top -json $@'
+		-p '$(TOP_SYNTH) $@'
 
 $(OUT)/top.config: $(OUT)/top.json $(BRD)/$(BOARD).lpf
 	$(BIN)/nextpnr-ecp5 $(NEXTPNR_ARGS) --json $< --lpf $(BRD)/$(BOARD).lpf \
 		--textcfg $@ --log $(OUT)/nextpnr.log
 
 $(OUT)/top.bit: $(OUT)/top.config
-	$(BIN)/ecppack --compress --freq 38.8 $< $@
+	$(BIN)/ecppack $(PACK_ARGS) $< $@
 
 prog: $(OUT)/top.bit
 	$(BIN)/openFPGALoader -b $(LOADER_BOARD) $<
 
-# The SoC simulated by CXXRTL, the debug module idle.
-$(HERE)/build-sim/dut.cpp: $(SOC_SRC) $(HEADERS) $(HERE)/soc.f
-	mkdir -p $(HERE)/build-sim
+# The SoC simulated by CXXRTL, the debug module idle. The design, long to compile, is
+# an object of its own: a change of soc_sim.cpp alone compiles in seconds.
+$(HERE)/build-sim/dut.cpp: $(SOC_SRC) $(HEADERS) $(HERE)/soc.f $(HERE)/build-sim/options
 	yosys -q -l $(HERE)/build-sim/yosys.log -p 'read_verilog $(DEFINES) $(INCLUDE) $(SOC_SRC)' \
-		-p 'chparam -set DTM "NONE" soc; hierarchy -top soc; write_cxxrtl $@'
+		-p '$(SIM_SYNTH) $@'
 
-$(HERE)/build-sim/soc_sim: $(HERE)/build-sim/dut.cpp $(HERE)/soc_sim.cpp
-	$(CXX) -O3 -std=c++17 -w -DSOC_KHZ=$(SOC_KHZ) -I $(CXXRTL) -I $(HERE)/build-sim \
-		$(HERE)/soc_sim.cpp -o $@
+$(HERE)/build-sim/dut.o: $(HERE)/build-sim/dut.cpp
+	$(CXX) $(SIM_CXX) -c $< -o $@
+
+$(HERE)/build-sim/soc_sim: $(HERE)/build-sim/dut.o $(HERE)/soc_sim.cpp
+	$(CXX) $(SIM_CXX) -DSOC_KHZ=$(SOC_KHZ) $(HERE)/soc_sim.cpp $< -o $@
 
 sim: $(HERE)/build-sim/soc_sim
 
