@@ -29,6 +29,9 @@ by tick against EDF and checks:
   instance that stops being due, an earlier one released, is timed afresh when it is
   due again;
 - every periodic instance whose deadline has passed has ended, and no overrun;
+- all of this up to the end of the run, which the simulators' line "N cycles" gives,
+  less START_CYCLES, unless the trace is full: a kernel that stops leaves instances due
+  (#11);
 - the idle loop ran and found the registers it set unchanged, after every preemption.
 
 The edge of each tick is placed at the latest the logged cycles allow, so that a release
@@ -46,6 +49,8 @@ EVENT_END_CYCLES = 300 # the same after the end of an event-driven task over Esc
                        # kernel, which queues it on its event first: 261 at most measured
                        # (2026-12-22, soc_sim)
 TICK = 150           # cycles a tick, EDF_TICK_CYCLES, unless the image's CheckConfig gives it
+START_CYCLES = 40000 # of the run before mcycle counts, at most: some 25,000 measured
+                     # (2026-12-24, soc_sim), in which the image clears its .bss
 RELEASE = 2          # cycles from a tick's edge to a release the unit can select
 CLAIM = 25           # cycles a start is logged after its claim, at the least
 START, END, PEND, DL = 0, 1, 2, 3
@@ -59,6 +64,8 @@ def parse(lines):
         parts = line.split()
         if len(parts) == 4 and parts[0] == "dump":
             dumps.setdefault(parts[1], []).append(int(parts[3], 16))
+        elif len(parts) >= 2 and parts[0].isdigit() and parts[1] == "cycles":
+            symbols["cycles"] = int(parts[0])
         elif len(parts) == 2 and parts[0].endswith(":") and parts[1].isdigit():
             symbols[parts[0][:-1]] = int(parts[1])
     return dumps, symbols
@@ -92,6 +99,9 @@ def main():
     if count >= len(trace) // 2:
         print(f"note: the trace is full, {count} events")
         count = len(trace) // 2
+        symbols.pop("cycles", None)   # what follows it is not known
+    elif "cycles" not in symbols:
+        print("note: no \"N cycles\" on the input, the end of the run is not checked")
     events = []
     for n in range(count):
         word = trace[2 * n + 1]
@@ -116,10 +126,13 @@ def main():
     # Instances: slot -> list of [arrival, deadline, start, end, release].
     instances = {s: [] for s in range(len(tasks))}
     last_tick = events[-1][0]
+    # The run's last tick, at the soonest: mcycle, stopped at reset, starts after the run.
+    end_tick = max(last_tick, (symbols["cycles"] - START_CYCLES - base) // TICK
+                   if "cycles" in symbols else 0)
     for s, (period, dl, _) in enumerate(tasks):
         if period:
             a = 0 if config >> 9 & 1 else FIRST_ARRIVAL
-            while a <= last_tick:
+            while a <= end_tick:
                 instances[s].append([a, a + dl, None, None, a - lead])
                 a += period
     # The total bandwidth server: its last deadline, each event-driven slot's last
@@ -270,13 +283,15 @@ def main():
             queued = config >> 9 & 1 and not tasks[slot][0]
             mark_due(t, cycle, EVENT_END_CYCLES if queued else LATENCY_CYCLES)
 
+    for tick in range(prev_t, end_tick):
+        check_due(tick)
     for s, insts in instances.items():
         for inst in insts:
-            if inst[1] < last_tick - LATENCY and inst[3] is None:
+            if inst[1] < end_tick - LATENCY and inst[3] is None:
                 error(f"slot {s}: instance released at {inst[0]}, deadline {inst[1]}, "
                       "never ended")
     if symbols.get("Overruns", 0):
-        error(f"overruns: 0x{symbols['Overruns']:x}")
+        error(f"overruns: {symbols['Overruns']}")
     if symbols.get("LateReleases", 0):
         error(f"{symbols['LateReleases']} releases with a tick's edge beside them: their "
               "time is in doubt")
@@ -287,6 +302,7 @@ def main():
 
     starts = sum(1 for e in events if e[1] == START)
     print(f"{len(events)} events over ticks {events[0][0]} to {last_tick}, {starts} starts, "
+          f"checked to tick {end_tick}, "
           f"{len(tasks)} tasks; the longest start after due, {longest[0]} cycles")
     if any(counts.values()):
         print("event-driven releases: " + ", ".join(f"{n} {k}" for k, n in counts.items())

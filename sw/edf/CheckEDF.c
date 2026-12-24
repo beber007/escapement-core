@@ -83,7 +83,7 @@ volatile UINT32 CheckConfig = EDF_LEAD | 1u << 8 | (UINT32)EDF_TICK_CYCLES << 16
 
 volatile UINT32 TraceCount;
 volatile UINT32 Trace[2 * TRACE_EVENTS];
-volatile UINT32 Overruns;
+volatile UINT32 Overruns;       /* counted by the hook: a task may end no more after one */
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
 volatile UINT32 LateReleases;   /* releases a tick's edge followed, their time in doubt */
 #endif
@@ -287,6 +287,15 @@ static void Spin(UINT32 ticks)
      ;
 }
 
+/* CountOverrun: Without a hook, or if it returned another value, the kernel would stop at
+** the first overrun, and the trace with it (#11). */
+static UINT8 CountOverrun(void *argument)
+{
+  (void)argument;
+  Overruns += 1;
+  return OS_OVERRUN_CONTINUE;
+}
+
 static void Task(void *argument)
 {
   UINT32 slot = (UINT32)argument;
@@ -296,7 +305,6 @@ static void Task(void *argument)
      Log(PEND, Releases[slot]);
   if ((INT32)slot == RELEASE_TWICE)
      Log(PEND, Releases[slot]);
-  Overruns = OSGetOverruns();
   Log(END, slot);
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
   if (CheckTasks[slot][0] == 0)
@@ -321,6 +329,7 @@ int main(void)
 #else
         OSCreateEventTask(Task, CheckTasks[slot][1], (void *)slot);
 #endif
+  OSSetOverrunHook(CountOverrun);
   _OSIdleHook = IdleCheck;
   return OSStartMultitasking(NULL, NULL);
 }
