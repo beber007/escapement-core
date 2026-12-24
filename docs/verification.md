@@ -70,7 +70,20 @@ when it starts and ends.
 - every end is the task on top, before its deadline;
 - an instance due to run starts within 120 cycles of becoming due: its arrival, or
   the end of the task that held it back;
-- every instance whose deadline has passed has ended, and no overrun occurred.
+- every instance whose deadline has passed has ended, and no overrun occurred: a hook
+  counts the overruns and lets the kernel go on.
+
+All of this holds to the end of the run, which the simulators' "N cycles" line gives, so
+that a kernel that stops early does not pass (#11). A stop is seen once another instance
+should have started, or a deadline has passed: the checker does not bound how long a task
+runs. Three parts are not checked:
+
+- what follows a full trace of 4,096 events;
+- the end of the run, some 267 ticks on `tb-edf` and 100 on the SoC: the checker takes
+  off 40,000 cycles for those before `mcycle` starts, some 25,000 on the SoC, where the
+  image clears its memory first, almost none on `tb-edf`;
+- the end of a run on the board, where `tools/fpga_run.py` gives no such line: the
+  checker says so in a note.
 
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule, the cycles per tick) from the image.
@@ -309,6 +322,10 @@ comparators.
   within the tick unseen. The checker now places each tick's start to the cycle. A
   synthetic trace of that fault now fails, whether the correction comes 45 cycles late
   (wrong order) or 135 (too late).
+- **A kernel that stops.** The checker replayed the log up to its last event, and
+  `CheckEDF.c` set no overrun hook, without which a kernel stops at its first overrun:
+  a log cut short passed, whatever was due after it (#11, found by a review on
+  2026-12-24).
 - **Bugs in the unit and the kernel.** The same review, and a second one, found
   these, all fixed before the runs above:
   - an overrun lost when software cleared `EDFOVR` in the same cycle;

@@ -18,6 +18,9 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - `make -C sw/edf checks` runs the checks of the schedule and of the overruns over
   Escapement's kernel on Xh3edf too, and `tools/sim_check.sh` runs six of the ten
   ([sw/edf/README.md](sw/edf/README.md#escapements-own-port)).
+- `tools/check_edf.py` checks the schedule to the end of the run, no longer to the last
+  event logged: a kernel that stopped early passed, #11
+  ([docs/verification.md](docs/verification.md#what-the-checks-missed-at-first)).
 - `sw/forth` runs over Escapement's own kernel on Xh3edf, its tasks and its console in
   that kernel's U-mode, and no longer over `sw/edf`
   ([sw/forth/README.md](sw/forth/README.md)).
