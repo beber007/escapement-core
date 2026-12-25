@@ -3,14 +3,28 @@
 What each version of escapement-core holds. [docs/history.md](docs/history.md) tells
 how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 
-## Unreleased
+## 0.2.0, 2026-12-25
 
-- Bit 5 of `EDFCFG`, written 1, clears a slot's waiting and kept releases: an
-  event-driven task deleted gets no release after it
+Escapement's own kernel runs on the core's scheduler, and Escapement Forth over it.
+
+### The core
+
+- Bit 5 of `EDFCFG`, written 1, clears a slot's waiting and kept releases, so
+  that an event-driven task can be deleted with none left to come. No kernel uses it yet
   ([docs/xh3edf.md](docs/xh3edf.md#edfcfg-0xbc7)).
-- `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
-  one was held back meanwhile, by `mstatus.MIE` or by its bit of `mie`
-  ([fpga/README.md](fpga/README.md#the-simulated-soc)).
+
+### Software
+
+- `make -C sw/edf target` builds Escapement's kernel for this core, `KERNEL=XH3EDF`,
+  still experimental: the hard kernel's API under EDF, with budgets of cycles, the
+  register windows and tasks in user mode as options. `sw/deps.mk` pins the Escapement
+  that has it ([sw/edf/README.md](sw/edf/README.md#escapements-own-port), #4).
+- `sw/forth` runs over that kernel, its tasks and its console in user mode, and no
+  longer over `sw/edf` ([sw/forth/README.md](sw/forth/README.md)). Its build now needs a
+  checkout of Escapement too, at the commit `sw/deps.mk` pins, as Escapement v0.2.0 does
+  not have this kernel, and a tick of 150 cycles: at 12.5 MHz, `TICK_US=12`, not 10
+  ([fpga/README.md](fpga/README.md#the-clock)). The words `SAVE` kept in the flash under
+  0.1.0 are not loaded: a store is its own build's alone.
 - `make -C sw/forth machine MEXTRA=-DFORTH_EVENTS` gives the Forth `EVENT`, `SIGNAL` and
   `AFTER`, words run on an event, in M-mode alone
   ([sw/forth/README.md](sw/forth/README.md#how-it-runs)).
@@ -18,34 +32,62 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
   requests for the pins, the slots and the trace
   ([sw/forth/README.md](sw/forth/README.md#how-it-runs)). GPIO 15 and 20, which its tour
   drives, light leds 5 and 6 of the ULX3S.
+- The kernel has 56 KiB of the SRAM: the U-mode region is its last 8 KiB, or 32 with
+  `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
+- `sw/edf/Escapement.h`, a copy of part of Escapement's API, is gone: the kernel of
+  `sw/edf` stays as the core's test kernel, and its header is `sw/edf/kernel.h`. An
+  application takes Escapement's kernel on Xh3edf
+  ([sw/edf/README.md](sw/edf/README.md)).
+
+### Simulation and tools
+
+- A CI: `tools/sim_check.sh` and the bitstream on each push to `main` or `integration`
+  and each pull request, the mutants each Monday, a build against Escapement's and
+  escapement-forth's `main`
+  ([docs/verification.md](docs/verification.md#the-layers)).
 - `make -C sw/edf checks` runs the checks of the schedule and of the overruns over
   Escapement's kernel on Xh3edf too, and `tools/sim_check.sh` runs six of the ten
   ([sw/edf/README.md](sw/edf/README.md#escapements-own-port)).
 - `tools/check_edf.py` checks the schedule to the end of the run, no longer to the last
   event logged: a kernel that stopped early passed, #11
   ([docs/verification.md](docs/verification.md#what-the-checks-missed-at-first)).
-- Escapement's kernel on Xh3edf runs on the board: 68.0 cycles, 39.0 with the windows
-  ([docs/results.md](docs/results.md#escapements-kernel-on-xh3edf-and-the-rest-again)).
-- `sw/edf/Escapement.h`, a copy of part of Escapement's API, is gone: the kernel of
-  `sw/edf` stays as the core's test kernel, and its header is `sw/edf/kernel.h`. An
-  application takes Escapement's kernel on Xh3edf
-  ([sw/edf/README.md](sw/edf/README.md)).
-- `sw/forth` runs over Escapement's own kernel on Xh3edf, its tasks and its console in
-  that kernel's U-mode, and no longer over `sw/edf`
-  ([sw/forth/README.md](sw/forth/README.md)).
+- `tools/edf_mutants.sh` injects 31 faults, 3 of them in the clear of `EDFCFG`.
 - `tools/xh3edf_replay.sh` replays Escapement's scripts of its model of the unit on
   `hazard3_edf.v`
   ([docs/verification.md](docs/verification.md#escapements-model-of-the-unit)).
-- A CI: `tools/sim_check.sh` and the bitstream on each push and pull request, the
-  mutants each Monday, a build against Escapement's and escapement-forth's `main`
-  ([docs/verification.md](docs/verification.md#the-layers)).
-- The kernel has 56 KiB of the SRAM: the U-mode region is its last 8 KiB, or 32 with
-  `SDRAM=words` or `far` ([docs/umode.md](docs/umode.md)).
+- `soc_sim --masking` tells where the interrupts are masked, for how long, and how long
+  one was held back meanwhile, by `mstatus.MIE` or by its bit of `mie`
+  ([fpga/README.md](fpga/README.md#the-simulated-soc)).
 - `soc_sim --no-stop` runs to `--cycles` whatever `Results` holds, for Escapement's
   examples, whose `Results` is no marker ([fpga/README.md](fpga/README.md), #2).
-- `make -C sw/edf target` builds Escapement's target for this core, `KERNEL=XH3EDF`, and
-  `sw/deps.mk` pins the Escapement that has it
-  ([sw/edf/README.md](sw/edf/README.md#escapements-own-port), #4).
+- `make -C fpga` and `make -C fpga sim` work under GNU make 4, Linux's, where yosys's
+  scripts broke.
+- `tools/check_forth.py` takes `--events` and `--trace`, `tools/check_budget.py` takes
+  `--chained`, and `tools/check_target.py` compares the unit that Escapement's target is
+  written for with this core's.
+
+### Measured
+
+- On the board, Escapement's kernel on Xh3edf takes 68.0 cycles from a task's arrival to
+  its first instruction, 39.0 with the windows, where its port that schedules in software
+  takes 460.0; the test kernel's 23.0 have not changed
+  ([docs/results.md](docs/results.md#escapements-kernel-on-xh3edf-and-the-rest-again)).
+- Every board check passed again at 18.75 MHz on 2026-12-25, but the I2C and what needs
+  a hand on the board, not run again, and the Forth's session of the pins, which the
+  board cannot judge. An hour of tasks created and deleted on Escapement's kernel on
+  Xh3edf passed too.
+
+### Known limits
+
+- Escapement's kernel on Xh3edf is experimental. It schedules under EDF alone, eight
+  slots for the periodic and event-driven tasks together, and has no early release. Its
+  tasks in user mode are periodic ones alone. Its longest run judged on the tasks'
+  instances is an hour. It has neither the hard kernel's measure of execution times nor
+  its trace; Escapement's `docs/api.md`, "On escapement-core's Hazard3", lists the other
+  differences.
+- The words run on an event are an option of the Forth's M-mode build alone.
+- What is not verified is in
+  [docs/verification.md](docs/verification.md#not-verified).
 
 ## 0.1.0, 2026-12-18
 

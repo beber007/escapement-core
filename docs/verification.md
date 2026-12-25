@@ -299,7 +299,8 @@ toward it (`halt_prescale`) and of the budget's count (`halt_charge`).
 
 **The clear.** Three mutants keep a slot's waiting release that comes in the cycle of
 the write (`clear_wait`), its `pending` (`clear_pending`) and its `signal`
-(`clear_signal`). `sim/unit/tb_edf_clear.v` catches each (2026-12-20).
+(`clear_signal`). `sim/unit/tb_edf_clear.v` catches each (2026-12-20). The CI's whole run
+of 2026-12-24, on cc3d384 (merged as 8c20cae, the same `hazard3/`), caught 31 of 31.
 
 **One fault is left out** of the script because it changes nothing: forwarding a
 result to an instruction of another window. A bubble always separates the last
@@ -434,6 +435,10 @@ but the I2C and what needs a hand on the board, not run again.
 
 ## Not verified
 
+- **The endurance of Escapement's kernel on Xh3edf, beyond an hour.** On the board,
+  `LiveTasksPico2` has run an hour with the windows and `TaskWrapPico2` nearly three
+  hours. `SoakPico2` cannot be judged on this target (docs/results.md, 2026-12-25), and
+  `SoakEDF` runs on the test kernel.
 - **The counts saturating.** 24 bits are not reached in `CheckBudget`; no run checks
   the saturation.
 - **I2C on hardware, beyond one hub.** On the board, I2C0 has served a Grove hub's

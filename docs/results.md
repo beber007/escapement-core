@@ -571,7 +571,8 @@ models of the simulation shared ([verification.md](verification.md#the-soc)).
 
 On 2026-12-25, the same board at 18.75 MHz. The bitstream is d71cc6f's, placed and
 routed at 22.30 MHz; the images are those of 26b0644, built against Escapement 47c28b0
-and escapement-forth 584c500, the commits `sw/deps.mk` pins.
+and escapement-forth 584c500. `sw/deps.mk` pins the first, and escapement-forth's v0.3,
+which differs from 584c500 by its README alone.
 
 All of it had run in the night before, the images of Escapement's target for this core
 for the first time on the board, on a bitstream of 2026-12-22 from a branch that did not
@@ -590,6 +591,7 @@ first bitstream alone.
 | `UserPico2`, with windows and without | Done 1, Errors 0 |
 | `WindowsPico2`, with user mode or not | 4 rounds, the deepest nesting in each, no register changed, no overflow |
 | `LiveTasksPico2`, 20 s, with windows and without | 784 tasks created, 782 deleted, none late nor due after its deletion |
+| `LiveTasksPico2`, an hour, with windows | 140,627 tasks created, 140,625 deleted, 1,293,756 instances of them, none late nor due after its deletion, no wrong answer |
 | `IPCPico2`, `FIFOCoresPico2`, `StackGuardPico2` | pass `pico2_check.py`'s criteria |
 | `TaskWrapPico2`, past its clock's 2^30 at 2 h 23 min, the tick being 8 us | the probe toggled at each of its 400 s, 21 times before and 4 after |
 

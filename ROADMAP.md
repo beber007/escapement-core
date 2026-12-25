@@ -20,8 +20,8 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | 6 | Inputs and more peripherals | done |
 | 7 | The console over Bluetooth | planned |
 | 8 | A Tiny Tapeout tile | planned |
-| 9 | All of Escapement on the core's scheduler | started |
-| 10 | Budgets, register windows and U-mode in Escapement's target | planned |
+| 9 | All of Escapement on the core's scheduler | done, experimental |
+| 10 | Budgets, register windows and U-mode in Escapement's target | done, experimental |
 | 11 | Escapement's other schedulers on the core | planned |
 
 The step numbers are those the code's comments and the commit messages use.
@@ -75,7 +75,8 @@ of the unit's registers, so the new bits of `EDFCFG` ([docs/ideas.md](docs/ideas
 
 ### 9. All of Escapement on the core's scheduler
 
-Today the SoC runs Escapement three ways
+Done for the hard kernel under EDF, still experimental in Escapement. Today the SoC runs
+Escapement three ways
 ([docs/architecture.md](docs/architecture.md#three-ways-to-run-escapement)). Its own
 RISC-V port runs the hard kernel whole, FIFOs and synchronous tasks included, but
 schedules in software. And `sw/edf`, the test kernel, has the part of the API that
@@ -103,10 +104,10 @@ pull requests in order and the decisions taken are in [docs/step9.md](docs/step9
 
 ### 10. Budgets, register windows and U-mode in Escapement's target
 
-The three extensions step 9's plan kept for "later", a step of their own since
-2026-12-22 ([escapement#238](https://github.com/beber007/escapement/issues/238)). One
-pull request each in Escapement, run from its branch on the simulated SoC before its
-merge:
+Done, still experimental. The three extensions step 9's plan kept for "later", a step of
+their own since 2026-12-22
+([escapement#238](https://github.com/beber007/escapement/issues/238)). One pull request
+each in Escapement, run from its branch on the simulated SoC before its merge:
 
 - the budgets of cycles;
 - the register windows, after a new estimate: that target's tasks do not return, so the
@@ -139,27 +140,24 @@ hardware".
 Escapement, this core and escapement-forth move together
 ([docs/ideas.md](docs/ideas.md), "The three projects together").
 
-**Done.** Version 0.1.0, on 2026-12-18.
+**Done.** Version 0.1.0, on 2026-12-18. Version 0.2.0, on 2026-12-25: Escapement's
+kernel on Xh3edf with its budgets, its windows and its U-mode, the Forth over it, its
+words run on an event in M-mode, the `EDFCFG` bit that clears a release, the masking
+measured, and a CI that builds against the pinned versions, and against Escapement's main
+too, to see drift without failing.
 
-**Now, toward 0.2.**
+**Now, toward 0.3.**
 
-- The masking measured, then the `EDFSEL` rule and the Forth's ring by `amoadd`
-  ([docs/ideas.md](docs/ideas.md), "Masking less").
-- The Forth on Escapement v0.2.
-- escapement-forth#65, event-driven tasks in the Forth, on the SoC then the web,
-  through a platform interface of the Forth that hides which API is below. Done on the
-  web and the Pico, and here in M-mode, 2026-12-24.
-- The target for the hard kernel under EDF (step 9, escapement#207).
-- The `EDFCFG` bit that clears a release ([docs/ideas.md](docs/ideas.md), "Deleting a
-  task"). Done on the unit's benches, 2026-12-20, and tried on the board,
-  2026-12-25: bit 5 (`docs/xh3edf.md`).
+- The `EDFSEL` rule and the Forth's ring by `amoadd` ([docs/ideas.md](docs/ideas.md),
+  "Masking less"). Once the kernel had started, the measure found no interrupt that
+  waited on a masked section, in runs where few devices interrupt, so neither presses.
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
   slots").
+- The early release in Escapement's kernel, as an option
+  ([escapement#285](https://github.com/beber007/escapement/issues/285)).
+- escapement-forth itself on Escapement v0.2: its Pico and web builds still pin
+  v0.1.0-17 ([docs/ideas.md](docs/ideas.md), "The three projects together").
 - Of Escapement's small issues, #179 is left, home's Pico 2 that stops after a reload.
-- A CI that builds against the pinned versions, and against Escapement's main too, to
-  see drift without failing. Done: `.github/workflows/sim.yml`
-  ([docs/verification.md](docs/verification.md#the-layers)).
-- Then version 0.2 of this core.
 
 **Medium term.**
 
