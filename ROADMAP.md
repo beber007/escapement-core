@@ -80,8 +80,8 @@ Today the SoC runs Escapement three ways
 RISC-V port runs the hard kernel whole, FIFOs and synchronous tasks included, but
 schedules in software. And `sw/edf`, the test kernel, has the part of the API that
 periodic tasks use, over Xh3edf. The third is this step's: Escapement's target for this
-core, on its main since 2026-12-20, 68 cycles in the simulation and not yet run on the
-board.
+core, on its main since 2026-12-20, 68 cycles, and on the board since the night of
+2026-12-24.
 
 The plan:
 
@@ -151,7 +151,8 @@ Escapement, this core and escapement-forth move together
   web and the Pico, and here in M-mode, 2026-12-24.
 - The target for the hard kernel under EDF (step 9, escapement#207).
 - The `EDFCFG` bit that clears a release ([docs/ideas.md](docs/ideas.md), "Deleting a
-  task"). Done on the unit's benches, 2026-12-20: bit 5 (`docs/xh3edf.md`).
+  task"). Done on the unit's benches, 2026-12-20, and tried on the board,
+  2026-12-25: bit 5 (`docs/xh3edf.md`).
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
   slots").
 - Of Escapement's small issues, #179 is left, home's Pico 2 that stops after a reload.

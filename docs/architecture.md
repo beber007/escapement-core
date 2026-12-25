@@ -173,8 +173,8 @@ The SoC runs Escapement three ways, which the results always tell apart:
   460 cycles for the hard kernel. Xh3edf and the windows stay off.
 - **`make -C sw/edf target`: Escapement's target for this core**, its
   `KERNEL=XH3EDF`. It gives only the scheduling to Xh3edf and keeps the rest of the hard
-  kernel's API: 68 cycles in the simulation, without the windows. It has not run on
-  the board.
+  kernel's API: 68 cycles, 39 with the windows, on the board since the
+  night of 2026-12-24.
 
 The second is the reference: it shows the SoC is a faithful RP2350 for the kernel's
 purposes, and gives the software figure on the same hardware. The third is the one to
