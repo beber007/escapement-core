@@ -12,7 +12,7 @@
 ** Results: the marker 0x504D5043, the faults counted, then a bit a failed check, 0
 ** when all pass. fpga/build-sim/soc_sim build-fpga/PmpCheck.elf --dump Results 3.
 */
-#include "Escapement.h"
+#include "kernel.h"
 
 volatile UINT32 Results[3];
 /* The guarded block, Area's second kilobyte, with a kilobyte on each side. */

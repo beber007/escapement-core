@@ -15,10 +15,10 @@
 ** runs on fpga/build-sim/soc_sim with --no-stop and --symbol LateReleases besides.
 */
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
-#include <Escapement.h>   /* Escapement's, not the one beside this file */
+#include "Escapement.h"   /* Escapement's kernel */
 #include "target.h"
 #else
-#include "Escapement.h"
+#include "kernel.h"
 #include "edf.h"
 #endif
 

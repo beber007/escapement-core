@@ -18,7 +18,7 @@
 **
 ** For the SoC only (make -C sw/edf fpga). On the board, tools/fpga_run.py --seconds 12.
 */
-#include "Escapement.h"
+#include "kernel.h"
 
 #define REG(a)        (*(volatile UINT32 *)(a))
 #define SIO           0xd0000000u

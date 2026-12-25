@@ -119,7 +119,7 @@ with a Grove hub's SHT4x on 2026-12-17. The board matched the simulated cycle
 counts, and found one bug the simulation could not: the scheduler's clock kept running
 while the debugger halted the core. It now stops.
 
-The kernel over Xh3edf (`sw/edf`) does not yet implement these parts of Escapement: the
+The test kernel over Xh3edf (`sw/edf`) does not implement these parts of Escapement: the
 (m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event descriptors,
 deleting tasks at run time, the second core, and the FIFO queues and buffers.
 Escapement's own RISC-V port, which has all of them but the power-aware kernel, runs on
@@ -144,7 +144,7 @@ either may change as much as needed, up to rewriting the kernel for this core.
 | [`hazard3/`](hazard3) | Hazard3 at its tag v1.0-rc1, with the two fixes the RP2350 carries, the scheduler (`hdl/hazard3_edf.v`) and the register windows. Each file changed says so in its header. |
 | [`sim/rp2350/`](sim/rp2350) | The bench: one core configured as the RP2350's, on a model of the chip's bus and peripherals, simulated with CXXRTL. |
 | [`sim/unit/`](sim/unit), [`sim/fmax/`](sim/fmax) | A unit bench of the scheduler under a debugger's halt; a wrapper to place and route the core alone. |
-| [`sw/edf/`](sw/edf) | The kernel over Xh3edf, with part of Escapement's API, and the test images. |
+| [`sw/edf/`](sw/edf) | The test kernel over Xh3edf, with part of Escapement's API, and the test images. |
 | [`sw/forth/`](sw/forth) | Escapement Forth's platform for the SoC. |
 | [`fpga/`](fpga) | The two-core SoC, its simulation (`soc_sim`), and the ULX3S board files. |
 | [`tools/`](tools) | The checkers, the mutation script, the board runner. |

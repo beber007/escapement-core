@@ -31,8 +31,8 @@ its task on the RP2350's Hazard3, becomes interrupt arbitration, some 22 cycles.
                                          |
                  +-----------------------+-----------------------+
                  |                                               |
-        sw/edf: a kernel over Xh3edf                Escapement's own RISC-V port
-        (part of Escapement's API)                  (all of it, scheduling in software)
+        over Xh3edf: Escapement's target            Escapement's own RISC-V port
+        for this core; sw/edf, the test kernel      (scheduling in software)
                  |                                               |
                  +-----------------------+-----------------------+
                                          |
@@ -124,9 +124,9 @@ interrupt, whose handler calls the kernel's hook.
 
 ## The kernel
 
-`sw/edf/` is a small kernel over Xh3edf. It implements the part of Escapement's API
-that periodic tasks of the hard kernel use, so that an example of Escapement builds
-against it unchanged, and adds event-driven tasks, budgets and U-mode tasks. Its work
+`sw/edf/` is a small kernel over Xh3edf, which checks the unit and measures it. Its
+periodic tasks take the calls of Escapement's hard kernel, and it adds event-driven
+tasks, budgets and U-mode tasks. Its work
 is to fill the slots, start the time, and provide the two handlers. It holds no
 queue and makes no scheduling decision. [edf.md](edf.md), "The kernel", describes
 it.
@@ -165,8 +165,8 @@ unchanged. [fpga/README.md](../fpga/README.md) describes it.
 
 The SoC runs Escapement three ways, which the results always tell apart:
 
-- **`sw/edf`: over Xh3edf.** The core schedules. Only the part of the API described
-  above exists. This is where the 23 cycles come from.
+- **`sw/edf`, the test kernel: over Xh3edf.** The core schedules. Only the part of the
+  API described above exists. This is where the 23 cycles come from.
 - **`make -C sw/edf port`: Escapement's own RISC-V port**, built by Escapement's
   Makefile, unchanged but for the size of the SRAM in its linker script. It runs the
   hard kernel whole, or the soft kernel, on both cores, and schedules in software:
@@ -177,8 +177,10 @@ The SoC runs Escapement three ways, which the results always tell apart:
   the board.
 
 The second is the reference: it shows the SoC is a faithful RP2350 for the kernel's
-purposes, and gives the software figure on the same hardware. The third is to replace
-the first ([ROADMAP.md](../ROADMAP.md), step 9).
+purposes, and gives the software figure on the same hardware. The third is the one to
+write an application on, though still experimental. The first stays to test the unit,
+with what the third does not take: the early release, strict ties and event-driven
+tasks in U-mode.
 
 ## The three projects
 

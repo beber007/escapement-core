@@ -24,6 +24,10 @@ how it got there, and [ROADMAP.md](ROADMAP.md) what comes next.
 - `tools/check_edf.py` checks the schedule to the end of the run, no longer to the last
   event logged: a kernel that stopped early passed, #11
   ([docs/verification.md](docs/verification.md#what-the-checks-missed-at-first)).
+- `sw/edf/Escapement.h`, a copy of part of Escapement's API, is gone: the kernel of
+  `sw/edf` stays as the core's test kernel, and its header is `sw/edf/kernel.h`. An
+  application takes Escapement's kernel on Xh3edf
+  ([sw/edf/README.md](sw/edf/README.md)).
 - `sw/forth` runs over Escapement's own kernel on Xh3edf, its tasks and its console in
   that kernel's U-mode, and no longer over `sw/edf`
   ([sw/forth/README.md](sw/forth/README.md)).

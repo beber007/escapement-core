@@ -181,7 +181,8 @@ minutes.
 - [edf.md](edf.md) explains why a task can be an interrupt handler, and how the unit
   works.
 - [xh3edf.md](xh3edf.md) is the reference of its registers.
-- [sw/edf/README.md](../sw/edf/README.md) shows how to write a task set of your own.
+- [sw/edf/README.md](../sw/edf/README.md) shows how to write a task set of your own
+  on the test kernel, and which kernel to take for an application.
 - [fpga/README.md](../fpga/README.md) builds the SoC for a ULX3S board, and
   [fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) checks it step by step.
 - [results.md](results.md) has every figure and how it was measured.

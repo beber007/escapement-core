@@ -7,7 +7,7 @@
 #ifndef WATCHDOG_H
 #define WATCHDOG_H
 
-#include "Escapement.h"
+#include "kernel.h"
 
 #define WATCHDOG_BASE     0x400D8000u
 #define WATCHDOG_CTRL     (*(volatile UINT32 *)(WATCHDOG_BASE + 0x00))

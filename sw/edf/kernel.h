@@ -1,14 +1,19 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
-** The kernel of escapement-core's scheduler, Xh3edf (docs/edf.md): the part of
-** Escapement's API that its hard kernel's periodic tasks use (EscapementHard.h,
-** v0.2.0-rc1), so that an example of Escapement builds against it unchanged. The core
+** The test kernel of escapement-core's scheduler, Xh3edf (docs/edf.md). It checks the
+** unit and measures it; the kernel to write an application on is Escapement's own, whose
+** target for this core, still experimental, has its hard kernel's API under EDF
+** (README.md, "Escapement's own port"). The core
 ** releases the tasks, orders them by deadline and preempts; this kernel only fills the
 ** slots, starts the time base, and runs each task in the handler of the interrupt the
 ** scheduler raises.
+**
+** Its calls for periodic tasks are named as those of Escapement's hard kernel and take
+** the same arguments, so that LatencyPico2.c, which measures both, builds here unchanged:
+** the Makefile gives it an Escapement.h that includes this file.
 */
-#ifndef ESCAPEMENT_EDF_H
-#define ESCAPEMENT_EDF_H
+#ifndef KERNEL_H
+#define KERNEL_H
 
 #include <stdint.h>
 #include <stddef.h>
@@ -98,7 +103,7 @@ UINT32 OSGetOverruns(void);
 ** an event-driven task, which cannot overrun, or outside a task. */
 UINT32 OSGetTaskOverruns(void);
 
-/* Budgets, which Escapement's hard kernel does not have: the core counts the cycles
+/* Budgets, which Escapement's EscapementHard.c does not have: the core counts the cycles
 ** each instance of a task runs, its handlers above it left out (docs/edf.md,
 ** "Budgets"). An instance that runs past its budget raises the timer interrupt as an
 ** overrun does, once, and the kernel counts it and calls the budget hook; without a

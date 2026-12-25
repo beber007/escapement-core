@@ -1,6 +1,6 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
-** Budgets (Escapement.h, docs/edf.md "Budgets"), checked by tools/check_budget.py.
+** Budgets (kernel.h, docs/edf.md "Budgets"), checked by tools/check_budget.py.
 **
 ** Task 0, of period 2000 ticks and no budget, spins the same loop each instance, and
 ** the others preempt it a varying number of times: the cycles the core counts for it
@@ -21,7 +21,7 @@
 **     --symbol Overruns --symbol Instances0 --symbol Instances1 --symbol CheckConfig \
 **     | tools/check_budget.py
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "edf.h"
 
 #define N0 4

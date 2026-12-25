@@ -186,12 +186,13 @@ Two more bits of `MWINDOWS` serve U-mode: KEEP, and a sticky overflow bit
 
 ## The kernel
 
-`sw/edf/` implements the part of Escapement's API that periodic tasks of the hard
-kernel use (`Escapement.h`): `OSCreateTask`, `OSEndTask`, `OSStartMultitasking`,
-`_OSIdleHook`, and the overruns, `OSSetOverrunHook`, `OSGetOverruns` and
-`OSGetTaskOverruns`. It adds `OSCreateEventTask` and `OSReleaseTask` for event-driven
-tasks, and the budget calls ([Budgets](#budgets)). An example of Escapement that uses
-only these builds against it unchanged; `LatencyPico2.c` does.
+`sw/edf/` is the test kernel: it checks the unit and measures it. Its periodic tasks
+take the calls of Escapement's hard kernel (`kernel.h`): `OSCreateTask`, `OSEndTask`,
+`OSStartMultitasking`, `_OSIdleHook`, and the overruns, `OSSetOverrunHook`,
+`OSGetOverruns` and `OSGetTaskOverruns`. It adds `OSCreateEventTask` and `OSReleaseTask`
+for event-driven tasks, and the budget calls ([Budgets](#budgets)). Escapement's
+`LatencyPico2.c`, which uses only these and `OSInitializeSystemClocks`, empty here,
+builds against it unchanged.
 
 - `OSCreateTask` fills a slot. A task created after the start arrives on the next
   tick.
@@ -237,9 +238,11 @@ it.
 second core, and the FIFO queues and buffers. A device's line needs `EDF_DEVICES`. The
 kernel hands out slots with a counter and frees none.
 
-`Escapement.h` was taken from Escapement v0.2.0-rc1 and does not follow Escapement as
-it changes. Escapement's own target for this core is to replace it
-([architecture.md](architecture.md#three-ways-to-run-escapement)).
+An application takes Escapement's own kernel on this core, still experimental, which
+has the hard kernel's API under EDF: its events, live tasks, queues and buffers
+([architecture.md](architecture.md#three-ways-to-run-escapement)). This one stays for
+what that one does not take: the early release, strict ties and event-driven tasks in
+U-mode.
 [sw/edf/README.md](../sw/edf/README.md) lists the API, the build options and the images.
 
 ## Early release

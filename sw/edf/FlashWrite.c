@@ -10,7 +10,7 @@
 ** SRAM rather than stopping on a wrong sum. A flash that stays busy for some seconds
 ** counts as an error and is given up.
 */
-#include "Escapement.h"
+#include "kernel.h"
 
 #define REG(a)      (*(volatile UINT32 *)(a))
 #define QMI         0x400d0000u
