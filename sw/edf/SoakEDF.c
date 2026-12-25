@@ -28,7 +28,7 @@
 **     --symbol SoakLate --symbol SoakOverruns --symbol SoakStalled --symbol SoakMemory \
 **     --symbol SoakUnarmed --symbol SoakSecond --dump SoakActivity 8 | tools/check_soak.py --seconds 7
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "edf.h"
 #include "watchdog.h"
 

@@ -21,7 +21,7 @@
 ** faults, the restarts, the last fault's cause.
 **   sim/rp2350/tb-edfw build/CheckUser.elf --cycles 1500000 --dump Results 11
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "edf.h"
 
 #define END_TICKS 4000

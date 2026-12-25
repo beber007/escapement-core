@@ -1,8 +1,8 @@
 /* Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 **
-** The kernel of Xh3edf (Escapement.h, docs/edf.md).
+** The kernel of Xh3edf (kernel.h, docs/edf.md).
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "edf.h"
 
 void (*_OSIdleHook)(void) = NULL;

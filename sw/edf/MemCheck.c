@@ -17,7 +17,7 @@
 ** Stride is 4099 words, 2,047 of them; 1, every word, takes some 100 million cycles,
 ** 6 s on the board: MemAll.elf is built so, -DSTRIDE=1, as --set cannot reach the board.
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "uart.h"
 
 #define REG(a)      (*(volatile UINT32 *)(a))

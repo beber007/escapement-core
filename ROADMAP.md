@@ -78,9 +78,8 @@ of the unit's registers, so the new bits of `EDFCFG` ([docs/ideas.md](docs/ideas
 Today the SoC runs Escapement three ways
 ([docs/architecture.md](docs/architecture.md#three-ways-to-run-escapement)). Its own
 RISC-V port runs the hard kernel whole, FIFOs and synchronous tasks included, but
-schedules in software. And `sw/edf/Escapement.h` rewrites the part of the API that
-periodic tasks use, over Xh3edf; it was taken from v0.2.0-rc1 and does not follow
-Escapement as it changes. The third is this step's: Escapement's target for this
+schedules in software. And `sw/edf`, the test kernel, has the part of the API that
+periodic tasks use, over Xh3edf. The third is this step's: Escapement's target for this
 core, on its main since 2026-12-20, 68 cycles in the simulation and not yet run on the
 board.
 
@@ -114,8 +113,12 @@ merge:
   handler of `sw/edf` and its 23.0 cycles do not carry over as they are;
 - U-mode, all of it new there.
 
-Then the checks of `sw/edf` move over, the Forth here runs on the target, and
-`sw/edf/Escapement.h` goes, last.
+The three are in Escapement, the checks of `sw/edf` run over the target too
+(`make -C sw/edf checks`), and the Forth here runs on it. `sw/edf/Escapement.h`, a copy
+of part of Escapement's API, is gone since 2026-12-25. The kernel of `sw/edf` stays, by
+the maintainer's decision of 2026-12-24, as the core's test kernel, with a header of its
+own: the 23.0 cycles, the early release, strict ties and most mutants are checked over
+it alone.
 
 ### 11. Escapement's other schedulers on the core
 
@@ -159,7 +162,6 @@ Escapement, this core and escapement-forth move together
 
 **Medium term.**
 
-- Step 10, the Forth here on the target, then `sw/edf/Escapement.h` removed.
 - #65's words run on an event in U-mode too, which takes event-driven tasks there from
   Escapement's kernel.
 - The console over Bluetooth (step 7).

@@ -13,7 +13,7 @@ CFLAGS     := $(ARCH) -O2 -g -ffreestanding -nostdlib -Wall -I.
 KERNEL     := edf_a.S edf.c
 BUILD      ?= build
 CFLAGS     += $(EXTRA)
-DEPS       := $(KERNEL) edf.h Escapement.h edf.ld Makefile
+DEPS       := $(KERNEL) edf.h kernel.h edf.ld Makefile
 
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
@@ -22,18 +22,21 @@ all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BU
      $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf \
      $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf
 
-$(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(DEPS)
+# Escapement's LatencyPico2.c, unchanged, over this kernel: the Escapement.h it includes.
+$(BUILD)/Escapement.h: Makefile
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
+	echo '#include "kernel.h"' > $@
+
+$(BUILD)/LatencyEDF.elf: $(PICO2)/LatencyPico2.c $(BUILD)/Escapement.h $(DEPS)
+	$(CC) $(CFLAGS) -I$(BUILD) -T edf.ld $(KERNEL) $< -o $@
 
 $(BUILD)/CheckEDF.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -T edf.ld $(KERNEL) $< -o $@
 
 # The same for a core with windows of registers too, run by sim/rp2350/tb-edfw.
-$(BUILD)/LatencyEDFW.elf: $(PICO2)/LatencyPico2.c $(DEPS)
-	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+$(BUILD)/LatencyEDFW.elf: $(PICO2)/LatencyPico2.c $(BUILD)/Escapement.h $(DEPS)
+	$(CC) $(CFLAGS) -I$(BUILD) -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
 
 $(BUILD)/CheckEDFW.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)

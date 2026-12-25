@@ -23,7 +23,7 @@ through the project.
 | To | See |
 |---|---|
 | run an image on the bench, profile it | [sim/rp2350/README.md](../sim/rp2350/README.md) |
-| write tasks for the kernel, build the images | [sw/edf/README.md](../sw/edf/README.md) |
+| build the test kernel's images, or Escapement's for this core | [sw/edf/README.md](../sw/edf/README.md) |
 | build and run Escapement Forth on the SoC | [sw/forth/README.md](../sw/forth/README.md) |
 | build the bitstream, load it, run an image on a board | [fpga/README.md](../fpga/README.md#build-and-run) |
 | check a board, step by step | [fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) |

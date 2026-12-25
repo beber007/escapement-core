@@ -7,7 +7,7 @@
 ** port. For the SoC only (make -C sw/edf fpga):
 ** fpga/build-sim/soc_sim build-fpga/I2cCheck.elf.
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "uart.h"
 
 #ifndef SOC_KHZ

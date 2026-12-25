@@ -8,7 +8,7 @@
 #ifndef IO_H
 #define IO_H
 
-#include "Escapement.h"
+#include "kernel.h"
 
 #ifndef SOC_KHZ
 #define SOC_KHZ       18750u      /* the SoC's clock, fpga/clock.mk */

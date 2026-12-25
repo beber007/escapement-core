@@ -376,10 +376,11 @@ a Tiny Tapeout tile would fix the map of the registers.
 
 Escapement, this core and escapement-forth depend on each other. Three versions of
 Escapement's API live side by side: escapement-forth on the Pico and the web pins
-Escapement as a submodule at v0.1.0-17, 139 commits before v0.2.0; the Forth here
-runs on `sw/edf/Escapement.h`, a rewrite taken from v0.2.0-rc1; and Escapement
-itself is at 0.2. The risk is a feature written twice with two meanings,
-escapement-forth#65's event-driven tasks first of all.
+Escapement as a submodule at v0.1.0-17, 139 commits before v0.2.0; the Forth here ran on
+`sw/edf/Escapement.h`, a rewrite taken from v0.2.0-rc1, until 2026-12-22, and runs on
+Escapement's target for this core since; and Escapement itself is at 0.2. The risk is a
+feature written twice with two meanings, escapement-forth#65's event-driven tasks first
+of all.
 
 The rules that follow from it:
 
@@ -390,8 +391,9 @@ The rules that follow from it:
   error with `STRICT=1`. `tools/fpga_run.py` prints the three commits beside its
   figures. A `git worktree` at the pinned commit serves, without the network.
 - **No figure of the board is published without the three commits beside it.**
-- **`sw/edf/Escapement.h` is frozen**, to be removed once Escapement's target
-  for this core has what it has ([ROADMAP.md](../ROADMAP.md)). Nothing is added to it.
+- **`sw/edf` is a test kernel**, not a second Escapement: its header is its own since
+  2026-12-25, and no part of Escapement's API is added to it
+  ([ROADMAP.md](../ROADMAP.md), step 10).
 - **The target for this core lives in Escapement**, on its main since 2026-12-20. Its CI
   builds it and runs its kernel on a model of the unit; `tools/sim_check.sh` here runs
   one of its images on the simulated SoC.

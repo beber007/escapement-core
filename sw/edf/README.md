@@ -1,6 +1,10 @@
-# The kernel over Xh3edf
+# The test kernel over Xh3edf
 
-A small kernel for the core's scheduler, and the images that measure and check it.
+A small kernel for the core's scheduler, and the images that measure and check it. To
+write an application, take Escapement's own kernel on this core, still experimental,
+which has the hard kernel's API under EDF ([below](#escapements-own-port)). This one
+stays, with what that kernel does not take: the early release, strict ties and
+event-driven tasks in U-mode.
 [docs/edf.md](../../docs/edf.md) explains the design and
 [docs/xh3edf.md](../../docs/xh3edf.md) the registers; this page is how to build it and
 use it.
@@ -16,7 +20,7 @@ use it.
 
 | File | |
 |---|---|
-| `Escapement.h` | the API: the part of Escapement's that periodic tasks of its hard kernel use, with event-driven tasks and budgets |
+| `kernel.h` | the API: periodic tasks, created as by Escapement's hard kernel, event-driven tasks and budgets |
 | `edf.h` | the unit's CSR numbers, the configuration, and the U-mode API |
 | `edf.c` | the kernel: creating tasks, starting the time, the overrun and budget handler |
 | `edf_a.S` | an image's entry, the vector table, the handler of the scheduler's interrupt, the U-mode entry and system calls |
@@ -30,7 +34,8 @@ use it.
 You need `riscv64-elf-gcc` and a checkout of
 [Escapement](https://github.com/beber007/escapement) at the commit `../deps.mk` names:
 `LatencyEDF.elf` is Escapement's `LatencyPico2.c`, unchanged, built
-against this kernel.
+against this kernel. The `Escapement.h` it includes is a line the Makefile writes into
+the build's folder, which includes `kernel.h`.
 
 ```sh
 make -C sw/edf                     # for the bench, into build/
@@ -50,7 +55,7 @@ SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
 
 ## The API
 
-`Escapement.h` documents each call. In short:
+`kernel.h` documents each call. In short:
 
 | Call | |
 |---|---|
@@ -59,7 +64,7 @@ SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
 | `OSReleaseTask(slot)` | releases an event-driven task; one CSR write, callable from a task or an interrupt handler |
 | `OSEndTask()` | ends the instance; it is the task's `return` and must be its last statement |
 | `OSStartMultitasking(f, argument)` | starts the time, the first instances arriving together `EDF_START_LEAD` ticks on (20), and runs the idle loop, `_OSIdleHook` if set |
-| `OSInitializeSystemClocks()` | nothing here; kept so that Escapement's examples build |
+| `OSInitializeSystemClocks()` | nothing here; kept so that `LatencyPico2.c` builds |
 | `OSSetOverrunHook(hook)`, `OSGetOverruns()`, `OSGetTaskOverruns()` | overruns, as in Escapement's hard kernel |
 | `OSSetBudget(slot, ticks)`, `OSSetBudgetHook(hook)`, `OSGetBudgetOverruns()` | budgets, which Escapement's `EscapementHard.c` does not have |
 | `OSGetMaxCycles(slot)`, `OSGetTaskCycles(slot)`, `OSGetCycles()` | the cycles the unit counted for a task |
@@ -72,7 +77,7 @@ none.
 A minimal image:
 
 ```c
-#include "Escapement.h"
+#include "kernel.h"
 
 static void Blink(void *argument)
 {
@@ -90,9 +95,7 @@ int main(void)
 
 Not implemented: Escapement's (m,k)-firm and power-aware kernels, deadline-monotonic
 scheduling, event descriptors, live tasks, the second core, the FIFO queues and
-buffers. `Escapement.h` was taken from Escapement v0.2.0-rc1 and is frozen: a
-target for this core in Escapement itself is to replace it
-([below](#escapements-own-port)).
+buffers. Escapement's kernel on this core has the last five.
 
 ### U-mode
 
@@ -177,5 +180,10 @@ into `build-checks/`: `CheckEDF`, `CheckTBS`, `CheckTies`, `CheckOverrun` and
 name ending in `W` has the windows. An event-driven task is released through its event
 there, and the first instances arrive at tick 0. `CheckBudget` and `CheckUser` have their
 counterparts in Escapement's examples, `BudgetPico2` and `UserPico2`. What that kernel
-does not take, the early release (`EDF_LEAD`), strict ties and `EDF_DEVICES`, is checked
-over this one alone.
+does not take, the early release (`EDF_LEAD`) and strict ties, is checked over this one
+alone, and so is `EDF_DEVICES`: that kernel serves a device's line in its own way, by
+`OSSetISRDescriptor`.
+
+An application for that kernel is built as Escapement's examples are, with the linker
+script this Makefile writes; Escapement's `docs/api.md`, "On escapement-core's Hazard3",
+tells what it takes there. `sw/forth` is one, with linker scripts of its own.

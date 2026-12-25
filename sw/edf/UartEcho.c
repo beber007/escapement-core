@@ -4,7 +4,7 @@
 ** letters in capitals, from the idle loop while a periodic task counts its instances.
 ** For the SoC only (make -C sw/edf fpga): fpga/build-sim/soc_sim --input FILE.
 */
-#include "Escapement.h"
+#include "kernel.h"
 #include "uart.h"
 
 volatile UINT32 Instances;
