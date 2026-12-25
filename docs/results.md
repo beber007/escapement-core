@@ -171,16 +171,18 @@ sources, built for its memory (`make -C sw/edf fpga`):
 
 | Image | Simulated SoC | Board |
 |---|---:|---:|
-| `LatencyEDF` | 43.0 | |
+| `LatencyEDF` | 43.0 | 43.0, every instance 43 |
 | `LatencyEDFW` | 23.0 | 23.0, every instance 23 |
-| `LatencyTickWL` | 9.0 | |
+| `LatencyTickWL` | 8.3 | 8.3, 8 to 9 |
 | Escapement's port, hard kernel, `LatencyPico2` (v0.2.0) | 460.0 | 460.0, 459 to 462 |
 | Escapement's port, soft kernel, `LatencyPico2` (v0.2.0) | | 573.0, 571 to 573 |
-| Escapement's target for this core, `LatencyPico2` (933e71e) | 68.0 | |
+| Escapement's target for this core, `LatencyPico2` (933e71e) | 68.0 | 68.0, 68 to 69 (47c28b0) |
 
 The simulated figures are of 2026-12-15, the target's of 2026-12-22, the board's of
-2026-12-16. The SoC,
-simulated whole, and `tb-edfw --no-contention` agreed to the cycle at a tick of 150.
+2026-12-16, and of 2026-12-25 for `LatencyEDF`, `LatencyTickWL` and the target.
+`LatencyTickWL` gave 9.0 in the simulation of 2026-12-15; the image the board ran gives
+8.3 there too. The SoC, simulated whole, and `tb-edfw --no-contention` agreed to the
+cycle at a tick of 150.
 
 The SoC's figure for `LatencyEDF` went from 40.0 to 43.0 when the overrun handler
 moved the code, which shows how much placement matters without wait states.
@@ -392,7 +394,9 @@ Escapement's RISC-V port, built by its own Makefile (`make -C sw/edf port`), on
 
 On 2026-12-14, with one core, `SoakPico2` ran with `--set SoakLaunchCore1 0`, which
 skips its part between the cores, and gave 3 s, no error. `TaskWrapPico2` waits for
-the kernel clock's wrap, 2^30 us, some 18 minutes of simulated time, and was not run.
+the kernel clock's wrap, 2^30 us, some 18 minutes of simulated time, and was not run
+there; it ran on the board on 2026-12-25
+([below](#escapements-kernel-on-xh3edf-and-the-rest-again)).
 
 **The GPIO show the schedule right and the clock slow** (soc_sim, 2026-12-16, the
 SoC at 12.5 MHz, TIMER0's microsecond 12 and 13 cycles in turn). The periods of
@@ -562,6 +566,74 @@ The loop of 100,000 `DO LOOP` turns took 0.659 s with the Forth's data in the SR
 **What the board found.** The SDRAM's first controller read each word's second
 halfword twice: it took each beat of a burst a cycle late, a mistake the two SDRAM
 models of the simulation shared ([verification.md](verification.md#the-soc)).
+
+### Escapement's kernel on Xh3edf, and the rest again
+
+On 2026-12-25, the same board at 18.75 MHz. The bitstream is d71cc6f's, placed and
+routed at 22.30 MHz; the images are those of 26b0644, built against Escapement 47c28b0
+and escapement-forth 584c500, the commits `sw/deps.mk` pins.
+
+All of it had run in the night before, the images of Escapement's target for this core
+for the first time on the board, on a bitstream of 2026-12-22 from a branch that did not
+have `EDFCFG`'s bit 5 yet. The cycle counts were the same; the image of that bit failed
+there, and no other writes it. `TaskWrapPico2` on Xh3edf, nearly three hours, ran on that
+first bitstream alone.
+
+| Escapement's kernel on Xh3edf | Result |
+|---|---|
+| `LatencyPico2` | **68.0 cycles**, 68 to 69, as in the simulation; the same with `BUDGET=1` |
+| with `WINDOWS=1` | **39.0 cycles**, 38 to 41; with `BUDGET=1` too, 39 at every instance; both as the same images in the simulation |
+| with `BUDGET=1 UMODE=1` | 80.0 cycles, 79 to 80; with `WINDOWS=1` too, 49.0, 49 to 51 |
+| `SuspendPico2` | 252 cycles at every instance; 221 with `WINDOWS=1` |
+| `CheckEDF`, `CheckTBS`, `CheckTies`, `CheckOverrun`, `CheckOverrunStop`, with windows and without | pass |
+| `BudgetPico2`, with user mode or not, with windows or not | passes: task 0 45,062 to 45,076 cycles over the four images |
+| `UserPico2`, with windows and without | Done 1, Errors 0 |
+| `WindowsPico2`, with user mode or not | 4 rounds, the deepest nesting in each, no register changed, no overflow |
+| `LiveTasksPico2`, 20 s, with windows and without | 784 tasks created, 782 deleted, none late nor due after its deletion |
+| `IPCPico2`, `FIFOCoresPico2`, `StackGuardPico2` | pass `pico2_check.py`'s criteria |
+| `TaskWrapPico2`, past its clock's 2^30 at 2 h 23 min, the tick being 8 us | the probe toggled at each of its 400 s, 21 times before and 4 after |
+
+`pico2_check.py`'s `LiveTasksPico2` wants so many instances a second of the kernel's own
+time, whose tick is 8 us here: 20 s are 2.5 of them. `SoakPico2` cannot be judged on
+this target: its watchdog, 3 s of real time, resets the SoC before its second heartbeat,
+8 s on, as Escapement's `docs/riscv.md` says; the image then starts again on the data
+the first start left, and counts errors that are not the kernel's. `TaskWrapPico2` was
+judged on its probe alone, read every 5 s here and every 2 s under the port's hard
+kernel (below): the pulses of its three other tasks are too short to be seen that way.
+
+| The rest | Result |
+|---|---|
+| `LatencyEDFW`, `LatencyEDF` | 23.0 and 43.0 cycles at every instance |
+| `LatencyTick`, `LatencyTickW`, `LatencyTickWL` | 40, 20 and 8 to 9 cycles from the arrival's tick |
+| `sw/edf`'s checks of the schedule, the overruns, the budgets and U-mode | pass |
+| `EDFCFG`'s bit 5, in an image of CSR accesses after part of `sim/unit/tb_edf_clear.v`, not kept in the repository: a release waiting and one kept, left by a write of 0 and by the clear of another slot, then cleared; one kept behind an instance under way, cleared | `EDFCFG` reads as in the bench, the instance under way stays |
+| `SoakEDF`, an hour | 3,601 s without error; `SoakEDFHang` and `SoakEDFForce` reset by the watchdog |
+| `SoakEDF` halted 10 s by the debugger | the watchdog paused with it: the marker unchanged, and 5 s counted in the 5 s after |
+| `GpioCheck` without a finger, `PwmCheck`, `SpiCheck` without the jumper, `DeviceTask`, `DeviceTaskW` | pass; 84 and 64 cycles from the pin to the task |
+| `MemCheck`, `MemAll`, `MemDual` | 0 errors, every word of the SDRAM; 275 passes of each core |
+| Booting from the flash, `SAVE`, `UNSAVE` | pass, the flash left blank where it was |
+| Escapement's port: `LatencyPico2`, `SuspendPico2` | 460.0 and 540 cycles; the soft kernel 573.0 and 560 |
+| The port's `IPCPico2`, `SoakPico2` for 30 s, `FIFOCoresPico2`, `StackGuardPico2`, both kernels | pass |
+| `TaskWrapPico2`, the port's hard kernel, past its clock's 2^30 at 17 min 54 s | the probe toggled at each of its 50 s, 21 times before and 5 after |
+| `LitmusPico2`, 20 s | 445,660 rounds of each test, none weak |
+| `UARTEchoPico2` | 1,675 bytes sent back unchanged, no overrun |
+| `UARTSendersPico2`, 10 s of the port once open | 7,038 lines of a and 8,406 of b, every one whole between the first and the last, which the capture cuts; at the full rate |
+| The Forth in U-mode: its session, its trace, its faults | pass, but for the differences below |
+| A step across the KEEP `mret` that launches a slot's task | stops on the task's first instruction, in U-mode; the console then answers, no overrun |
+| The Forth in M-mode with its events | a word signaled each millisecond runs once in the 5 ms of its server: 4,000 times in 20 s beside three slots, no overrun; a stuck one cut at 530 us |
+| The core halted 10 s, `tk 1 every` running | the unit's time stands still, no overrun |
+
+`tools/check_forth.py` types its sessions into the board as into the simulation, and
+reports an error where the board cannot do as the simulation: the greeting is sent
+before the serial port is given back, nobody holds FIRE1, and in the trace the page's
+clock comes before the event that says what ran before is unknown, the board running for
+longer than 50 ms when it is asked. Its session of the pins (`--pins`) judges the PWM on
+`soc_sim`'s log of the pins, which the board does not give, and was not judged here.
+`tools/check_uart.py` compares the lines `UARTSendersPico2` queued with those on the
+port, which is given back after the first ones left: only the lines were judged here.
+
+What needs a hand was not run again: the web page, FIRE1, the jumper of SPI0. Nor was
+the I2C.
 
 ### Not run on the board
 

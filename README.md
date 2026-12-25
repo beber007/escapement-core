@@ -47,8 +47,9 @@ real-time kernel in hardware.**
 
 <sub>The RP2350's figures were measured on a Pico 2 under Escapement's hard kernel
 (Escapement's `docs/riscv.md`, 2026-11-06). The 23 cycles were measured on a ULX3S 85F
-board (2026-12-16); the 9 cycles come from the simulation of the same SoC. All four
-are in [docs/results.md](docs/results.md).</sub>
+board (2026-12-16); the 9 cycles come from the simulation of the same SoC (2026-12-15);
+the image run on the board on 2026-12-25 gave 8.3, there and in the simulation. All are
+in [docs/results.md](docs/results.md).</sub>
 
 ## Why it works
 
@@ -100,9 +101,10 @@ Cycles from a task's arrival to its first instruction:
 | Xh3edf and register windows | bench | 22.0 |
 | Xh3edf and register windows | ULX3S | 23.0 |
 | The same, released one tick early | bench | 8.3 |
+| The same, released one tick early | ULX3S | 8.3 |
 
 The bench (`sim/rp2350`) models the RP2350's bus and its wait states; the SoC has no
-wait states, so the two differ by about a cycle. All figures move by up to about 2.5
+wait states, so the two can differ by about a cycle. All figures move by up to about 2.5
 cycles depending on where the code sits in memory. On an ECP5 FPGA, Xh3edf without its
 budgets added about 9,100 logic cells to the core and cost 20 % of its maximum frequency
 (2026-12-13).

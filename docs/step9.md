@@ -325,9 +325,11 @@ Found on 2026-12-21 (#4) and checked against Escapement's main of 2026-12-22:
 - Section 2, *Ties*: of two tasks of one deadline released together, the hard kernel
   runs the one created first, the unit the one of the higher slot, so the one created
   last (Escapement's `docs/api.md`, "On escapement-core's Hazard3").
-- Section 4: none of `sw/edf`'s four checks was rewritten on Escapement's API, and the
-  target has not run on the ULX3S. The model's scripts were replayed on the unit
-  instead, its rule of ties among them; they do not run the target's own handler.
+- Section 4: `sw/edf`'s checks of the schedule and of the overruns came over the
+  target only on 2026-12-24 (`make -C sw/edf checks`), and the target first ran on the
+  ULX3S in the night after (results.md, "On the board"). Before, the model's scripts were
+  replayed on the unit instead, its rule of ties among them; they do not run the
+  target's own handler.
 - Section 4, *Before a merge*: a run on `tb-edf` is reported for PR 3 alone, those on
   `soc_sim` for each.
 - Section 6: `sw/edf/Escapement.h` goes once the Forth here is on the target too, as it

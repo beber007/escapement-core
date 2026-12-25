@@ -287,9 +287,10 @@ Escapement's soft kernel into `sw/edf/build-port-soft/`; they load the same way.
 
 ## 10. The pins: interrupts, PWM and SPI
 
-Not run on the board yet (2026-12-17): the expected results are the simulation's
-(README.md, "The pins"). The three images carry their own trap handler and print a
-line on the console; `--dump Results` reads the same from the SRAM.
+The expected results are the simulation's (README.md, "The pins"); the board gave them
+on 2026-12-17 and 2026-12-25 ([docs/results.md](../docs/results.md#on-the-board)). The
+three images carry their own trap handler and print a line on the console; `--dump
+Results` reads the same from the SRAM.
 
 **The pins' interrupts.** `GpioCheck.elf` drives GPIO 2, which lights led 2 a few times,
 then waits 3 s for FIRE1:

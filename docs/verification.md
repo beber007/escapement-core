@@ -424,12 +424,13 @@ evidence is that every image of the benches gives the same cycles as before
 
 ## The board
 
-[fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) is the procedure, nine steps from the
-bitstream to Escapement's port on two cores. It adds what only hardware can check:
-the debugger's halt and reset against the watchdog, a single step across a KEEP
-`mret`, the time stopped under a halt, the pins. On 2026-12-16 every step passed at
-12.5 MHz and at 18.75 MHz, except step 7, the I2C, not run
-([results.md](results.md#on-the-board)).
+[fpga/BOARD-CHECKS.md](../fpga/BOARD-CHECKS.md) is the procedure, eleven steps from the
+bitstream to the flash and the SDRAM. It adds what only hardware can check: the
+debugger's halt and reset against the watchdog, a single step across a KEEP `mret`, the
+time stopped under a halt, the pins. On 2026-12-16 every step passed at 12.5 MHz and at
+18.75 MHz, except step 7, the I2C, not run ([results.md](results.md#on-the-board)). On
+2026-12-25 they passed again at 18.75 MHz, with Escapement's kernel on Xh3edf besides,
+but the I2C and what needs a hand on the board, not run again.
 
 ## Not verified
 
@@ -440,8 +441,9 @@ the debugger's halt and reset against the watchdog, a single step across a KEEP
   simulation only, against the models.
 - **The pins' timing on hardware.** No logic analyser has been put on `TaskLEDPico2`
   and `TestTimerEventPico2`.
-- **The kernel clock's wrap in Escapement's port** (`TaskWrapPico2`), some 18 minutes
-  of simulated time.
+- **The kernel clock's wrap in simulation, and under the port's soft kernel**
+  (`TaskWrapPico2`), some 18 minutes of simulated time. On the board, the port's hard
+  kernel and Escapement's kernel on Xh3edf have passed it (docs/results.md, 2026-12-25).
 - **The watchdog against U-mode.** PMP region 3 lets a Forth word reach the watchdog,
   so a soak of the U-mode Forth does not by itself show that the watchdog cannot be
   stopped.

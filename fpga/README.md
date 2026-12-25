@@ -554,7 +554,7 @@ fpga/build-sim/soc_sim sw/edf/build-port/LatencyPico2.elf
   `sw/edf/build-port-soft/`.
 - `make -C sw/edf target` builds Escapement's target for this core instead, which leaves
   the scheduling to Xh3edf, into `sw/edf/build-port-xh3edf/`. Its `LatencyPico2` takes
-  68 cycles in the simulation where the port takes 460.0; it has not run on the board.
+  68 cycles where the port takes 460.0, in the simulation and on the board.
 
 **What a slower clock changes.** The kernel's own delays are cycles, and the SoC
 runs 18.75 to the microsecond where a Pico 2 runs 150.
@@ -634,6 +634,10 @@ The board found three faults, none in the core's scheduling: the scheduler's tim
 ran on while the debugger halted the core (fixed); OpenOCD crashed at `reset halt`
 on core 1's target (worked around in `ulx3s.cfg`); and a step from a hardware
 breakpoint stops on the same instruction until the breakpoint is removed.
+
+On 2026-12-25 the steps passed again, but the I2C and what needs a hand on the board, not
+run again, with Escapement's kernel on Xh3edf besides: 68.0 cycles, 39.0 with the
+windows.
 
 [docs/results.md](../docs/results.md#on-the-board) has every step's result, the
 commits each run was built from, and what was not run.
