@@ -161,7 +161,7 @@ commit `sw/deps.mk` names:
 
 ```sh
 git clone https://github.com/beber007/escapement-forth ~/projects/escapement-forth
-git -C ~/projects/escapement-forth checkout 584c500ca21162a6683a0145c6726f269030ac8b
+git -C ~/projects/escapement-forth checkout ac418d7c4e6493510e8f1900c266c3049a691653
 make -C sw/forth
 fpga/build-sim/soc_sim sw/forth/build/forth.elf --console --cycles 4000000000
 ```

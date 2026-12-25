@@ -44,7 +44,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 | Tool | Does |
 |---|---|
 | `fpga_run.py ELF` | runs an image on the board through OpenOCD and prints its results as the bench does. `--seconds S`, `--symbol NAME`, `--dump NAME WORDS`, `--board BOARD` (ulx3s by default). The bitstream must be loaded first (`make -C fpga prog`). It prints the commits of this repository, Escapement and escapement-forth beside the results. |
-| `sim_check.sh [--mutants]` | runs the checks that need no board, but those [docs/verification.md](../docs/verification.md#the-layers) says are run by hand, against the pinned versions, and stops at the first that fails. Some 40 minutes on the Mac. |
+| `sim_check.sh [--mutants]` | runs the checks that need no board, but those [docs/verification.md](../docs/verification.md#the-layers) says are run by hand, against the pinned versions, and stops at the first that fails. Some 50 minutes on the Mac. |
 | `xh3edf_replay.sh [DIR] [SETTLE]` | replays Escapement's scripts of its model of the unit on `hazard3_edf.v`, in some 12 seconds ([docs/verification.md](../docs/verification.md#escapements-model-of-the-unit)) |
 | `edf_mutants.sh [NAME...]` | injects faults into the unit and the windows, one at a time, and reports each as caught or missed ([docs/verification.md](../docs/verification.md#mutants)). All of them by default; some ten minutes each. |
 | `fmax.sh [SEED...]` | places and routes the core alone on an ECP5, without Xh3edf, with it, and with windows, and prints cells and maximum frequency ([docs/results.md](../docs/results.md#cost)). Needs `OSS_CAD`, the path of YosysHQ's OSS CAD Suite. |

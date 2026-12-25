@@ -97,7 +97,9 @@ Cycles from a task's arrival to its first instruction:
 | Escapement, hard kernel, EDF in software, RP2350's Hazard3 core | Pico 2 | 474 |
 | The same on the RP2350's Cortex-M33 core | Pico 2 | 371 |
 | The same, Escapement v0.2.0, unchanged, on the SoC | ULX3S | 460.0 |
-| Xh3edf | bench | 43.9 |
+| Escapement's kernel on Xh3edf, experimental | ULX3S | 68.0 |
+| The same, with register windows | ULX3S | 39.0 |
+| Xh3edf, under the test kernel | bench | 43.9 |
 | Xh3edf and register windows | bench | 22.0 |
 | Xh3edf and register windows | ULX3S | 23.0 |
 | The same, released one tick early | bench | 8.3 |
@@ -114,16 +116,21 @@ verified.
 
 ## Status
 
-Version 0.1. The scheduler, register windows, budgets and U-mode support are built,
+Version 0.2. The scheduler, register windows, budgets and U-mode support are built,
 verified in simulation, and run on a ULX3S 85F at 18.75 MHz, the SoC's clock (and
-earlier at 12.5 MHz). Every check in `fpga/BOARD-CHECKS.md` passed on the board, the I2C
-with a Grove hub's SHT4x on 2026-12-17. The board matched the simulated cycle
-counts, and found one bug the simulation could not: the scheduler's clock kept running
-while the debugger halted the core. It now stops.
+earlier at 12.5 MHz). Escapement's own kernel runs on the scheduler, still experimental:
+68.0 cycles on the board, 39.0 with the register windows. The steps of
+`fpga/BOARD-CHECKS.md` passed on the board, but the pins' timing under a logic analyser,
+not done; the I2C passed from the Forth, with a Grove hub's SHT4x, ADXL345 and display,
+on 2026-12-17. The board matched the simulated cycle counts, and found one bug the
+simulation could not: the scheduler's clock kept running while the debugger halted the
+core. It now stops.
 
 The test kernel over Xh3edf (`sw/edf`) does not implement these parts of Escapement: the
 (m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event descriptors,
 deleting tasks at run time, the second core, and the FIFO queues and buffers.
+Escapement's kernel on Xh3edf has the event descriptors, the live tasks, the second core,
+the queues and the buffers.
 Escapement's own RISC-V port, which has all of them but the power-aware kernel, runs on
 the SoC unchanged, with scheduling in software.
 
@@ -145,7 +152,7 @@ either may change as much as needed, up to rewriting the kernel for this core.
 |---|---|
 | [`hazard3/`](hazard3) | Hazard3 at its tag v1.0-rc1, with the two fixes the RP2350 carries, the scheduler (`hdl/hazard3_edf.v`) and the register windows. Each file changed says so in its header. |
 | [`sim/rp2350/`](sim/rp2350) | The bench: one core configured as the RP2350's, on a model of the chip's bus and peripherals, simulated with CXXRTL. |
-| [`sim/unit/`](sim/unit), [`sim/fmax/`](sim/fmax) | A unit bench of the scheduler under a debugger's halt; a wrapper to place and route the core alone. |
+| [`sim/unit/`](sim/unit), [`sim/fmax/`](sim/fmax) | Unit benches of the scheduler: under a debugger's halt, the clear of a slot's releases, Escapement's scripts of its model; a wrapper to place and route the core alone. |
 | [`sw/edf/`](sw/edf) | The test kernel over Xh3edf, with part of Escapement's API, and the test images. |
 | [`sw/forth/`](sw/forth) | Escapement Forth's platform for the SoC. |
 | [`fpga/`](fpga) | The two-core SoC, its simulation (`soc_sim`), and the ULX3S board files. |

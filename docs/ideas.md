@@ -396,8 +396,10 @@ The rules that follow from it:
   ([ROADMAP.md](../ROADMAP.md), step 10).
 - **The target for this core lives in Escapement**, on its main since 2026-12-20. Its CI
   builds it and runs its kernel on a model of the unit; `tools/sim_check.sh` here runs
-  one of its images on the simulated SoC.
-- **The Forth moves to Escapement v0.2 before #65.**
+  its `LatencyPico2`, six checks over its kernel and the Forth on it on the simulated
+  SoC.
+- **escapement-forth is still to move to Escapement v0.2.** #65's events came first, on
+  2026-12-24.
 - **Not in the Forth:** the soft, power-aware or DMS kernels.
 
 [ROADMAP.md](../ROADMAP.md) gives the order of the work across the three.

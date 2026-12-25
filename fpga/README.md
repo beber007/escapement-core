@@ -259,6 +259,9 @@ make -C fpga SOC_KHZ=12500 TICK_US=10             # the first board runs' clock
 make -C sw/edf -B fpga SOC_KHZ=12500 TICK_US=10   # -B: the images do not follow it
 ```
 
+`sw/forth` takes a tick of 150 cycles alone, that of Escapement's kernel under it, and
+refuses another: at 12.5 MHz, `TICK_US=12`.
+
 `clock.mk` refuses a tick that is not a whole number of cycles, and a clock that does
 not divide 150 MHz. The tools take `SOC_KHZ` from the environment.
 

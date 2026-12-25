@@ -1,6 +1,6 @@
 # History
 
-How escapement-core came to its first version, day by day: what was built, what was
+How escapement-core came to its first version, 0.1.0, day by day: what was built, what was
 decided, what was found, and the figures that later ones replaced. The reference
 pages describe the current state only; this page keeps the path.
 [CHANGELOG.md](../CHANGELOG.md) lists what each version holds.

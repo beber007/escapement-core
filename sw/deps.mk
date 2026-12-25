@@ -9,12 +9,11 @@
 #
 # ESCAPEMENT_REF: Escapement's main of 2026-12-24, past v0.2.0 for KERNEL=XH3EDF, its
 # target for this core, with BUDGET=1, WINDOWS=1 and UMODE=1, which sw/forth takes.
-# FORTH_REF: escapement-forth's main of 2026-12-24, whose src/forth.h lets a platform cut
-# the dictionary and put its names and entries in the SDRAM, and which has the words run
-# on an event.
+# FORTH_REF: escapement-forth's v0.3, whose src/forth.h lets a platform cut the dictionary
+# and put its names and entries in the SDRAM, and which has the words run on an event.
 
 ESCAPEMENT_REF ?= 47c28b0563f6d0b62bcb25d8026e0259f5f13cb0
-FORTH_REF      ?= 584c500ca21162a6683a0145c6726f269030ac8b
+FORTH_REF      ?= ac418d7c4e6493510e8f1900c266c3049a691653
 
 # $(call deps_check,name,checkout,ref): empty if the checkout is at ref with nothing
 # changed in its tracked files, else what is wrong.
