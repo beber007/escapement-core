@@ -51,6 +51,17 @@ four side by side: 4 h 23 in all on 2026-12-18, the longest job 66 minutes, ever
 caught. The three of `EDFCFG`'s clear, on the unit bench, take an eighth. It compiles
 with xPack's GCC 15.2, as xPack has no GCC 16; the figures published are from GCC 16.2.
 
+On a branch or a pull request, the CI does not run again a job that passed there, or on
+the branch it targets, with the same files and the same image of the runner: the
+bitstream after a change of the documentation, the benches or most tools, the checks
+after a change of Markdown alone. A merge does not see what passed on the pull request:
+it runs a job, unless the branch it goes to, or `main`, had passed it on the same files.
+`tools/ci_inputs.sh` lists what each reads, and the CI deletes the other files before it
+runs one, so that a file missing from a list fails the job. GitHub forgets what passed
+after 7 days without a read, or sooner if it lacks room: the job is then run again. On
+Mondays, on `main` alone, and by hand, both run whatever passed before, and so does a job
+that is run again.
+
 ## The schedule against EDF
 
 `sw/edf/CheckEDF.c` runs six periodic tasks with deadlines no longer than their

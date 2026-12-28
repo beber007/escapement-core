@@ -54,6 +54,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 
 | Tool | Does |
 |---|---|
+| `ci_inputs.sh JOB` | lists the files the CI's `bitstream` or `checks` reads; `--key` hashes them, so that the CI skips a job that already passed on them ([docs/verification.md](../docs/verification.md#the-layers)) |
 | `listfiles` | expands a `.f` file list into source paths, for the Makefiles |
 | `rom_vh.py BIN WORDS` | writes a binary as the case items of the SoC's ROM (`fpga/soc_rom.v`) |
 | `mkflash.py ELF OUT` | makes a boot image of an image of the SoC, for the flash at 0x400000 ([fpga/README.md](../fpga/README.md#booting-from-the-flash)) |
