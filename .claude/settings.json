@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "review-method": {
+      "source": {
+        "source": "github",
+        "repo": "beber007/review-method",
+        "ref": "4a076e5098068647dfab3b2f548ae97287eead8e"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "review-method@review-method": true
+  }
+}
