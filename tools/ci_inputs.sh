@@ -23,7 +23,7 @@ inputs() {   # git ls-files's options, then the job
 			tools/ci_inputs.sh .github/workflows/sim.yml .github/actions/deps \
 			':!*.md' ':!fpga/test' ':!fpga/soc_sim.cpp' ;;
 	checks)
-		git ls-files $1 -- . ':!*.md' ;;
+		git ls-files $1 -- . ':!*.md' ':!docs/images' ;;
 	*)
 		echo "ci_inputs.sh: no job $2" >&2; exit 2 ;;
 	esac
