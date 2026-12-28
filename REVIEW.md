@@ -55,16 +55,16 @@ there, report every one, since its plain style is part of what it is reviewed fo
 
 ## How deep, by risk
 
-- **Standard**, one run: a change of nothing but these, with or without Markdown: the
-  images that check or measure (in `sw/edf`, each `.c` and `.S` but `edf.c` and
-  `edf_a.S`), the benches (`sim/unit/`, `fpga/test/`, `sim/rp2350/` but
-  `config_rp2350.vh`), the simulator (`fpga/soc_sim.cpp`), the tools but `listfiles` and
-  `rom_vh.py`, and the CI.
+- **Standard**, one run: a change of nothing but these, with or without Markdown or the
+  pictures of `docs/images`: the images that check or measure (in `sw/edf`, each `.c`
+  and `.S` but `edf.c` and `edf_a.S`), the benches (`sim/unit/`, `fpga/test/`,
+  `sim/rp2350/` but `config_rp2350.vh`), the simulator (`fpga/soc_sim.cpp`), the tools
+  but `listfiles` and `rom_vh.py`, and the CI.
 - **Deep**, three runs: anything else, above all what goes into the core, the kernel,
   the Forth's platform or the bitstream. `sim/rp2350/config_rp2350.vh`, the parameters
   of both cores, and the pins of `sw/deps.mk` do.
-- **Documentation alone**, a change of Markdown files only: one run, then one run on
-  its fixes.
+- **Documentation alone**, a change of nothing but Markdown files and the pictures of
+  `docs/images`: one run, then one run on its fixes.
 
 ## Commands a review may run
 
