@@ -7,7 +7,7 @@ through the project.
 
 | | Page | Kind |
 |---|---|---|
-| 1 | [The overview](../README.md) | what the project is and its results in short |
+| 1 | [The overview](../README.md) | what the project is, and its main figures |
 | 2 | [Getting started](getting-started.md) | tutorial: build the simulators and measure the latency, without a board |
 | 3 | [Architecture](architecture.md) | explanation: the parts and how they fit |
 | 4 | [The scheduler unit](edf.md) | explanation: why a task can be a handler, the unit, register windows, early release, budgets |

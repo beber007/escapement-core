@@ -4,6 +4,7 @@ Every figure measured on escapement-core, with its date, its platform and the wa
 was taken. [verification.md](verification.md) says how correctness was checked; this
 page is about cycles, cells and megahertz.
 
+- [In short](#in-short)
 - [How the figures are taken](#how-the-figures-are-taken)
 - [Calibration of the bench](#calibration-of-the-bench)
 - [Where the cycles go in software](#where-the-cycles-go-in-software)
@@ -11,6 +12,32 @@ page is about cycles, cells and megahertz.
 - [Cost](#cost)
 - [Escapement's port on the simulated SoC](#escapements-port-on-the-simulated-soc)
 - [On the board](#on-the-board)
+
+## In short
+
+Cycles from a task's arrival to its first instruction:
+
+| Kernel and core | Where measured | Cycles |
+|---|---|---:|
+| Escapement, hard kernel, EDF in software, RP2350's Hazard3 core | Pico 2 | 474 |
+| The same on the RP2350's Cortex-M33 core | Pico 2 | 371 |
+| Escapement v0.2.0, hard kernel, EDF in software, unchanged, on the SoC | ULX3S | 460.0 |
+| Escapement's kernel on Xh3edf, experimental | ULX3S | 68.0 |
+| The same, with register windows | ULX3S | 39.0 |
+| Xh3edf, under the test kernel | bench | 43.9 |
+| Xh3edf and register windows | bench | 22.0 |
+| Xh3edf and register windows | ULX3S | 23.0 |
+| The same, from the tick of the arrival | bench, ULX3S | 20.0 |
+| The same, released one tick early | bench, ULX3S | 8.3 |
+
+The last two rows count from the tick of the arrival, the others from the idle loop's
+last timestamp before the task. The bench (`sim/rp2350`) models the RP2350's bus and its
+wait states, and the SoC has none: on the scheduler's path, the two can differ by about
+a cycle.
+
+The Pico 2's figures were measured under Escapement's hard kernel (its `docs/riscv.md`,
+2026-11-06). Those of the ULX3S are of 2026-12-16 and 2026-12-25; the bench's are of
+2026-12-13 and 2026-12-15. The sections below give each with its method.
 
 ## How the figures are taken
 
@@ -226,11 +253,11 @@ optimised away and every path runs from register to register.
 | with Xh3edf, 8 slots | 15.80, 16.15, 15.65 | 21,903 | 3,336 | 0 |
 | with Xh3edf and 16 windows | 16.44, 16.33, 16.31 | 22,070 | 3,352 | 2 |
 
-- **Area.** Xh3edf adds about 9,100 logic cells and 1,500 flip-flops: about two thirds
+- **Area.** Xh3edf adds about 9,100 logic cells and 1,500 flip-flops: about 70 %
   more cells and four fifths more flip-flops. Most of it is 8 slots of four 32-bit
   registers, three comparisons with the time per slot, and the selection's chain of 8
   deadline comparisons.
-- **Frequency.** It lowers the maximum frequency by 20 % on the mean of three seeds;
+- **Frequency.** It lowers the maximum frequency by about 20 % on the mean of three seeds;
   the seeds alone vary by up to 4 %. Before the total bandwidth server it was 11 to
   12 % (17.9 MHz). The server's own paths are not the cause: with its two comparisons
   with the time taken from registers instead, the unit made 16.45, 15.71 and 15.52

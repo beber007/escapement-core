@@ -51,6 +51,7 @@ its task on the RP2350's Hazard3, becomes interrupt arbitration, some 22 cycles.
 | `sw/edf/` | the kernel over Xh3edf and the test images | [sw/edf/README.md](../sw/edf/README.md) |
 | `sw/forth/` | Escapement Forth's platform for the SoC | [sw/forth/README.md](../sw/forth/README.md) |
 | `sim/rp2350/` | the bench | [sim/rp2350/README.md](../sim/rp2350/README.md) |
+| `sim/unit/`, `sim/fmax/` | unit benches of the scheduler; a wrapper to place and route the core alone | [sim/README.md](../sim/README.md) |
 | `fpga/` | the SoC, its simulation, the board | [fpga/README.md](../fpga/README.md) |
 | `tools/` | the checkers and runners | [tools/README.md](../tools/README.md) |
 

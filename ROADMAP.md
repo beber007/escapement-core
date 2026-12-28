@@ -26,6 +26,37 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 
 The step numbers are those the code's comments and the commit messages use.
 
+### What works, and what is missing
+
+The scheduler, register windows, budgets and U-mode support are built,
+verified in simulation, and run on a ULX3S 85F at 18.75 MHz, the SoC's clock (and
+earlier at 12.5 MHz). Escapement's own kernel runs on the scheduler, still experimental:
+68.0 cycles on the board, 39.0 with the register windows. The steps of
+[fpga/BOARD-CHECKS.md](fpga/BOARD-CHECKS.md) passed on the board, but the pins' timing
+under a logic analyser, not done; the I2C passed from the Forth, with a Grove hub's
+SHT4x, ADXL345 and display, on 2026-12-17. The board matched the simulated cycle counts,
+and found one bug the simulation could not: the scheduler's clock kept running while the
+debugger halted the core. It now stops.
+
+The test kernel over Xh3edf (`sw/edf`) does not implement these parts of Escapement: the
+(m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event descriptors,
+deleting tasks at run time, the second core, and the FIFO queues and buffers.
+Escapement's kernel on Xh3edf has the event descriptors, the live tasks, the second core,
+the queues and the buffers.
+Escapement's own RISC-V port, which has all of them but the power-aware kernel, runs on
+the SoC unchanged, with scheduling in software.
+
+The SoC boots from the board's flash and uses its 32 MiB SDRAM through a cache;
+Escapement Forth keeps its data there and saves its dictionary to the flash. A pin's
+edge can release a task of the kernel.
+
+## Aim
+
+The aim is the most efficient result, so neither the core nor the kernel is frozen:
+either may change as much as needed, up to rewriting the kernel for this core.
+[docs/ideas.md](docs/ideas.md) collects the changes under consideration, and
+[docs/beyond.md](docs/beyond.md) the six ideas the design started from.
+
 ## The steps to come
 
 ### 4. Starting from the flash
