@@ -3,8 +3,9 @@
 #
 # The checks that need no board, but those docs/verification.md, "The layers", says are
 # run by hand, from a clean tree, against the versions sw/deps.mk pins (STRICT=1): what
-# the CI runs on each push to main or integration and on each pull request, and what a
-# release asks before its tag.
+# the CI runs on each push to main or integration and on each pull request, unless it
+# passed there on the same files (tools/ci_inputs.sh), and what a release asks before its
+# tag.
 #
 #   tools/sim_check.sh [--mutants]     # some 50 min; with the mutants, hours more
 #
