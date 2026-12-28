@@ -37,7 +37,7 @@ a cycle.
 
 The Pico 2's figures were measured under Escapement's hard kernel (its `docs/riscv.md`,
 2026-11-06). Those of the ULX3S are of 2026-12-16 and 2026-12-25; the bench's are of
-2026-12-13 and 2026-12-15. The sections below give each with its method.
+2026-12-15. The sections below give each with its method.
 
 ## How the figures are taken
 
