@@ -11,14 +11,14 @@ name: sim
 #
 # The two long jobs skip their work when they already passed on the same inputs, which
 # tools/ci_inputs.sh lists: for the bitstream, what it is built from; for the checks,
-# every file but the Markdown. A job that passes leaves its log in GitHub's cache under
-# the hash of its inputs and the version of the runner's image, whose compiler builds the
-# simulators. A run reads the caches of its own branch, of main and, on a pull request,
-# of the branch it targets; a merge does not read the pull request's. GitHub drops a cache
-# not read for 7 days, or sooner if the repository's are over their limit: the job then
-# works again. On Mondays, on main alone, and by hand, both work whatever the cache holds,
-# and so does a job that is run again. A failure then leaves the cache as it was: a push
-# of the same inputs goes on skipping.
+# every file but the Markdown and docs/images. A job that passes leaves its log in
+# GitHub's cache under the hash of its inputs and the version of the runner's image,
+# whose compiler builds the simulators. A run reads the caches of its own branch, of
+# main and, on a pull request, of the branch it targets; a merge does not read the pull
+# request's. GitHub drops a cache not read for 7 days, or sooner if the repository's are
+# over their limit: the job then works again. On Mondays, on main alone, and by hand,
+# both work whatever the cache holds, and so does a job that is run again. A failure
+# then leaves the cache as it was: a push of the same inputs goes on skipping.
 #
 # The tools (.github/actions/deps): the OSS CAD Suite of the date the Makefiles name,
 # and xPack's GCC for riscv-none-elf, both cached. xPack has no GCC 16: the figures
