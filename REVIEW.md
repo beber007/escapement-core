@@ -91,8 +91,9 @@ A review runs no tool that reaches a board, such as `tools/fpga_run.py`.
   `gh workflow run sim.yml --ref BRANCH -f mutants=true` runs them side by side, once
   the branch is pushed, with the other jobs again.
 
-Before a merge, the CI passes too: it runs `tools/sim_check.sh`, and builds the
-bitstream, which fails if the SoC misses its clock.
+Before a merge, the CI passes too: it runs `tools/sim_check.sh`, a job for each part,
+and builds the bitstream, which fails if the SoC misses its clock. It skips a job that
+already passed on the same files.
 
 ## Other reviewers
 
