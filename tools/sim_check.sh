@@ -7,7 +7,19 @@
 # passed there on the same files (tools/ci_inputs.sh), and what a release asks before its
 # tag.
 #
-#   tools/sim_check.sh [--mutants]     # some 50 min; with the mutants, hours more
+#   tools/sim_check.sh [PART...] [--mutants]   # some 50 min on the Mac; with the
+#                                              # mutants, hours more
+#
+# PART is one of those below, all of them by default; the CI runs each in a job of its
+# own, and never one left out of the matrix of .github/workflows/sim.yml. Not two at
+# once in one tree: they build into the same directories.
+#
+#   bench    the images on sim/rp2350's benches, and make -C fpga test: the unit alone
+#            and the blocks of the SoC
+#   soc      on soc_sim: the flash's boot, the pins, the masked sections, and
+#            Escapement's kernel
+#   memory   on soc_sim: the flash and the SDRAM from one core, the SDRAM from two
+#   forth    on soc_sim: the Forth
 #
 # ESCAPEMENT and FORTH name the checkouts of Escapement and escapement-forth, as for
 # make; they must be at the pinned commits. Each step's output goes to $LOG
@@ -19,7 +31,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LOG=${LOG:-$ROOT/sim-check.log}
 SIM=$ROOT/sim/rp2350
 SW=$ROOT/sw/edf
-MUTANTS=""; [ "${1:-}" = --mutants ] && MUTANTS=1
+PARTS=""; MUTANTS=""
+for a in "$@"; do
+	case "$a" in
+	bench|soc|memory|forth) PARTS="$PARTS $a" ;;
+	--mutants) MUTANTS=1 ;;
+	*) echo "sim_check.sh: no part or option $a" >&2; exit 2 ;;
+	esac
+done
 : > "$LOG"
 
 step() {
@@ -130,40 +149,65 @@ target() {
 		{ read -r max && [ "$max" -lt 100 ]; }
 }
 
-step "sw/edf, STRICT=1" make -C "$SW" -B STRICT=1 all fpga
-step "sim/rp2350's benches" make -C "$SIM"
-for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckOverrun CheckBudget; do
-	step "$i on tb-edf" image tb-edf $i
-done
-for i in CheckEDFW CheckTBSWL CheckBudgetWL UmodeCheck CheckUser; do
-	step "$i on tb-edfw" image tb-edfw $i
-done
-step "fpga's unit benches" make -C "$ROOT/fpga" test
-step "sw/forth, STRICT=1" make -C "$ROOT/sw/forth" -B STRICT=1
-step "soc_sim" make -C "$ROOT/fpga" sim
-step "the flash and the SDRAM on soc_sim" soc MemCheck
-step "both cores on the SDRAM, on soc_sim" dual
-step "booting from the flash on soc_sim" boot
-step "the pins on soc_sim" pins
-step "soc_sim --masking on known sections" masking
-step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
-step "Escapement's target on soc_sim" target
-step "the checks over Escapement's kernel, STRICT=1" make -C "$SW" -B STRICT=1 checks
-for i in CheckOverrun CheckOverrunStopW; do
-	step "$i over Escapement's kernel" over_target $i
-done
-for i in CheckEDF CheckEDFW CheckTBSW CheckTies; do
-	step "$i over Escapement's kernel" over_target $i LateReleases
-done
-step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
-	"${ESCAPEMENT:-$HOME/projects/escapement}/test/host/xh3edf"
-step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
-	"$ROOT/sim/unit/xh3edf"
-step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
-step "the Forth's trace on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --trace
-step "the Forth with events" make -C "$ROOT/sw/forth" -B STRICT=1 machine \
-	MEXTRA=-DFORTH_EVENTS MBUILD=build-e
-step "the Forth's events on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --events \
-	"$SOC" "$ROOT/sw/forth/build-e/forth.elf"
+# What several parts need, built once.
+IMAGES=""; SIMULATOR=""
+images() {
+	[ -n "$IMAGES" ] || step "sw/edf, STRICT=1" make -C "$SW" -B STRICT=1 all fpga
+	IMAGES=1
+}
+simulator() {
+	[ -n "$SIMULATOR" ] || step "soc_sim" make -C "$ROOT/fpga" sim
+	SIMULATOR=1
+}
+
+part_bench() {
+	images
+	step "fpga's unit benches" make -C "$ROOT/fpga" test
+	step "Escapement's model of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
+		"${ESCAPEMENT:-$HOME/projects/escapement}/test/host/xh3edf"
+	step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
+		"$ROOT/sim/unit/xh3edf"
+	step "sim/rp2350's benches" make -C "$SIM"
+	for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckOverrun CheckBudget; do
+		step "$i on tb-edf" image tb-edf $i
+	done
+	for i in CheckEDFW CheckTBSWL CheckBudgetWL UmodeCheck CheckUser; do
+		step "$i on tb-edfw" image tb-edfw $i
+	done
+}
+part_soc() {
+	images
+	simulator
+	step "booting from the flash on soc_sim" boot
+	step "the pins on soc_sim" pins
+	step "soc_sim --masking on known sections" masking
+	step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
+	step "Escapement's target on soc_sim" target
+	step "the checks over Escapement's kernel, STRICT=1" make -C "$SW" -B STRICT=1 checks
+	for i in CheckOverrun CheckOverrunStopW; do
+		step "$i over Escapement's kernel" over_target $i
+	done
+	for i in CheckEDF CheckEDFW CheckTBSW CheckTies; do
+		step "$i over Escapement's kernel" over_target $i LateReleases
+	done
+}
+part_memory() {
+	images
+	simulator
+	step "the flash and the SDRAM on soc_sim" soc MemCheck
+	step "both cores on the SDRAM, on soc_sim" dual
+}
+part_forth() {
+	step "sw/forth, STRICT=1" make -C "$ROOT/sw/forth" -B STRICT=1
+	simulator
+	step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
+	step "the Forth's trace on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --trace
+	step "the Forth with events" make -C "$ROOT/sw/forth" -B STRICT=1 machine \
+		MEXTRA=-DFORTH_EVENTS MBUILD=build-e
+	step "the Forth's events on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --events \
+		"$SOC" "$ROOT/sw/forth/build-e/forth.elf"
+}
+
+for p in ${PARTS:-bench soc memory forth}; do "part_$p"; done
 [ -n "$MUTANTS" ] && step "the mutants" sh "$ROOT/tools/edf_mutants.sh"
 echo "all ok"

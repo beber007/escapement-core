@@ -43,13 +43,14 @@ Every layer but the first and the last runs without a board, in `tools/sim_check
 the injected faults only with `--mutants`, and of the SoC's scripts `check_forth.py`
 alone; the others, `UpmpCheck.S` and some variants of the images are run by hand. The CI
 (`.github/workflows/sim.yml`) runs it on each push to `main` or `integration` and on
-each pull request, against the versions `sw/deps.mk` pins, and builds the ULX3S's
-bitstream, which fails if the SoC misses its clock: on the runner, on 2026-12-18, 2 h 38
-for the checks and 1 h 29 for the bitstream, its routing 81 minutes, where the Mac's
-takes 23, at 22.28 MHz for 18.75. The CI runs the mutants each Monday, in seven jobs of
-four side by side: 4 h 23 in all on 2026-12-18, the longest job 66 minutes, every mutant
-caught. The three of `EDFCFG`'s clear, on the unit bench, take an eighth. It compiles
-with xPack's GCC 15.2, as xPack has no GCC 16; the figures published are from GCC 16.2.
+each pull request, its four parts side by side, against the versions `sw/deps.mk` pins,
+and builds the ULX3S's bitstream, which fails if the SoC misses its clock: on the
+runner, on 2026-12-18, 2 h 38 for the checks, then in one job, and 1 h 29 for the
+bitstream, its routing 81 minutes, where the Mac's takes 23, at 22.28 MHz for 18.75. The
+CI runs the mutants each Monday, in seven jobs of four side by side: 4 h 23 in all on
+2026-12-18, the longest job 66 minutes, every mutant caught. The three of `EDFCFG`'s
+clear, on the unit bench, take an eighth. It compiles with xPack's GCC 15.2, as xPack
+has no GCC 16; the figures published are from GCC 16.2.
 
 On a branch or a pull request, the CI does not run again a job that passed there, or on
 the branch it targets, with the same files and the same image of the runner: the
@@ -59,8 +60,8 @@ the pull request: it runs a job, unless the branch it goes to, or `main`, had pa
 on the same files. `tools/ci_inputs.sh` lists what each reads, and the CI deletes the
 other files before it runs one, so that a file missing from a list fails the job. GitHub
 forgets what passed after 7 days without a read, or sooner if it lacks room: the job is
-then run again. On Mondays, on `main` alone, and by hand, both run whatever passed
-before, and so does a job that is run again.
+then run again. The run of Mondays, which is on `main`, and one started by hand do all
+the work whatever passed before, and so does a job that is run again.
 
 ## The schedule against EDF
 

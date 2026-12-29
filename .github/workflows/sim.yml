@@ -1,24 +1,25 @@
 name: sim
 
 # The checks that need no board (tools/sim_check.sh), against the versions sw/deps.mk
-# pins, on each push to main or integration and each pull request, and the ULX3S's
-# bitstream, which fails if the SoC misses its clock. The 31 mutants of
-# tools/edf_mutants.sh take some 9 hours, past a job's 6: they run in seven jobs of
-# four and one of the three EDFCFG's clear adds, on its unit bench, each Monday and by
-# hand. A mutant left out of the matrix is never run. A last job, Mondays and by hand,
-# builds against Escapement's and escapement-forth's main to show drift before a pin
-# moves; it never fails the run.
+# pins, a job for each of the script's parts, on each push to main or integration and
+# each pull request, and the ULX3S's bitstream, which fails if the SoC misses its clock.
+# The 31 mutants of tools/edf_mutants.sh take some 9 hours, past a job's 6: they run in
+# seven jobs of four and one of the three EDFCFG's clear adds, on its unit bench, each
+# Monday and by hand. A mutant left out of the matrix is never run. A last job, Mondays
+# and by hand, builds against Escapement's and escapement-forth's main to show drift
+# before a pin moves; it never fails the run.
 #
-# The two long jobs skip their work when they already passed on the same inputs, which
-# tools/ci_inputs.sh lists: for the bitstream, what it is built from; for the checks,
-# every file but the Markdown and docs/images. A job that passes leaves its log in
-# GitHub's cache under the hash of its inputs and the version of the runner's image,
-# whose compiler builds the simulators. A run reads the caches of its own branch, of
-# main and, on a pull request, of the branch it targets; a merge does not read the pull
-# request's. GitHub drops a cache not read for 7 days, or sooner if the repository's are
-# over their limit: the job then works again. On Mondays, on main alone, and by hand,
-# both work whatever the cache holds, and so does a job that is run again. A failure
-# then leaves the cache as it was: a push of the same inputs goes on skipping.
+# The checks and the bitstream skip their work when they already passed on the same
+# inputs, which tools/ci_inputs.sh lists: for the bitstream, what it is built from; for
+# the checks, every file but the Markdown and docs/images. A job that passes leaves its
+# log in GitHub's cache under the hash of its inputs and the version of the runner's
+# image, whose compiler builds the simulators. A run reads the caches of its own branch,
+# of main and, on a pull request, of the branch it targets; a merge does not read the
+# pull request's. GitHub drops a cache not read for 7 days, or sooner if the
+# repository's are over their limit: the job then works again. The run of Mondays, which
+# is on main, and one started by hand work whatever the cache holds, and so does a job
+# that is run again. A failure then leaves the cache as it was: a push of the same
+# inputs goes on skipping.
 #
 # The tools (.github/actions/deps): the OSS CAD Suite of the date the Makefiles name,
 # and xPack's GCC for riscv-none-elf, both cached. xPack has no GCC 16: the figures
@@ -56,16 +57,21 @@ env:
 
 jobs:
   sim:
-    name: Checks without a board
+    name: Checks without a board (${{ matrix.part }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 330
+    # On the slowest run of 2026-12-28, bench's steps summed to 1 h 49.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [bench, soc, memory, forth]   # all those of tools/sim_check.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Passed already on the same inputs?
         id: inputs
         run: |
           key=$(tools/ci_inputs.sh checks --key)   # apart: a failure stops here
-          echo "key=checks-${ImageVersion:?}-$key" >> "$GITHUB_OUTPUT"
+          echo "key=checks-${{ matrix.part }}-${ImageVersion:?}-$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         id: passed
         if: github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'pull_request')
@@ -77,11 +83,11 @@ jobs:
         run: tools/ci_inputs.sh checks --prune
       - uses: ./.github/actions/deps
         if: steps.passed.outputs.cache-hit != 'true'
-      - name: tools/sim_check.sh
+      - name: tools/sim_check.sh ${{ matrix.part }}
         if: steps.passed.outputs.cache-hit != 'true'
         env:
           LOG: ${{ github.workspace }}/sim-check.log
-        run: tools/sim_check.sh
+        run: tools/sim_check.sh ${{ matrix.part }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         if: steps.passed.outputs.cache-hit != 'true'
         with:
@@ -90,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
-          name: sim-check-log
+          name: sim-check-log-${{ matrix.part }}
           path: sim-check.log
 
   bitstream:
