@@ -18,7 +18,7 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | 4 | Starting from the flash | done |
 | 5 | The board's SDRAM | done |
 | 6 | Inputs and more peripherals | done |
-| 7 | The console over Bluetooth | planned |
+| 7 | The console over Bluetooth | on the board |
 | 8 | A Tiny Tapeout tile | planned |
 | 9 | All of Escapement on the core's scheduler | done, experimental |
 | 10 | Budgets, register windows and U-mode in Escapement's target | done, experimental |
@@ -82,14 +82,11 @@ The Forth drives the PWM and SPI0 with escapement-forth's `examples/pwm.fs` and
 
 ### 7. The console over Bluetooth
 
-As the Pico W's. The ULX3S's radio is an ESP32, wired to the FPGA by a serial line
-(`wifi_rxd` on K3, `wifi_txd` on K4). `top.v` would send the console to both the FTDI
-and the ESP32, the SoC unchanged. A small firmware on the ESP32 would offer the Pico
-W's Nordic UART service, the UUIDs that `web/view.js` of escapement-forth asks for,
-and pass the bytes both ways. The page's console, slots and timeline would work as they do
-over USB ([sw/forth/README.md](sw/forth/README.md#how-it-runs)). Its pins would not: over
-Bluetooth it waits for the console to send them unasked, as the Pico W's does, and the
-console here answers only when asked.
+Done, and used from the page on the board (2026-12-29). The ULX3S's ESP32 offers the Pico
+W's Nordic UART service, which escapement-forth's page looks for, and passes the console
+both ways ([esp32/README.md](esp32/README.md)). `fpga/soc_link.v` chooses between it and
+the USB port, which comes first. The Forth sends the pins unasked, as the page expects over
+Bluetooth.
 
 ### 8. A Tiny Tapeout tile
 
@@ -194,7 +191,6 @@ too, to see drift without failing.
 
 - #65's words run on an event in U-mode too, which takes event-driven tasks there from
   Escapement's kernel.
-- The console over Bluetooth (step 7).
 - Deadline-monotonic scheduling, then the soft kernel in hardware (step 11).
 - Escapement's #23 on the Hazard3; live tasks and `wfi` in the Forth.
 
