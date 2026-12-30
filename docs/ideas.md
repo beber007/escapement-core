@@ -313,8 +313,8 @@ What it needs, and risks:
 - `fpga/Makefile` lets core 1's configuration differ from core 0's by one line only;
   that check must allow `EDF_SLOTS` too.
 - The frequency: the selection compares every slot in one cycle. 4 slots instead of
-  8 changed nothing, but 16 was never built, and the worst of three seeds has 16 %
-  to spare above 18.75 MHz.
+  8 changed nothing, but 16 was never built, and the worst of three seeds has 12 %
+  to spare above 18.75 MHz (2026-12-30).
 - With register windows, 13 tasks at most can preempt each other, so with more than
   13 slots the kernel must refuse a set that could nest deeper.
 - Escapement's target for this core takes the unit at 8 slots: it refuses to build

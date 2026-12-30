@@ -334,6 +334,7 @@ frequencies are given they are seeds 1 to 3; the others are one seed.
 | the same at speed grade 7, the board's | | | | 24.46, 23.77, 24.08 | 2026-12-17 |
 | IO_BANK0's interrupts, the PWM, SPI0 | 47,738 (57 %) | 10,553 | 137 | 21.13, 21.24, 20.49 | 2026-12-17 |
 | two fixes, the arbiter and the QMI (verification.md) | 47,738 (57 %) | 10,553 | 137 | 22.86, 21.74, 21.92 | 2026-12-17 |
+| the console shared with the ESP32 | 48,623 (58 %) | 10,564 | 137 | 20.96, 21.79, 22.06 | 2026-12-30 |
 
 Notes on the rows:
 
@@ -351,16 +352,26 @@ Notes on the rows:
   register files 4.
 - **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
   core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
-- **The margin.** At 18.75 MHz the worst seed of the last row, 21.74 MHz, leaves 16 % of
+- **The margin.** At 18.75 MHz the worst seed of the last row, 20.96 MHz, leaves 12 % of
   margin. The board's chip is marked for speed grade 7, faster than the grade 6 the SoC
   is placed for, so the frequencies are on the safe side.
 - **The flash, the SDRAM and the pins** cost no path of their own: the critical paths
   stay in the cores, from a register file or the multiplier. The frequency moves with
   placement, 20.49 to 22.86 MHz for one logic within a day.
+- **The console shared with the ESP32.** The row also has what came since the one before,
+  the bit of `EDFCFG` that clears a slot's releases and the web page's leds. The SoC
+  without the ESP32's line, at 4edd59b, takes 48,542 cells (CI's run 52520249607,
+  2026-12-29): the line adds 81.
 - **The router.** `--router router2` was slower here: on U-mode alone, its three seeds
   still had thousands of wires overused after 100 minutes, where router1 finishes in
   under an hour, and they were stopped. router1 stays, though one of its seeds once
-  ran for hours without converging too.
+  ran for hours without converging too. With the ESP32's line two placements of six
+  were stopped (2026-12-29): the one with no `--seed`, slower and slower, after more than
+  an hour with 78,000 arcs left, for a reason not found; and seed 4, in a loop without
+  end. There a 0 and a 1 for two LUT inputs take the same wire from each other, X5/Y35/F7,
+  in all of the last 41,659 steps of the router's debug output. The SoC before, on seeds 2
+  to 5 and with none, routed each time. When the count of arcs left no longer falls, change
+  the seed. `fpga/ulx3s/board.mk` fixes seed 2, which routes in 20 minutes on an M1.
 
 **Three changes** took the SoC from 14.5 to about 16.8 MHz with no cycle added
 (2026-12-15). The critical path read in the netlist ran from the stack through the
