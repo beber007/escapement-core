@@ -39,6 +39,13 @@ assign hrdata = hrdata1 | hrdata2;
 
 integer errors = 0;
 
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{csn, sck, mosi, hready_resp, hresp} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 // A wait that never ends is a failure, not a bench that hangs.
 initial begin
 	#20_000_000;
@@ -47,7 +54,7 @@ initial begin
 end
 
 task check(input ok, input [8*56-1:0] what);
-	if (!ok) begin
+	if (ok !== 1'b1) begin   // an unknown too
 		errors = errors + 1;
 		$display("FAIL: %0s", what);
 	end

@@ -54,6 +54,14 @@ reg [31:0] rd_want  [0:3];
 reg        rd_hit   [0:3];   // a write landed on its word in its address phase
 
 integer cycles, n, k, b, errors, clashes, bypasses, reads;
+
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{d0_hready, d1_hready} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 reg [31:0] next [0:15];
 reg [31:0] seed;
 

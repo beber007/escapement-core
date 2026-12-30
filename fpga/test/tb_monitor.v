@@ -86,6 +86,14 @@ wire ready [0:1];
 assign ready[0] = hready0;
 assign ready[1] = hready1;
 
+// The modules' lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{hready0, hready1, hexokay0, hexokay1, pass0, pass1} ===
+                                   1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 initial begin
 	if (!$value$plusargs("cycles=%d", cycles)) cycles = 200000;
 	seed = 32'h2468ace1;
@@ -125,7 +133,7 @@ initial begin
 					st[c] = 5;
 				end
 				2: begin
-					if (okay[c] && val[c] != held[ctr[c]] + 1 && errors < 5) begin
+					if (okay[c] && val[c] !== held[ctr[c]] + 1 && errors < 5) begin
 						$display("cycle %0d: core %0d: sc.w of %0d held on counter %0d, at %0d",
 						         k, c, val[c], ctr[c], held[ctr[c]]);
 						errors = errors + 1;
@@ -198,7 +206,7 @@ initial begin
 		htrans[0] = 2'b00;
 		r = hrdata0;
 		$display("counter %0d: %0d, %0d sc.w held", c, r, held[c]);
-		if (r != held[c]) errors = errors + 1;
+		if (r !== held[c]) errors = errors + 1;
 	end
 	$display("%0d sc.w failed", failed);
 	if (errors == 0 && failed > 0)

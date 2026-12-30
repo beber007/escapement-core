@@ -121,7 +121,7 @@ initial begin
 	rd(EDFDONE); check("depth 1 after the claim", r[4:0], 1);
 	repeat (10) @(negedge clk);
 	rd(EDFRUN); run = r;
-	if (run == 0) begin
+	if ((run > 0) !== 1'b1) begin
 		$display("EDFRUN: 0 after 10 cycles, the budget does not count");
 		errors = errors + 1;
 	end
