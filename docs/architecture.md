@@ -53,6 +53,7 @@ its task on the RP2350's Hazard3, becomes interrupt arbitration, some 22 cycles.
 | `sim/rp2350/` | the bench | [sim/rp2350/README.md](../sim/rp2350/README.md) |
 | `sim/unit/`, `sim/fmax/` | unit benches of the scheduler; a wrapper to place and route the core alone | [sim/README.md](../sim/README.md) |
 | `fpga/` | the SoC, its simulation, the board | [fpga/README.md](../fpga/README.md) |
+| `esp32/` | the console over Bluetooth, on the board's ESP32 | [esp32/README.md](../esp32/README.md) |
 | `tools/` | the checkers and runners | [tools/README.md](../tools/README.md) |
 
 ## The core

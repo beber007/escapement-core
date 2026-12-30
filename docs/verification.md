@@ -367,6 +367,7 @@ its first differences.
 | `tb_monitor` | the cores increment shared counters with `lr.w` and `sc.w`; each counter must end equal to the `sc.w` that held on it. Core 1 reaches the counters through the SRAM's mirror, 64 KiB above: a write there must clear a reservation of the address below |
 | `tb_live1` | core 1 reset while its write waits in the SRAM or the arbiter: the write must not land |
 | `tb_uart` | the UART looped on itself: its bit time, FIFOs and interrupts |
+| `tb_link` | which of the USB's and the ESP32's lines the console listens to, for each state of both |
 | `tb_ticks` | `soc_ticks` at five clocks: 1,000 of its microseconds must take exactly `SOC_KHZ` cycles |
 | `tb_io` | IO_BANK0's levels and edges, their enables and the interrupt line, against the pins driven |
 | `tb_pwm` | the slices' periods, shares and wraps, and the pins they take over |
@@ -385,7 +386,7 @@ where the flash asks 7).
 
 | Check | What it runs |
 |---|---|
-| `tools/check_forth.py` | a session at Escapement Forth's console; with `--i2c`, `--accel`, `--display`, its I2C examples typed unchanged; with `--faults`, the faults of U-mode; with `--trace`, the events of the web page's timeline; with `--events`, words run on an event, on a build of its own |
+| `tools/check_forth.py` | a session at Escapement Forth's console; with `--i2c`, `--accel`, `--display`, its I2C examples typed unchanged; with `--faults`, the faults of U-mode; with `--trace`, the events of the web page's timeline; with `--linked`, the pins sent to a page over Bluetooth; with `--events`, words run on an event, on a build of its own |
 | `tools/check_uart.py` | Escapement's two UART examples, on its own port |
 | `tools/check_gpio.py` | the GPIO an image of Escapement's port drove |
 | `tools/check_litmus.py` | Escapement's memory-model litmus tests on the two cores |

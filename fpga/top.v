@@ -15,7 +15,8 @@
 //
 // The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT, btn[1] to btn[6], high when
 // pressed, are GPIO 10 to 15 for SIO's GPIO_IN and IO_BANK0's interrupts, undebounced.
-// btn[0], the power button, is left to the board. FIRE1 held as the cores leave reset
+// GPIO 9 is high while the console is over Bluetooth (soc_link.v). btn[0], the power
+// button, is left to the board. FIRE1 held as the cores leave reset
 // keeps core 0 from booting the flash's image (rom.S).
 //
 // A pin given to PWM by its FUNCSEL carries its slice's channel instead: led 1 and
@@ -41,6 +42,11 @@ module top #(
 	output wire [3:0] gp,    // gp[2] to gp[5]: the first four
 	output wire ftdi_rxd,    // to the USB serial chip's RX: the console's output
 	input  wire ftdi_txd,    // from its TX: the console's input
+	input  wire ftdi_ndtr,   // its DTR, low while raised (soc_link.v)
+	output wire wifi_rxd,    // to the ESP32's RX: the console's output
+	input  wire wifi_txd,    // from its TX: the console's input, over Bluetooth
+	input  wire wifi_linked, // its GPIO 27, or 17 on a v3.0.x: a page listens
+	input  wire [2:0] wifi_start,   // not read: its enable and GPIO 0, pulled up (the .lpf)
 	input  wire [6:1] btn,   // GPIO 10 to 15
 	output wire spi0_sck,
 	output wire spi0_tx,
@@ -92,15 +98,31 @@ wire        sdram_dq_oe;
 wire [31:0] gpio;
 wire [5:0]  shown = {gpio[20], gpio[15], gpio[4], gpio[3], gpio[2], gpio[25]};
 
+wire uart_tx, uart_rx, linked;
+
+soc_link link (
+	.clk        (clk),
+	.rst_n      (rst_n),
+	.uart_tx    (uart_tx),
+	.uart_rx    (uart_rx),
+	.linked     (linked),
+	.usb_dtr_n  (ftdi_ndtr),
+	.usb_rx     (ftdi_rxd),
+	.usb_tx     (ftdi_txd),
+	.esp_linked (wifi_linked),
+	.esp_rx     (wifi_rxd),
+	.esp_tx     (wifi_txd)
+);
+
 soc #(
 	.DTM ("ECP5")
 ) soc (
 	.clk     (clk),
 	.rst_n   (rst_n),
-	.uart_tx     (ftdi_rxd),
-	.uart_rx     (ftdi_txd),
+	.uart_tx     (uart_tx),
+	.uart_rx     (uart_rx),
 	.gpio        (gpio),
-	.pins        ({16'h0, btn, 10'h0}),
+	.pins        ({16'h0, btn, linked, 9'h0}),
 	.spi_sck     (spi0_sck),
 	.spi_tx      (spi0_tx),
 	.spi_csn     (spi0_csn),

@@ -2,7 +2,7 @@
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 """Check Escapement Forth on the SoC, simulated (sw/forth, fpga/soc_sim.cpp).
 
-    tools/check_forth.py [--i2c | --accel | --display | --pins | --trace | --events]
+    tools/check_forth.py [--i2c | --accel | --display | --pins | --trace | --events | --linked]
                          [SOC_SIM [ELF]]
 
 Types a session at the console through the UART and checks what comes back:
@@ -46,6 +46,13 @@ reads them, must tell each line's start and end, the clock at least each 60 ms o
 text, in the 50 ms the word's 50 runs, each 1 ms after the one before, nothing lost after
 the first event, which says that what came before is unknown, and nothing once stopped.
 
+With --linked, the session is that of a page over Bluetooth, which soc_sim's GPIO 9 says
+it is (fpga/soc_link.v): the page asks for the trace, and not for the pins, which it does
+once as it connects. The console must send them at once, then each time a word changes
+one. Once the page is gone, GPIO 9 low, the pins and the trace stop, though the
+word goes on, and do not start again for the next page before it asks; once it asks, it is
+told the pins, though they did not change.
+
 With --events, on a build of make machine MEXTRA=-DFORTH_EVENTS, the session is words run
 on an event: signaled twice from the console, run once; signaled by a slot each
 millisecond, run once in the 5 ms its server gives it; run after a time; and one that
@@ -60,6 +67,9 @@ import re
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -I leaves it out
+from soc_clock import soc_khz
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NM = os.environ.get("NM", "riscv64-elf-nm")
@@ -179,6 +189,48 @@ def check_trace(raw, errors, expect):
     expect(r"^overruns \. dropped \. 0 0  ok$", "no overrun, nothing dropped")
     print(f"trace: {len(events)} events, {len(starts)} runs, {min(gaps, default=0)} to "
           f"{max(gaps, default=0)} us apart")
+
+
+# A page over Bluetooth, GPIO 25 toggled each 10 ms: there to the end, or gone at
+# LINKED_UNTIL_MS with another, which asks for nothing, at LINKED_AGAIN_MS.
+LINKED_MS = 107
+LINKED_UNTIL_MS = 64
+LINKED_AGAIN_MS = 72
+# Bytes the console ignores, some 3.5 ms at 115,200 baud.
+PAUSE = "\0" * 40
+# The page sends a line before it asks for the trace, as the web page does.
+LINKED_SESSION = [
+    "33554432 output",
+    "\x0e: led 33554432 toggle ;",
+    "' led 10 every",
+    "1 2 + .",
+]
+
+# The page asks for the pins and leaves while the 40 ms run (after CR, --paced goes on).
+# Another comes, and its line waits for the end of the 40 ms.
+LINKED_BACK_MS = 91
+LINKED_BACK_SESSION = [
+    "\x0e33554432 dup output high",
+    "\x05cr 40 ms",
+    PAUSE * 3 + "1 2 + .",
+    "\x0e3 4 + .",
+]
+
+
+def check_linked(raw, errors, expect):
+    """The frames of the pins, sent unasked, and the text around them. Returns how many
+    there are, and the milliseconds from the trace's first event to its last."""
+    plain = re.sub(rb"\x1c[\s\S]{3}", b"", raw)
+    told = [int(n) for n in re.findall(rb"\x1ep (\d+) \x1f", plain)]
+    if not told or told[0] != 0:
+        errors.append(f"the pins: {told[:1]} first, not 0 as the page comes")
+    if any(a == b for a, b in zip(told, told[1:])) or set(told) - {0, 33554432}:
+        errors.append(f"the pins: {told}, not GPIO 25 alone, changed each time")
+    expect(r"^1 2 \+ \. 3  ok$", "the console, with a page")
+    times = [int.from_bytes(b, "big") & 0x7FFFF
+             for b in re.findall(rb"\x1c([\s\S]{3})", raw)]
+    span = sum((b - a) & 0x7FFFF for a, b in zip(times, times[1:]))
+    return len(told), span / 1000
 
 
 def run(sim, elf, lines, cycles, extra=(), raw=False):
@@ -314,7 +366,8 @@ def main():
     faults = "--faults" in args
     trace = "--trace" in args
     events = "--events" in args
-    args = [a for a in args if a not in ("--events", "--i2c", "--accel", "--display",
+    linked = "--linked" in args
+    args = [a for a in args if a not in ("--linked", "--events", "--i2c", "--accel", "--display",
                                          "--faults", "--trace")]
     sim = args[0] if len(args) > 0 else os.path.join(ROOT, "fpga/build-sim/soc_sim")
     elf = args[1] if len(args) > 1 else os.path.join(ROOT, "sw/forth/build/forth.elf")
@@ -361,6 +414,47 @@ def main():
             sys.exit(1)
         print("ok: words run on an event: signaled from the console and from a slot, once "
               "in the server's 5 ms, after a time, and one stuck cut at its budget")
+        return
+    if linked:
+        khz = soc_khz()
+        byte = khz * 10_000 // 115_200   # cycles
+        until, again_at = LINKED_UNTIL_MS * khz, LINKED_AGAIN_MS * khz
+        there = ["--input-after", str(TRACE_AFTER), "--pins", "0x200"]
+        seen = []
+        for gone in ([], ["--pins-at", str(until), "0",
+                          "--pins-at", str(again_at), "0x200"]):
+            data = run(sim, elf, LINKED_SESSION, LINKED_MS * khz, there + gone, raw=True)
+            out = re.sub(rb"\x1c[\s\S]{3}|\x1e[^\x1f]*\x1f", b"", data)
+            out = out.decode(errors="replace").replace("\r", "")
+            seen.append(check_linked(data, errors, expect))
+        (told, span), (told_gone, span_gone) = seen
+        print(f"the pins told {told} times in {span:.0f} ms, and {told_gone} in "
+              f"{span_gone:.0f} with the page gone midway")
+        # The page has the trace from its first line, after the banner, to its leaving.
+        most = (until - TRACE_AFTER) / khz + 2
+        if told < 8 or told_gone < 3 or not most * 0.6 <= span_gone <= most < span:
+            errors.append(f"not to the end, then until the page left, {most:.0f} ms at most")
+        if told_gone > (until - TRACE_AFTER) / (10 * khz) + 2:
+            errors.append(f"the pins told {told_gone} times to a page that left")
+        typed = TRACE_AFTER + len("".join(LINKED_BACK_SESSION[:2])) * byte
+        data = run(sim, elf, LINKED_BACK_SESSION, LINKED_BACK_MS * khz, there +
+                   ["--pins-at", str(typed + len(PAUSE) * byte), "0",
+                    "--pins-at", str(typed + len(PAUSE) * 2 * byte), "0x200"], raw=True)
+        text = re.sub(rb"\x1c[\s\S]{3}|\x1e[^\x1f]*\x1f", b"", data)
+        out = text.decode(errors="replace").replace("\r", "")
+        expect(r"^1 2 \+ \. 3  ok$", "the next page's first line, whole")
+        expect(r"^3 4 \+ \. 7  ok$", "its second line")
+        # The first page may be told once unasked, before it asks: only the next one counts.
+        first, _, after = re.sub(rb"\x1c[\s\S]{3}", b"", data).partition(b"1 2 + .")
+        told, again = (re.findall(rb"\x1ep (\d+) \x1f", t) for t in (first, after))
+        print("a page back: told", told, "then", again)
+        if told[-1:] != [b"33554432"] or again != [b"33554432"]:
+            errors.append("the pin high not told to the first page, then once to the next")
+        for e in errors:
+            print("error:", e)
+        if errors:
+            sys.exit(1)
+        print("ok: a page over Bluetooth gets the pins as they change, unasked, while there")
         return
     if accel or display:
         if accel:

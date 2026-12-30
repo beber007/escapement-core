@@ -4,6 +4,7 @@
 #
 #   make                       # build-BOARD/top.bit, the bitstream
 #   make prog                  # load it into the FPGA (lost at power off)
+#   make passthru-prog         # the USB port wired to the ESP32 instead (esp32/README.md)
 #   make sim                   # build-sim/soc_sim, the SoC simulated, the same on any board
 #
 # The core is Hazard3 as on the RP2350 with Xh3edf and the register windows, the
@@ -99,6 +100,20 @@ $(OUT)/top.bit: $(OUT)/top.config
 prog: $(OUT)/top.bit
 	$(BIN)/openFPGALoader -b $(LOADER_BOARD) $<
 
+# Not the SoC: the ESP32's serial port on the USB's, for a ULX3S v3.1.x.
+PASS := $(OUT)/passthru
+$(PASS).bit: $(BRD)/passthru.v $(BRD)/passthru.lpf $(BRD)/board.mk $(HERE)/Makefile
+	mkdir -p $(OUT)
+	$(BIN)/yosys -q -p 'read_verilog $<; synth_ecp5 -top passthru -json $(PASS).json'
+	$(BIN)/nextpnr-ecp5 -q $(NEXTPNR_ARGS) --json $(PASS).json --lpf $(BRD)/passthru.lpf \
+		--textcfg $(PASS).config --log $(PASS).log
+	$(BIN)/ecppack $(PACK_ARGS) $(PASS).config $@
+
+passthru: $(PASS).bit
+
+passthru-prog: $(PASS).bit
+	$(BIN)/openFPGALoader -b $(LOADER_BOARD) $<
+
 # The SoC simulated by CXXRTL, the debug module idle. The design, long to compile, is
 # an object of its own: a change of soc_sim.cpp alone compiles in seconds.
 $(HERE)/build-sim/dut.cpp: $(SOC_SRC) $(HEADERS) $(HERE)/soc.f $(HERE)/build-sim/options
@@ -116,14 +131,14 @@ sim: $(HERE)/build-sim/soc_sim
 clean:
 	rm -rf $(HERE)/build-*
 
-# The benches of the blocks the two cores share, of the UART, of the microsecond, of the
-# pins' interrupts, the PWM and SPI, of the flash's and the SDRAM's controllers against
+# The benches of the blocks the two cores share, of the UART, of the console's two lines,
+# of the microsecond, of the pins' interrupts, the PWM and SPI, of the flash's and the SDRAM's controllers against
 # models of the board's parts, and of the EDF unit while the debugger halts the core
 # (sim/unit/tb_edf_halt.v) and when EDFCFG clears a slot's releases (tb_edf_clear.v), under
 # Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 test:
 	mkdir -p $(HERE)/build-test
-	set -e; for b in sram sio arbiter monitor live1 uart ticks io pwm spi qmi sdram; do \
+	set -e; for b in sram sio arbiter monitor live1 uart link ticks io pwm spi qmi sdram; do \
 		case $$b in monitor) v="monitor sram";; live1) v="sram arbiter";; *) v=$$b;; esac; \
 		case $$b in qmi) x=$(HERE)/test/spi_flash.v;; sdram) x=$(HERE)/test/sdr_sdram.v;; \
 			*) x=;; esac; \
@@ -144,4 +159,4 @@ test:
 	echo "tb_edf_clear: $$(tail -1 $(HERE)/build-test/tb_edf_clear.log)"
 	tail -1 $(HERE)/build-test/tb_edf_clear.log | grep -qx ok
 
-.PHONY: all prog sim rom test clean FORCE
+.PHONY: all prog passthru passthru-prog sim rom test clean FORCE

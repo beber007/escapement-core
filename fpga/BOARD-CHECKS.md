@@ -52,6 +52,11 @@ The LED blinks at about 2.2 Hz at 18.75 MHz: the PLL locked and the reset was
 released. If it does not, check `ulx3s/ulx3s.lpf` against the board's revision before
 anything else.
 
+The bitstream also starts the board's ESP32, with whatever firmware it holds, and the
+ESP32 shares the FPGA's JTAG pins. If the next step finds no TAP, turn it off by the jumper
+J3. The firmware of [esp32/](../esp32/README.md) leaves these pins alone, but its loading
+goes through the same JTAG.
+
 ## 2. The debugger
 
 ```sh

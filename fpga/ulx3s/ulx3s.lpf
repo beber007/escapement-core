@@ -37,6 +37,26 @@ LOCATE COMP "ftdi_rxd" SITE "L4";
 IOBUF PORT "ftdi_rxd" PULLMODE=UP IO_TYPE=LVCMOS33 DRIVE=4;
 LOCATE COMP "ftdi_txd" SITE "M1";
 IOBUF PORT "ftdi_txd" PULLMODE=UP IO_TYPE=LVCMOS33;
+LOCATE COMP "ftdi_ndtr" SITE "N1";
+IOBUF PORT "ftdi_ndtr" PULLMODE=UP IO_TYPE=LVCMOS33;
+
+# The ESP32's serial port, the console over Bluetooth (esp32/): wifi_rxd is the FPGA's
+# output, to its RX. wifi_linked is its GPIO 27 on a v3.1.x, its GPIO 17 on a v3.0.x,
+# pulled down for an ESP32 that is off or runs something else.
+LOCATE COMP "wifi_rxd" SITE "K3";
+IOBUF PORT "wifi_rxd" PULLMODE=UP IO_TYPE=LVCMOS33 DRIVE=4;
+LOCATE COMP "wifi_txd" SITE "K4";
+IOBUF PORT "wifi_txd" PULLMODE=UP IO_TYPE=LVCMOS33;
+LOCATE COMP "wifi_linked" SITE "N3";
+IOBUF PORT "wifi_linked" PULLMODE=DOWN IO_TYPE=LVCMOS33;
+# Its enable and its GPIO 0, both high for it to start: J5 and F1 on a v3.1.x, F1 and L2
+# on a v3.0.x. Pulled up here too: a pad not named may be pulled down.
+LOCATE COMP "wifi_start[0]" SITE "J5";
+LOCATE COMP "wifi_start[1]" SITE "F1";
+LOCATE COMP "wifi_start[2]" SITE "L2";
+IOBUF PORT "wifi_start[0]" PULLMODE=UP IO_TYPE=LVCMOS33;
+IOBUF PORT "wifi_start[1]" PULLMODE=UP IO_TYPE=LVCMOS33;
+IOBUF PORT "wifi_start[2]" PULLMODE=UP IO_TYPE=LVCMOS33;
 
 # SPI0 on the header J1: TX on gp[6], RX on gn[6], beside it, so that a jumper across
 # the two loops the port on itself; SCK on gp[7], CSn on gn[7]. RX is pulled up: with

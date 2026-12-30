@@ -202,6 +202,7 @@ part_forth() {
 	simulator
 	step "the Forth on soc_sim" python3 -I "$ROOT/tools/check_forth.py"
 	step "the Forth's trace on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --trace
+	step "the Forth with a page over Bluetooth" python3 -I "$ROOT/tools/check_forth.py" --linked
 	step "the Forth with events" make -C "$ROOT/sw/forth" -B STRICT=1 machine \
 		MEXTRA=-DFORTH_EVENTS MBUILD=build-e
 	step "the Forth's events on soc_sim" python3 -I "$ROOT/tools/check_forth.py" --events \

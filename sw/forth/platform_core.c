@@ -49,6 +49,9 @@ enum { TRACE_START, TRACE_END, TRACE_END_OVER, TRACE_TICK, TRACE_LINE, TRACE_LIN
 #define CLOCK_EVERY   50000u       /* us between two clocks for the page */
 #define SHARE_EVERY   5000u        /* us between two shares of the events in a long text */
 #define TRACE_ASKED   5000000u     /* us a page's asking holds */
+#define LINKED        (1u << 9)    /* GPIO 9: the console is over Bluetooth (fpga/soc_link.v) */
+#define PINS_EVERY    10000u       /* us at least between two frames of the pins, as on the Pico */
+#define PINS_LOOK     1000u        /* us between two looks at them: a system call in U-mode */
 #define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
@@ -91,6 +94,11 @@ static volatile uint32_t TraceOn, EventLost;
 static uint32_t Events[EVENTS];
 static volatile uint32_t EventHead, EventTail;
 static uint32_t TraceAsked, LastClock, LastShare;
+static uint32_t PinsTold, PinsToldAt, Pins, PinsSeenAt, LinkWas;
+
+/* The pins OUTPUT drove: nothing here undoes it, and in U-mode GPIO_OE cannot be read. A
+** slot's word may preempt the console's: one instruction, amoor.w. */
+static uint32_t Driven;
 
 static uint32_t Event(uint32_t kind, uint32_t period)
 {
@@ -113,6 +121,23 @@ static void TraceNote(uint32_t kind, uint32_t period)
   ForthUnmask(mask);
 }
 
+/* Look: The pins as they are. As the console goes to Bluetooth or back, the trace stops:
+** whoever asked for it is no longer there. A line half typed stays, as on the Pico W: the
+** console cannot tell whose the bytes received are. GPIO 9 driven by a word tells nothing
+** of the link. */
+static uint32_t Sio(uint32_t reg, uint32_t value);
+#define GPIO_IN       0x04u
+static void Look(void)
+{
+  uint32_t link;
+  Pins = Sio(GPIO_IN,0);
+  link = Pins & LINKED & ~Driven;
+  if (link != LinkWas) {
+     LinkWas = link;
+     TraceOn = 0;
+  }
+}
+
 static void SendEvent(uint32_t event)
 {
   UartPut(EVENT);
@@ -131,6 +156,12 @@ static void SendEvents(void)
   if (!TraceOn || !(UART_FR & UART_FR_TXFE))
      return;
   now = ForthNow();
+  if (now - PinsSeenAt >= PINS_LOOK) {
+     PinsSeenAt = now;
+     Look();
+     if (!TraceOn)
+        return;
+  }
   if (now - TraceAsked > TRACE_ASKED) {
      TraceOn = 0;
      return;
@@ -165,10 +196,12 @@ static void TraceLine(uint32_t kind)
 static void TraceHeard(char c)
 {
   if (c == ASK_TRACE) {
+     Look();   /* another page than the last, perhaps */
      TraceAsked = ForthNow();
      if (!TraceOn) {
         EventTail = EventHead;
         EventLost = 1;   /* what ran before this may not have ended */
+        PinsTold = ~0u;   /* a new page knows none */
      }
      TraceOn = 1;
   }
@@ -526,7 +559,6 @@ void ForthUnmask(uint32_t mask)
 ** PINS reads GPIO_IN, the pins driven and the board's inputs, its buttons (fpga/top.v).
 ** In U-mode the PMP keeps SIO from the Forth: a system call reaches it. */
 #define SIO_BASE      0xd0000000u
-#define GPIO_IN       0x04u
 #define GPIO_OUT_SET  0x18u
 #define GPIO_OUT_CLR  0x20u
 #define GPIO_OUT_XOR  0x28u
@@ -543,10 +575,6 @@ static uint32_t Sio(uint32_t reg, uint32_t value)
   return 0;
 #endif
 }
-
-/* The pins OUTPUT drove: nothing here undoes it, and in U-mode GPIO_OE cannot be read. A
-** slot's word may preempt the console's: one instruction, amoor.w. */
-static uint32_t Driven;
 
 static void POutput(Context *c, const Word *w)
 {
@@ -796,14 +824,26 @@ static void Frame(char c)
 {
   Send(FRAME_START);
   if (c == ASK_PINS) {
+     PinsTold = Sio(GPIO_IN,0) & Driven;
+     PinsToldAt = ForthNow();
      ForthPrintText("p ");
-     ForthPrintNumber((Cell)(Sio(GPIO_IN,0) & Driven));
+     ForthPrintNumber((Cell)PinsTold);
   }
   else {
      ForthPrintText("s ");
      SlotsReport();
   }
   Send(FRAME_END);
+}
+
+/* TellPins: Between lines, sends the pins the words drive as soon as they change, to a
+** page over Bluetooth that asked for the trace: it asks for the pins only as it connects,
+** as on the Pico W. */
+static void TellPins(void)
+{
+  if (TraceOn && LinkWas && (Pins & Driven) != PinsTold &&
+      ForthNow() - PinsToldAt >= PINS_EVERY)
+     Frame(ASK_PINS);
 }
 
 /* Console: The idle loop: a line edited as on the Pico, then interpreted. With
@@ -852,6 +892,8 @@ static void Console(void *restarted)
      if (InputTail == InputHead) {
         Drain();
         SendEvents();
+        if (length == 0)
+           TellPins();
         continue;
      }
      c = (char)Input[InputTail++ % INPUT];

@@ -100,6 +100,12 @@ the board: type slowly. On the board, OpenOCD loads the image and leaves it runn
   of the slots' tasks and of the console's lines, for the timeline. Here one core runs
   all: the console sends the trace, so that it waits while a word of C runs. A trace too
   long for its 128 events loses some of the slots', and the page is told where.
+  Over Bluetooth ([esp32/](../../esp32/README.md)), the page asks for the pins only as it
+  connects: the console sends them as they change, with the trace, while GPIO 9 says that a
+  page is there. As a page comes or leaves, the trace stops, but a line half typed stays,
+  as on the Pico W: the next page's first line joins it. A page that leaves as `SAVE`
+  erases may leave its asking too: the trace then goes on for 5 s at most. A word must not
+  drive GPIO 9.
 - **Events.** `make -C sw/forth machine MEXTRA=-DFORTH_EVENTS` adds escapement-forth's
   `EVENT`, `SIGNAL` and `AFTER`: four words run on an event, each a task of the kernel's
   released by its event. The kernel runs such tasks in M-mode alone, so the U-mode build

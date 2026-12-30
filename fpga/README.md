@@ -43,6 +43,7 @@ This page describes the SoC and how to build, simulate and run it.
 | `soc_arbiter.v` | the peripherals' bus, shared by the two cores |
 | `soc_monitor.v` | the SRAM's global exclusive monitor |
 | `soc_uart.v` | UART0, an Arm PL011 as on the RP2350 |
+| `soc_link.v` | the console's line, shared by the USB port and the ESP32 |
 | `soc_i2c.v` | two I2C controllers with the RP2350's registers |
 | `soc_chip.v` | the other registers of the RP2350 that software reaches |
 | `soc_timer.v`, `soc_ticks.v` | TIMER0 and its microsecond |
@@ -249,8 +250,8 @@ SoC takes about half a second.
   150 MHz;
 - the kernel's `EDF_TICK_CYCLES` and the Forth's time.
 
-18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 16 % of margin on the
-worst of three placements (2026-12-17).
+18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 12 % of margin on the
+worst of three placements (2026-12-30).
 
 To build for another clock, set both on make's command line, the same for each:
 
@@ -409,6 +410,12 @@ uses for JTAG:
    serial without stopping the core.
 3. Open the serial port at 115,200 baud.
 
+**Over Bluetooth**, the board's ESP32 carries the console, with a firmware of its own
+([esp32/](../esp32/README.md)). `soc_link.v` gives it the console while a page is
+connected and listens, and the FT231X's DTR is released. A terminal raises it as it opens the port;
+OpenOCD leaves it raised, and step 2 above releases it. The bitstream starts the ESP32 even with another
+firmware, which could hold the JTAG pins they share: `BOARD-CHECKS.md`, step 1.
+
 **In the simulation**, `--input FILE` types a file and `--console` the keys:
 
 ```sh
@@ -462,7 +469,8 @@ Grove hub on J1 ([docs/results.md](../docs/results.md)).
 - GPIO 15 and 20, those the tour of escapement-forth's web page drives, light leds 5
   and 6. GPIO 15 is RIGHT too: held, it reads high, driven or not, its led as driven.
 - The buttons FIRE1, FIRE2, UP, DOWN, LEFT and RIGHT are GPIO 10 to 15, high when
-  pressed.
+  pressed. GPIO 9 is high while the console is over Bluetooth: GPIO_IN reads it, and
+  IO_BANK0 has no events for it.
 - SPI0 is on J1: gp[6] its data out, gn[6] its data in (pulled up), gp[7] its clock,
   gn[7] its select.
 
@@ -598,7 +606,7 @@ what each image gave in the simulation and on the board.
 
 `make -C fpga test` runs, under Icarus Verilog, the benches of the blocks the two
 cores share (`tb_sram`, `tb_sio`, `tb_arbiter`, `tb_monitor`, `tb_live1`), of the
-UART (`tb_uart`), of the microsecond (`tb_ticks`), of the pins' interrupts, the PWM
+UART (`tb_uart`), of the console's two lines (`tb_link`), of the microsecond (`tb_ticks`), of the pins' interrupts, the PWM
 and SPI0 (`tb_io`, `tb_pwm`, `tb_spi`), of the QMI against a model of the IS25LP128
 (`tb_qmi`), of the SDRAM's controller and its cache against a model of the SDRAM that
 checks its timings (`tb_sdram`), and of the scheduler unit under a debugger's halt
@@ -609,10 +617,10 @@ differences, and the target fails on one.
 
 ## Size and frequency
 
-Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 47,738 logic
-cells, 57 % of the FPGA, 10,553 flip-flops and 137 of the 208 block RAMs, and reaches
-21.74 to 22.86 MHz on three seeds when built for 18.75 MHz, 16 % of margin at worst
-(2026-12-17). The SRAM's 16 copies take 128 block RAMs, the register files 4, the
+Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 48,623 logic
+cells, 58 % of the FPGA, 10,564 flip-flops and 137 of the 208 block RAMs, and reaches
+20.96 to 22.06 MHz on three seeds when built for 18.75 MHz, 12 % of margin at worst
+(2026-12-30); not every seed routes. The SRAM's 16 copies take 128 block RAMs, the register files 4, the
 SDRAM's cache 5. The board's chip is of speed grade 7: placed for it, the SoC with
 the flash and the SDRAM reached 23.77 to 24.46 MHz.
 [docs/results.md](../docs/results.md#the-soc) follows the SoC's size and frequency
