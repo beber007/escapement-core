@@ -25,7 +25,7 @@ soc_link link (
 
 integer errors = 0;
 task check(input ok, input [8*56-1:0] what);
-	if (!ok) begin
+	if (ok !== 1'b1) begin   // an unknown too
 		errors = errors + 1;
 		$display("FAIL: %0s", what);
 	end
