@@ -46,6 +46,15 @@ localparam EN = 32'h1, BUSY = 32'h2, ASSERT = 32'h4, AUTO = 32'h40, RXFULL = 32'
 localparam NOPUSH = 32'h100000, WIDE = 32'h40000;
 
 integer errors = 0;
+
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{csn, sck, hready_resp, hresp, x_hready,
+                                   x_hresp} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 reg [31:0] v, w;
 reg        err;
 realtime   rose = 0;
@@ -118,6 +127,7 @@ begin
 	rd(CSR, v);
 	while (v & BUSY)
 		rd(CSR, v);
+	check(v & BUSY, 0, "BUSY once idle");
 end
 endtask
 

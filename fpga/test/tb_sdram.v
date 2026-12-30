@@ -63,6 +63,15 @@ reg [31:0] want [0:255];
 integer errors = 0, k, n, cycles, i;
 integer rd_n = 0, rd_cycles = 0, wr_n = 0, wr_cycles = 0, phase = 0, nt = 0;
 integer hits = 0, pause = 0, script = 0;
+
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{hready, hresp, cke, csn, rasn, casn, wen, ba,
+                                   a, dqm, dq_oe} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 reg [7:0]  sspot;
 reg [31:0] seed, r, m, want_data;
 reg        d_rd, d_wr;
@@ -106,7 +115,7 @@ initial begin
 	rst_n = 1;
 	// The even words written first, whole; the init holds the first.
 	d_rd = 0; d_wr = 0;
-	for (k = 0; k < cycles || nt <= 128; k = k + 1) begin
+	for (k = 0; k < cycles || nt <= 128 && k < 2 * cycles; k = k + 1) begin
 		@(negedge clk);
 		if (hready) begin
 			if (d_rd) begin

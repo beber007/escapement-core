@@ -99,7 +99,7 @@ initial begin
 	@(posedge clk) #1;
 	d0_htrans = 0; d1_htrans = 0;
 	d0_hwdata = 32'h11111111; d1_hwdata = 32'h22222222;
-	if (d1_hready) fail("core 1 did not lose the clash");
+	if (d1_hready !== 1'b0) fail("core 1 did not lose the clash");
 	@(posedge clk) #1;
 	d1_hwdata = 0; live1 = 0;
 	@(posedge clk) #1;
@@ -114,7 +114,7 @@ initial begin
 	#1 if (m_htrans !== 2'b10 || m_haddr !== 32'h40000000) fail("core 0 did not go first");
 	@(posedge clk) #1;
 	a_htrans0 = 0; a_htrans1 = 0;
-	if (a_ready1) fail("core 1 was not held");
+	if (a_ready1 !== 1'b0) fail("core 1 was not held");
 	live1 = 0;
 	#1 if (m_htrans !== 2'b00) fail("a held transfer of core 1 in reset went out");
 	@(posedge clk) #1;

@@ -28,8 +28,22 @@ soc_uart #(.W_RX(4)) uart (
 
 integer errors = 0;
 
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{line, irq, hready_resp, hresp} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// A wait that never ends is a failure, not a bench that hangs.
+initial begin
+	#1_000_000;
+	$display("FAIL: timeout");
+	$finish(0);
+end
+
 task check(input ok, input [8*48-1:0] what);
-	if (!ok) begin
+	if (ok !== 1'b1) begin   // an unknown too
 		errors = errors + 1;
 		$display("FAIL: %0s", what);
 	end

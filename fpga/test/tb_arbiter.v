@@ -80,6 +80,15 @@ reg [2:0]  wr_size [0:1];
 reg        waited [0:1];
 
 integer k, n, cycles, errors, waits, resets;
+
+// The module's lines: an if takes an unknown for false, whatever it tests.
+always @ (negedge clk) if (rst_n && ^{hready0, hready1, hresp0, hresp1, m_htrans,
+                                   m_hwrite, m_hready} === 1'bx) begin
+	if (errors < 5)
+		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
 reg [31:0] seed, r;
 
 function [31:0] rnd(input integer dummy);
