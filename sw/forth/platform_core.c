@@ -53,6 +53,9 @@ enum { TRACE_START, TRACE_END, TRACE_END_OVER, TRACE_TICK, TRACE_LINE, TRACE_LIN
 #define PINS_EVERY    10000u       /* us at least between two frames of the pins, as on the Pico */
 #define PINS_LOOK     1000u        /* us between two looks at them: a system call in U-mode */
 #define BOOT_WAIT     2000000u     /* us for a Ctrl-C to skip BOOT, as on the Pico */
+/* For a function called in several places: inlined there, the M-mode build with events is too
+** large by some bytes, with GCC 15.2. */
+#define ONE_COPY      __attribute__((noinline))
 #define INPUT         256u         /* bytes received, not yet read by the console */
 #define RING          256u         /* what the slots print, as the Pico keeps it */
 
@@ -149,7 +152,7 @@ static void SendEvent(uint32_t event)
 /* SendEvents: As many as the empty FIFO holds, or the page's clock if it is time and
 ** nothing waits: times must not go back, the page reads each from the last. No slot's
 ** task is within TraceNote here, the console being the idle loop. */
-static void SendEvents(void)
+static void ONE_COPY SendEvents(void)
 {
   uint32_t now;
   int sent;
@@ -820,7 +823,7 @@ static void Faults(void)
 
 /* Frame: Answers a page's request, the pins the words drive or the slots, between
 ** FRAME_START and FRAME_END, apart from the text, as on the Pico. */
-static void Frame(char c)
+static void ONE_COPY Frame(char c)
 {
   Send(FRAME_START);
   if (c == ASK_PINS) {
