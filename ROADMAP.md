@@ -39,7 +39,7 @@ and found one bug the simulation could not: the scheduler's clock kept running w
 debugger halted the core. It now stops.
 
 The test kernel over Xh3edf (`sw/edf`) does not implement these parts of Escapement: the
-(m,k)-firm and power-aware kernels, deadline-monotonic scheduling, event descriptors,
+(m,k)-firm and power-aware kernels, event descriptors,
 deleting tasks at run time, the second core, and the FIFO queues and buffers.
 Escapement's kernel on Xh3edf has the event descriptors, the live tasks, the second core,
 the queues and the buffers.
@@ -154,7 +154,9 @@ it alone.
 Step 9 gives the core the hard kernel under EDF alone. The other schedulers follow, a
 step of their own since 2026-12-22, each with a little hardware:
 
-1. deadline-monotonic scheduling;
+1. deadline-monotonic scheduling, in the unit since 2026-12-31
+   ([docs/edf.md](docs/edf.md#deadline-monotonic-priorities)), not yet in Escapement's
+   kernel on Xh3edf nor on the SoC;
 2. the soft kernel, with its level bit and its (m,k) accumulator;
 3. EDF*, the speed register and the release interrupt, with OTE and DM_SLACK in
    software;
@@ -191,7 +193,7 @@ too, to see drift without failing.
 
 - #65's words run on an event in U-mode too, which takes event-driven tasks there from
   Escapement's kernel.
-- Deadline-monotonic scheduling, then the soft kernel in hardware (step 11).
+- Deadline-monotonic scheduling in Escapement's kernel on Xh3edf, then the soft kernel in hardware (step 11).
 - Escapement's #23 on the Hazard3; live tasks and `wfi` in the Forth.
 
 **Long term.**

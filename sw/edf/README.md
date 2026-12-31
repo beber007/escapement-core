@@ -93,8 +93,8 @@ int main(void)
 }
 ```
 
-Not implemented: Escapement's (m,k)-firm and power-aware kernels, deadline-monotonic
-scheduling, event descriptors, live tasks, the second core, the FIFO queues and
+Not implemented: Escapement's (m,k)-firm and power-aware kernels, event
+descriptors, live tasks, the second core, the FIFO queues and
 buffers. Escapement's kernel on this core has the last five.
 
 ### U-mode
@@ -123,6 +123,7 @@ and `EXTRA=` adds more.
 | `EDF_WINDOWS` | the handler for a core with register windows, and `MWINDOWS` enabled; run on `tb-edfw` or the SoC |
 | `EDF_LEAD=n` | early release, n ticks before each arrival (1 to 65535) |
 | `EDF_TIES_STRICT` | a task of equal deadline does not preempt |
+| `EDF_DM` | deadline-monotonic priorities; `OSStartMultitasking` returns FALSE on a core without them |
 | `EDF_UMODE` | U-mode tasks; needs `EDF_WINDOWS` |
 | `EDF_DEVICES` | the handler takes devices' lines too (`OSSetDeviceHandler`); three instructions more before each claim |
 | `EDF_TICK_CYCLES=n` | the cycles of a tick, 150 by default; the `fpga` target takes it from `fpga/clock.mk` |
@@ -134,7 +135,7 @@ and `EXTRA=` adds more.
 `make` builds those marked bench or `tb-edfw`; `make fpga` builds them all for the SoC,
 `FlashWrite` only with `FLASH_IMAGE=`. The command that runs and checks each one is at
 the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with
-`EDF_LEAD=1` too.
+`EDF_LEAD=1` too, in `L` with `EDF_LEAD=1` alone.
 
 | Image | Source | For | What it does | Checked by |
 |---|---|---|---|---|
@@ -143,6 +144,7 @@ the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL`
 | `CheckEDF`, `CheckEDFW`, `CheckEDFWL` | `CheckEDF.c` | bench, SoC | six periodic tasks at density 0.99 and an event-driven one, with a trace of every start, end and release | `tools/check_edf.py` |
 | `CheckTies`, `CheckTiesStrict` | `CheckEDF.c`, `CHECK_TIES` | bench, SoC | two tasks whose deadlines fall equal, under each tie rule | `tools/check_edf.py` |
 | `CheckTBS`, `CheckTBSWL` | `CheckEDF.c`, `CHECK_TBS` | bench, SoC | two event-driven tasks sharing the server | `tools/check_edf.py` |
+| `CheckDM`, `CheckDML` | `CheckEDF.c`, `CHECK_DM` and `EDF_DM` | `tb-edf` | seven tasks under deadline-monotonic priorities, two of them of the same deadline | `tools/check_edf.py` |
 | `CheckOverrun`, `CheckOverrunW`, `CheckOverrunStop` | `CheckOverrun.c` | bench, SoC | a task that overruns twice; the hook going on, or stopping the system | `tools/check_overrun.py` |
 | `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |

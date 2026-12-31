@@ -110,6 +110,23 @@ keeps it per slot, which is the same only with one task per event.
 The unit makes one such release a cycle: that of `EDFREL` or `EDFDONE` first, then
 the waiting slot of lowest number. These releases do not come early with `EDFLEAD`.
 
+### Deadline-monotonic priorities
+
+With `EDF_DM` at 1 and `EDFCTRL` bit 3 set, the unit orders the slots by their relative
+deadline, the lowest slot first among equals, as Escapement's hard kernel does built with
+`DEADLINE_MONOTONIC_SCHEDULING`: there a task created earlier keeps the higher priority
+among equal deadlines. An event-driven task then has no server, and runs at most once in
+each of its relative deadlines.
+
+What the comparators read is a key, a register per slot written at the release: the
+absolute deadline, or the relative one in this mode. The choice between the two is so
+made before the selection, which is on the critical path. Without `EDF_DM` the key is the
+absolute deadline itself, and its registers are not built.
+
+The kernel of `sw/edf` sets the mode when built with `EDF_DM`, as it creates an
+event-driven task already, which may be released before the start. Escapement's kernel on
+Xh3edf does not use it yet: it refuses a build for anything but EDF.
+
 ### The registers
 
 The unit's registers are custom machine-mode CSRs from 0xbc0 to 0xbcf, with the four
@@ -134,9 +151,10 @@ Three behaviours are worth knowing before reading the kernel:
 - **Equal deadlines.** Escapement inserts a task in its ready queue ahead of tasks
   with the same deadline (`<=` in `ReadyQueueInsertTestKey`, in all three kernels), so
   a task arriving with the running task's deadline preempts it. Under
-  deadline-monotonic scheduling it compares with `<`. The kernel of `sw/edf` does the
-  same as under EDF: it sets `EDFCTRL` bit 1, and an equal deadline preempts. Both
-  rules are valid EDF: a feasible task set meets every deadline under either. The
+  deadline-monotonic scheduling it compares priorities, all different, as the unit does by the
+  slots' numbers ([above](#deadline-monotonic-priorities)). Under EDF the kernel of
+  `sw/edf` does as Escapement: it sets `EDFCTRL` bit 1, and an equal deadline preempts.
+  Both rules are valid EDF: a feasible task set meets every deadline under either. The
   strict rule saves a switch and a stack level on a tie, and building with
   `EDF_TIES_STRICT` gives it. Escapement tried it (issue #198, pull request #199) and
   kept `<=`: an event-driven task's deadline, from the server, often equals a periodic
@@ -234,7 +252,7 @@ it.
 
 **Not implemented:** the (m,k)-firm and power-aware kernels, Escapement's API of events
 (`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
-`OSReleaseTask` take their place), deleting a task, deadline-monotonic scheduling, the
+`OSReleaseTask` take their place), deleting a task, the
 second core, and the FIFO queues and buffers. A device's line needs `EDF_DEVICES`. The
 kernel hands out slots with a counter and frees none.
 
@@ -336,10 +354,11 @@ budget ([umode.md](umode.md)).
 `tools/check_edf.py` replays the trace of a task set (`sw/edf/CheckEDF.c`) against
 its own model of EDF and of the total bandwidth server, to the cycle.
 `tools/check_overrun.py`, `tools/check_budget.py` and `tools/check_umode.py` check
-overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 31 faults into the unit
+overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 41 faults into the unit
 and the windows, one at a time, and fails unless a check catches each.
-`sim/unit/tb_edf_halt.v` checks the unit under a debugger's halt, and
-`sim/unit/tb_edf_clear.v` the bit of `EDFCFG` that clears a slot's releases.
+`sim/unit/tb_edf_halt.v` checks the unit under a debugger's halt,
+`sim/unit/tb_edf_clear.v` the bit of `EDFCFG` that clears a slot's releases, and
+`sim/unit/tb_edf_dm.v` the deadline-monotonic priorities.
 
 [verification.md](verification.md) describes each check, what it covers, what it
 misses, and what the checks missed at first.

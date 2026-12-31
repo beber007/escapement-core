@@ -46,7 +46,8 @@ task's *workload*.
 processor left to event-driven tasks. It is the slot's relative deadline.
 
 **DMS, deadline-monotonic scheduling.** Fixed priorities, the shortest relative
-deadline the highest. One of Escapement's schedulers; not implemented in the unit.
+deadline the highest. One of Escapement's schedulers; the unit has it with
+`EDF_DM`, under `EDFCTRL` bit 3.
 
 **(m,k)-firm.** A task that must meet at least *m* of any *k* consecutive deadlines:
 Escapement's soft kernel. Its instances are *mandatory* or *optional*.

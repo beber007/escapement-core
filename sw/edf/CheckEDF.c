@@ -13,6 +13,8 @@
 **
 ** make checks builds it over Escapement's own kernel too, for the SoC (target.h), which
 ** runs on fpga/build-sim/soc_sim with --no-stop and --symbol LateReleases besides.
+**
+** Built with CHECK_DM and EDF_DM, another set runs under deadline-monotonic priorities.
 */
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
 #include "Escapement.h"   /* Escapement's kernel */
@@ -44,6 +46,21 @@ const UINT32 CheckTasks[8][3] = {
   {0, 400, 100}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
 };
 const INT32 Releases[8] = {3, 4, -1, -1, -1, -1, -1, -1};
+#elif defined CHECK_DM
+/* CheckDM: the relative deadline is the priority. Slots 0 and 1 have the same one, for
+** which the lower slot goes first: 0 arrives while 1 runs, and preempts it, and 1 while
+** 0 runs, and waits. Slot 4 still runs late in its deadline, as others arrive whose
+** absolute deadlines are after its own, which EDF would keep waiting. Slot 2 releases 5 twice as it
+** ends, the second kept, and 0 releases 6: with no server, each one's deadline counts
+** from its own release. Both are released before the start too, 6 first: 5, whose
+** deadline is shorter, runs first. */
+const UINT32 CheckTasks[8][3] = {
+  {700, 600, 120}, {1500, 600, 150}, {400, 150, 30}, {2000, 1200, 200},
+  {3000, 1900, 500}, {0, 300, 20}, {0, 700, 40}, {0, 0, 0}
+};
+const INT32 Releases[8] = {6, -1, 5, -1, -1, -1, -1, -1};
+#undef RELEASE_TWICE
+#define RELEASE_TWICE 2
 #elif !defined CHECK_TIES
 const UINT32 CheckTasks[8][3] = {
   {1000, 300, 60}, {1500, 1500, 250}, {700, 500, 60}, {2000, 1200, 200},
@@ -69,12 +86,14 @@ const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 
 /* What the checker must know of the kernel: EDF_LEAD, bit 8 unless EDF_TIES_STRICT, bit 9
 ** if the first instances arrive at tick 0, as over Escapement's kernel, rather than at
-** EDF_START_LEAD, and from bit 16 the cycles of a tick. */
+** EDF_START_LEAD, bit 10 with EDF_DM, and from bit 16 the cycles of a tick. */
 #ifndef EDF_LEAD
 #define EDF_LEAD 0
 #endif
 #if defined ESCAPEMENT_VERSION_HARD_XH3EDF
 volatile UINT32 CheckConfig;   /* main writes it, or the link drops it, unread */
+#elif defined EDF_DM
+volatile UINT32 CheckConfig = EDF_LEAD | 1u << 10 | (UINT32)EDF_TICK_CYCLES << 16;
 #elif defined EDF_TIES_STRICT
 volatile UINT32 CheckConfig = EDF_LEAD | (UINT32)EDF_TICK_CYCLES << 16;
 #else
@@ -313,6 +332,17 @@ static void Task(void *argument)
   OSEndTask();
 }
 
+#ifdef CHECK_DM
+/* ReleaseBeforeStart: A release at time 0, the time base not started. It is logged at the
+** last cycle there is, mcycle not counting yet, so that the checker does not place the
+** first tick by it. */
+static void ReleaseBeforeStart(UINT32 slot)
+{
+  Record(0xFFFFFFFFu, PEND, slot, 0, 0);
+  OSReleaseTask(slot);
+}
+#endif
+
 int main(void)
 {
   UINT32 slot;
@@ -328,6 +358,10 @@ int main(void)
         CreateEventTask(Task, CheckTasks[slot][1], slot);
 #else
         OSCreateEventTask(Task, CheckTasks[slot][1], (void *)slot);
+#endif
+#ifdef CHECK_DM
+  ReleaseBeforeStart(6);
+  ReleaseBeforeStart(5);
 #endif
   OSSetOverrunHook(CountOverrun);
   _OSIdleHook = IdleCheck;

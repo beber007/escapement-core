@@ -39,7 +39,7 @@ The same sources, `tb.v` and `tb.cpp`, built with different defines of
 | Bench | Core | Defines |
 |---|---|---|
 | `tb` | Hazard3 as on the RP2350 | |
-| `tb-edf` | with Xh3edf, 8 slots | `ESCAPEMENT_EDF` |
+| `tb-edf` | with Xh3edf, 8 slots, and its deadline-monotonic priorities | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM` |
 | `tb-edfw` | with Xh3edf and 16 register windows | `ESCAPEMENT_EDF`, `ESCAPEMENT_WINDOWS` |
 
 `config_rp2350.vh` holds the values of the RP2350 datasheet, table 387. Two values

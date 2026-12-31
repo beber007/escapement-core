@@ -44,7 +44,8 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
 ** event-driven task without its event descriptor. As in Escapement, a total bandwidth
 ** server gives its deadlines: the later of the release and the last deadline the
 ** server gave, plus workLoad, the task's execution time over the share of the processor
-** left to event-driven tasks. Returns its slot, or -1 when the core has none left. */
+** left to event-driven tasks. Built with EDF_DM there is no server: the deadline is the
+** release plus workLoad. Returns its slot, or -1 when the core has none left. */
 INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument);
 
 /* OSReleaseTask: Releases the event-driven task of the slot. A release before the
@@ -65,7 +66,9 @@ static inline void OSReleaseTask(INT32 slot)
 #define OSEndTask() return
 
 /* OSStartMultitasking: Starts the time base, the first instances arriving together a
-** few ticks on, then runs the idle loop, _OSIdleHook if set. */
+** few ticks on, then runs the idle loop, _OSIdleHook if set. Built with EDF_DM, the tasks
+** run under deadline-monotonic priorities, the first created first among equals, and it
+** returns FALSE on a core without them. */
 BOOL OSStartMultitasking(void (*f)(void *), void *argument);
 
 /* OSInitializeSystemClocks: Nothing here; the bench runs the core on clk_ref and the

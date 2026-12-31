@@ -66,6 +66,11 @@ INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument)
   EDF_WRITE(EDFSEL, Slots);
   EDF_WRITE(EDFPER, 0);
   EDF_WRITE(EDFDL, workLoad);
+  #ifdef EDF_DM
+     /* The unit orders a slot as it is released, and this one may be before the start. */
+     if (!Started)
+        EDF_WRITE(EDFCTRL, 8);
+  #endif
   slot = Slots++;
   __asm volatile ("csrw mstatus, %0" :: "r"(status));
   return slot;
@@ -255,11 +260,18 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
   #else
      #define EDF_CTRL_UTIME 0
   #endif
-  #ifdef EDF_TIES_STRICT
+  #if defined EDF_DM
+     /* The relative deadline is the priority, the lower slot first among equals. */
+     EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 9);
+  #elif defined EDF_TIES_STRICT
      EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 1);
   #else
      /* ties preempt, as Escapement */
      EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 3);
+  #endif
+  #ifdef EDF_DM
+     if (!(EDF_READ(EDFCTRL) & 8))
+        return FALSE;   /* a unit without EDF_DM, which would run EDF */
   #endif
   Started = TRUE;
   #ifdef EDF_LEAD

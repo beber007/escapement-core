@@ -7,7 +7,7 @@
 // (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
 // registers move (docs/edf.md); Xh3edf's and Xh3irq's writes merged with their own read
 // (2026-12-15); MWINDOWS's KEEP and overflow bits, and an ecall from U-mode that moves
-// neither (docs/umode.md, 2026-12-15); otherwise Hazard3 v1.0-rc1.
+// neither (docs/umode.md, 2026-12-15); EDF_DM passed to Xh3edf (2026-12-31); otherwise Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -391,7 +391,8 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.EDF_SLOTS  (EDF_SLOTS),
 		.EDF_LEVELS (EDF_LEVELS),
 		.W_DATA     (XLEN),
-		.EDF_BUDGET_BITS (EDF_BUDGET_BITS)
+		.EDF_BUDGET_BITS (EDF_BUDGET_BITS),
+		.EDF_DM     (EDF_DM)
 	) edf (
 		.clk        (clk),
 		.rst_n      (rst_n),

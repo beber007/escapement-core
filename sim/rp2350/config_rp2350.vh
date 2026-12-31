@@ -73,6 +73,12 @@ localparam EDF_SLOTS           = 8;
 `define EDF_BUDGET_BITS 24
 `endif
 localparam EDF_BUDGET_BITS     = `EDF_BUDGET_BITS;
+`ifdef ESCAPEMENT_DM
+// Its deadline-monotonic priorities, in tb-edf only: tb-edfw stays as the SoC's cores.
+localparam EDF_DM              = 1;
+`else
+localparam EDF_DM              = 0;
+`endif
 `ifdef ESCAPEMENT_WINDOWS
 // escapement-core's windows of registers, in tb-edfw only (docs/edf.md).
 localparam REGFILE_WINDOWS     = 16;

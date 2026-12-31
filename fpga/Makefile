@@ -134,8 +134,8 @@ clean:
 # The benches of the blocks the two cores share, of the UART, of the console's two lines,
 # of the microsecond, of the pins' interrupts, the PWM and SPI, of the flash's and the SDRAM's controllers against
 # models of the board's parts, and of the EDF unit while the debugger halts the core
-# (sim/unit/tb_edf_halt.v) and when EDFCFG clears a slot's releases (tb_edf_clear.v), under
-# Icarus Verilog: each prints "ok" or its first differences, and fails on one.
+# (sim/unit/tb_edf_halt.v), when EDFCFG clears a slot's releases (tb_edf_clear.v) and
+# under deadline-monotonic priorities (tb_edf_dm.v), under Icarus Verilog: each prints "ok" or its first differences, and fails on one.
 # A bench passes if it exits 0 and its last line is "ok": a $finish met early, or the end
 # of its events, exits 0 too.
 RUN_BENCH = if $(BIN)/vvp -n $(HERE)/build-test/$(1) > $(HERE)/build-test/$(1).log && \
@@ -157,5 +157,8 @@ test:
 	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_clear \
 		$(HERE)/../sim/unit/tb_edf_clear.v $(HERE)/../hazard3/hdl/hazard3_edf.v
 	$(call RUN_BENCH,tb_edf_clear)
+	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_dm \
+		$(HERE)/../sim/unit/tb_edf_dm.v $(HERE)/../hazard3/hdl/hazard3_edf.v
+	$(call RUN_BENCH,tb_edf_dm)
 
 .PHONY: all prog passthru passthru-prog sim rom test clean FORCE
