@@ -148,7 +148,7 @@ initial begin
 		$display("ok");
 	else begin
 		$display("FAIL: %0d", errors);
-		$finish(1);
+		$fatal;
 	end
 	$finish(0);
 end

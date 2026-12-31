@@ -356,21 +356,21 @@ comparators.
 ## The SoC
 
 **The shared blocks.** The blocks the two cores share have benches of their own in
-`fpga/test/`, under Icarus Verilog. `make -C fpga test` runs them; each prints `ok` or
-its first differences.
+`fpga/test/`, under Icarus Verilog. `make -C fpga test` runs them; each prints `ok`, or
+its first differences and exits 1.
 
 | Bench | Checks |
 |---|---|
 | `tb_sram` | random traffic from both cores against a model, each read checked |
 | `tb_sio` | the same for SIO |
-| `tb_arbiter` | the same for the arbiter, with a slave that waits, and the cores reset while it ends a read: the transfers both start next must each go out |
+| `tb_arbiter` | the same for the arbiter, with a slave that waits, and the cores reset while it ends a read: the transfers both start next must each go out; its ERROR responses reach the core whose data phase it is, and it alone |
 | `tb_monitor` | the cores increment shared counters with `lr.w` and `sc.w`; each counter must end equal to the `sc.w` that held on it. Core 1 reaches the counters through the SRAM's mirror, 64 KiB above: a write there must clear a reservation of the address below |
 | `tb_live1` | core 1 reset while its write waits in the SRAM or the arbiter: the write must not land |
-| `tb_uart` | the UART looped on itself: its bit time, FIFOs and interrupts |
+| `tb_uart` | the UART looped on itself: its bit time, FIFOs and interrupts; TXFF at 32 bytes, and the 33rd lost |
 | `tb_link` | which of the USB's and the ESP32's lines the console listens to, for each state of both |
 | `tb_ticks` | `soc_ticks` at five clocks: 1,000 of its microseconds must take exactly `SOC_KHZ` cycles |
 | `tb_io` | IO_BANK0's levels and edges, their enables and the interrupt line, against the pins driven |
-| `tb_pwm` | the slices' periods, shares and wraps, and the pins they take over |
+| `tb_pwm` | the slices' periods, shares and wraps, alone and running together |
 | `tb_spi` | SPI0 looped on a model of a device, in the four modes and several frame sizes and rates |
 | `tb_qmi` | the QMI against a model of the IS25LP128: its ID, reads through the XIP, erase and program through the direct mode, the ERROR of the XIP meanwhile, a full DIRECT_TX, the pulses after reset, and CS raised after the XIP's read though the other core set ASSERT_CS0N |
 | `tb_sdram` | the controller and its cache against a model of the SDRAM that checks its timings: bytes, halfwords and words at random over the 32 MiB, hits, misses, evictions, a word read the cycle after it is written, the refreshes |
@@ -381,6 +381,19 @@ SDRAM's cache 7 of 8, the eighth equivalent (a tag written early, while no looku
 read it), and 5 of 5 on the SDRAM's timings; for the QMI 12 of 13, the thirteenth
 equivalent (no gap cycle after the XIP's read: CS still rises for a cycle, 53 ns,
 where the flash asks 7).
+
+On 2026-12-31, 33 faults put in by hand, under Icarus from the OSS CAD Suite of
+2026-12-12, are each caught; 29 were not by the benches of `80153c4`:
+
+- `hready_resp` held low and `hresp` held high in the pins, the PWM, SPI, the UART and
+  the QMI's registers, which must never wait nor answer an ERROR; the same in the SDRAM;
+- in the arbiter, each core's `hresp` held low, held high, or core 0's given on core
+  1's data phase, and core 1's `hready_resp` held low;
+- in the PWM, slice 1's or 2's outputs stuck or crossed, slice 1 at half its rate, not
+  started by EN, or taking slice 2's CC, a wrap of either not seen, and an output always
+  high or always low that changes for a cycle a period;
+- in the UART, TXFF never set, set a byte early, and the byte too many written over the
+  first, or counted.
 
 **The SoC whole**, on `soc_sim`:
 

@@ -3,7 +3,8 @@
 // soc_pwm, with a cycle weighing 8 of the RP2350's, as at 18.75 MHz: the period and
 // the high time in cycles from DIV, TOP and CC, a fraction in DIV, a DIV below the
 // weight; CC and TOP applied at the wrap while the slice runs, at once while stopped;
-// the outputs inverted; CTR; EN; the wrap's interrupt; RESETS' bit; a slice not built.
+// the outputs inverted; CTR; EN; the wrap's interrupt; RESETS' bit; a slice not built;
+// the four slices built running together, each output over whole periods.
 
 `timescale 1ns/1ps
 `default_nettype none
@@ -32,9 +33,16 @@ soc_pwm #(.WEIGHT(8), .SLICES(8'h17)) dut (
 integer errors = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
-always @ (negedge clk) if (rst_n && ^{a, b, irq, hready_resp, hresp} === 1'bx) begin
+always @ (negedge clk) if (rst_n && ^{a, b, irq} === 1'bx) begin
 	if (errors < 5)
 		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// The bus: no wait and no error, whatever is asked.
+always @ (negedge clk) if (rst_n && {hready_resp, hresp} !== 2'b10) begin
+	if (errors < 5)
+		$display("FAIL: hready_resp %b, hresp %b, at %0t", hready_resp, hresp, $time);
 	errors = errors + 1;
 end
 
@@ -42,7 +50,7 @@ end
 initial begin
 	#20_000_000;
 	$display("FAIL: timeout");
-	$finish(0);
+	$fatal;
 end
 
 task check(input ok, input [8*56-1:0] what);
@@ -75,7 +83,7 @@ task rd(input [15:0] adr);
 endtask
 
 localparam CSR = 16'h00, DIV = 16'h04, CTR = 16'h08, CC = 16'h0c, TOP = 16'h10;
-localparam S4 = 16'h50, S3 = 16'h3c;
+localparam S1 = 16'h14, S2 = 16'h28, S3 = 16'h3c, S4 = 16'h50;
 localparam EN = 16'hf0, INTR = 16'hf4, INTE = 16'hf8, INTF = 16'hfc, INTS = 16'h100;
 localparam XOR = 16'h1000, SET = 16'h2000, CLR = 16'h3000;
 
@@ -104,7 +112,38 @@ task periods(input integer n);
 	end
 endtask
 
-integer t0;
+// Over n cycles, the cycles each output is high and its rising edges: A of slice i in
+// highs[i], its B in highs[8 + i].
+integer    highs [0:15], ups [0:15];
+reg [15:0] now_ba, last_ba;
+integer    o;
+task watch(input integer n);
+	begin
+		for (o = 0; o < 16; o = o + 1) begin
+			highs[o] = 0; ups[o] = 0;
+		end
+		@(negedge clk); last_ba = {b, a};
+		repeat (n) begin
+			@(negedge clk); now_ba = {b, a};
+			for (o = 0; o < 16; o = o + 1) begin
+				highs[o] = highs[o] + now_ba[o];
+				ups[o] = ups[o] + (now_ba[o] && !last_ba[o]);
+			end
+			last_ba = now_ba;
+		end
+	end
+endtask
+
+// What watch saw of an output: so many cycles high, in so many pulses.
+task seen(input integer which, input integer h, input integer u, input [8*40-1:0] what);
+	if (highs[which] !== h || ups[which] !== u) begin
+		errors = errors + 1;
+		$display("FAIL: %0s: %0d cycles high in %0d pulses, not %0d in %0d", what,
+		         highs[which], ups[which], h, u);
+	end
+endtask
+
+integer t0, i;
 
 initial begin
 	repeat (3) @(negedge clk);
@@ -127,7 +166,9 @@ initial begin
 	periods(3);
 	check(period == 10, "DIV 8, TOP 9: 10 cycles");
 	check(high == 3, "CC 3: 3 cycles high");
-	check(b[0], "CC above TOP: always high");
+	watch(100);
+	seen(0, 30, 10, "CC 3 over ten periods");
+	seen(8, 100, 0, "CC above TOP: always high");
 	rd(CC); check(rd_v == {16'd20, 16'd3}, "CC read back");
 	rd(CSR); check(rd_v == 32'h1, "CSR read back");
 	wr(CSR, 32'hf3);
@@ -256,7 +297,51 @@ initial begin
 	wait (b[4]); wait (!b[4]); wait (b[4]); t0 = now; wait (!b[4]);
 	@(negedge clk);
 	check(now - t0 == 25, "slice 4's B: 25 cycles high");
-	check(!a[4], "its A, CC 0, low");
+	watch(100);
+	seen(12, 25, 1, "slice 4's B over a period");
+	seen(4, 0, 0, "its A, CC 0: always low");
+
+	// The four slices together, each with its own period, started by EN: 160 cycles are
+	// whole periods of each. Slices 0, 1, 2 and 4 of 10, 20, 40 and 80 cycles.
+	wr(EN, 32'h0);
+	wr(DIV, 32'h80);       wr(TOP, 32'd9);       wr(CC, {16'd4, 16'd1});
+	wr(S1 + DIV, 32'h80);  wr(S1 + TOP, 32'd19); wr(S1 + CC, {16'd12, 16'd7});
+	wr(S2 + DIV, 32'h100); wr(S2 + TOP, 32'd19); wr(S2 + CC, {16'd19, 16'd3});
+	wr(S4 + DIV, 32'h80);  wr(S4 + TOP, 32'd79); wr(S4 + CC, {16'd33, 16'd80});
+	// From 0: a counter left above its new TOP would go on to 65535 first.
+	wr(CTR, 32'h0); wr(S1 + CTR, 32'h0); wr(S2 + CTR, 32'h0); wr(S4 + CTR, 32'h0);
+	rd(S1 + CC); check(rd_v == {16'd12, 16'd7}, "slice 1's CC, the others written after");
+	rd(S2 + CC); check(rd_v == {16'd19, 16'd3}, "slice 2's");
+	wr(INTR, 32'hff);
+	wr(EN, 32'h17);
+	repeat (100) @(negedge clk);
+	watch(160);
+	seen(0, 16, 16, "together, slice 0's A");
+	seen(8, 64, 16, "together, slice 0's B");
+	seen(1, 56, 8, "together, slice 1's A");
+	seen(9, 96, 8, "together, slice 1's B");
+	seen(2, 24, 4, "together, slice 2's A");
+	seen(10, 152, 4, "together, slice 2's B");
+	seen(4, 160, 0, "together, slice 4's A");
+	seen(12, 66, 2, "together, slice 4's B");
+	for (i = 3; i < 8; i = i == 3 ? 5 : i + 1) begin
+		seen(i, 0, 0, "together, the A of a slice not built");
+		seen(8 + i, 0, 0, "together, the B of a slice not built");
+	end
+	wr(EN, 32'h0);
+	rd(INTR); check(rd_v == 32'h17, "INTR: each slice built wrapped");
+	wr(INTR, 32'h2);
+	rd(INTR); check(rd_v == 32'h15, "slice 1's cleared alone");
+	wr(INTE, 32'h4);
+	check(irq, "slice 2's interrupt");
+	wr(INTR, 32'h4);
+	check(!irq, "cleared");
+	wr(INTE, 32'h0);
+	wr(S1 + CSR, 32'h4);
+	repeat (2) @(negedge clk);
+	t0 = a[1];
+	wr(S1 + CSR, 32'h0);
+	check(a[1] == !t0, "slice 1's A_INV");
 
 	// Held again: back to reset.
 	held = 1'b1;
@@ -268,8 +353,10 @@ initial begin
 
 	if (errors == 0)
 		$display("ok");
-	else
-		$display("%0d errors", errors);
+	else begin
+		$display("FAIL: %0d errors", errors);
+		$fatal;
+	end
 	$finish(0);
 end
 

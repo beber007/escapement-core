@@ -57,7 +57,7 @@ soc_arbiter arbiter (
 task fail(input [8*48-1:0] what);
 begin
 	$display("%0s", what);
-	$finish(1);
+	$fatal;
 end
 endtask
 

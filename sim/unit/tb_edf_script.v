@@ -51,7 +51,7 @@ endtask
 initial begin
 	if (!$value$plusargs("steps=%s", file)) begin
 		$display("no +steps=FILE");
-		$finish(1);
+		$fatal;
 	end
 	if (!$value$plusargs("settle=%d", settle))
 		settle = 600;
@@ -93,7 +93,7 @@ initial begin
 		end
 		default: begin
 			$display("step %0d: kind %0d unknown", s / 4, step[s]);
-			$finish(1);
+			$fatal;
 		end
 		endcase
 		done = done + 1;
@@ -103,7 +103,7 @@ initial begin
 		$display("ok");
 	else begin
 		$display("FAIL: %0d steps differ", errors);
-		$finish(1);
+		$fatal;
 	end
 	$finish(0);
 end
