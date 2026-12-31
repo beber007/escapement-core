@@ -8,7 +8,7 @@
 // tick is one cycle not halted, the scripts writing 0 to EDFCTRL[31:16]. A read of
 // EDFNEXT claims, as the core's does.
 //
-//   iverilog -g2005 -I hazard3/hdl -o tb_edf_script sim/unit/tb_edf_script.v \
+//   iverilog -g2005 -I hazard3/hdl [-P tb_edf_script.EDF_DM=1] -o tb_edf_script sim/unit/tb_edf_script.v \
 //       hazard3/hdl/hazard3_edf.v
 //   vvp -n tb_edf_script +steps=STEPS.hex [+settle=600]
 //
@@ -18,7 +18,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module tb_edf_script;
+module tb_edf_script #(
+	parameter EDF_DM = 0     // the unit's, given by xh3edf_replay.sh
+);
 
 reg clk = 0, rst_n = 0;
 always #5 clk = !clk;
@@ -30,7 +32,7 @@ wire [31:0] rdata;
 wire [15:0] irq_req;
 wire        irq_overrun;
 
-hazard3_edf dut (
+hazard3_edf #(.EDF_DM (EDF_DM)) dut (
 	.clk (clk), .rst_n (rst_n),
 	.addr (addr), .wen_m_mode (wen), .ren_m_mode (ren), .wdata (wdata),
 	.wdata_raw (wdata), .rdata (rdata),
