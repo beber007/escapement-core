@@ -246,7 +246,9 @@ accesses and the value each read must give. `tools/xh3edf_replay.sh DIR` replays
 `hazard3_edf.v` under Icarus Verilog (`sim/unit/tb_edf_script.v`, its steps written by
 `tools/xh3edf_steps.py`): the unit is left 600 cycles after each write, each read and
 each tick, its `halted` input holding the time, and a read of `EDFNEXT` claims, as the
-core's does.
+core's does. The scripts are replayed on the unit built without its deadline-monotonic
+priorities (`EDF_DM`), then with them; one whose name begins by `dm` asks for them, and
+runs on the second alone.
 
 On 2026-12-18 the eight scripts of Escapement's branch `xh3edf-host-model` (f742e2f)
 passed, 341 steps, and passed again with 16 cycles to settle; the eight take some 12
@@ -256,7 +258,9 @@ They missed the budgets' 7, which the model leaves out, and `evstart`, an event-
 task's `EDFSTART` taken as its deadline less its relative one: the two differ when the
 task is released while the server's last deadline is still to come, and no script reads
 `EDFSTART` then. The ten scripts of the Escapement that `sw/deps.mk` pins since
-2026-12-22 pass, 363 steps, and `tools/sim_check.sh` replays them.
+2026-12-22 pass, 363 steps, and `tools/sim_check.sh` replays them. On 2026-12-31, on an
+M1, they passed on both builds of the unit, and `dm.txt` of Escapement's coming scripts
+on the second, 30 seconds in all.
 
 ## Mutants
 
