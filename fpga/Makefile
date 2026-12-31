@@ -7,9 +7,10 @@
 #   make passthru-prog         # the USB port wired to the ESP32 instead (esp32/README.md)
 #   make sim                   # build-sim/soc_sim, the SoC simulated, the same on any board
 #
-# The core is Hazard3 as on the RP2350 with Xh3edf and the register windows, the
-# configuration of sim/rp2350's tb-edfw, its register file without a reset. The tools
-# come from the OSS CAD Suite, in OSS_CAD.
+# The core is Hazard3 as on the RP2350 with Xh3edf, its deadline-monotonic priorities,
+# which software turns on, and the register windows: the configuration of sim/rp2350's
+# tb-edfw, its register file without a reset. The tools come from the OSS CAD Suite, in
+# OSS_CAD.
 
 BOARD   ?= ulx3s
 HERE    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -23,7 +24,8 @@ OUT     := $(HERE)/build-$(BOARD)
 include $(BRD)/board.mk
 include $(HERE)/clock.mk
 
-DEFINES := -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_FPGA -DSOC_KHZ=$(SOC_KHZ)
+DEFINES := -DESCAPEMENT_EDF -DESCAPEMENT_DM -DESCAPEMENT_WINDOWS -DESCAPEMENT_FPGA \
+           -DSOC_KHZ=$(SOC_KHZ)
 GEN     := $(HERE)/build-gen
 INCLUDE := -I $(HERE) -I $(GEN) -I $(SIM) -I $(HDL)
 # A marker in place of .SHELLSTATUS, which macOS's make 3.81 does not have.

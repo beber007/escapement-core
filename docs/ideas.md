@@ -299,13 +299,13 @@ The soft kernel is the software reference: Escapement's port builds it for RISC-
 
 The unit takes 1 to 16 slots: `EDF_SLOTS` is one parameter, 8 in the SoC, and its
 CSRs already have room for 16 (16 interrupt lines, `EDFOVR`'s overruns in 15:0 and
-budgets in 31:16). A slot costs about 710 LUT4 and 237 FF
+budgets in 31:16). A slot costs about 770 LUT4 and 270 FF
 ([results.md](results.md#the-unit-alone-by-number-of-slots)).
 
 The parameter is set per core (`hazard3_config_inst.vh`), and core 1's unit serves
 nothing today: `sw/edf` runs on core 0 alone, the Forth leaves core 1 in reset, and
 Escapement's port schedules in software. So 12 slots on core 0 and 2 on core 1 take
-11,515 LUT4, 8 % less than the two units of 8 today (12,566); 1 slot on core 1 gives
+12,973 LUT4, 7 % less than the two units of 8 today (13,976); 1 slot on core 1 gives
 back some more.
 
 What it needs, and risks:
@@ -313,8 +313,8 @@ What it needs, and risks:
 - `fpga/Makefile` lets core 1's configuration differ from core 0's by one line only;
   that check must allow `EDF_SLOTS` too.
 - The frequency: the selection compares every slot in one cycle. 4 slots instead of
-  8 changed nothing, but 16 was never built, and the worst of three seeds has 12 %
-  to spare above 18.75 MHz (2026-12-30).
+  8 changed nothing, but 16 was never built, and the worst of four seeds has 6 %
+  to spare above 18.75 MHz (2026-12-31).
 - With register windows, 13 tasks at most can preempt each other, so with more than
   13 slots the kernel must refuse a set that could nest deeper.
 - Escapement's target for this core takes the unit at 8 slots: it refuses to build

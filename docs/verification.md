@@ -30,7 +30,7 @@ on the board are in [results.md](results.md#on-the-board);
 | The checks themselves | 41 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
 | The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
 | A slot's releases cleared | `EDFCFG` bit 5 leaves no release to a deleted slot | `sim/unit/tb_edf_clear.v`, `sim/unit/xh3edf/clear.txt` |
-| Deadline-monotonic priorities | the order, the equals, the deadlines without a server; EDF kept without `EDF_DM` | `sim/unit/tb_edf_dm.v`, `CheckDM` |
+| Deadline-monotonic priorities | the order, the equals, the deadlines without a server; EDF kept without `EDF_DM` | `sim/unit/tb_edf_dm.v`, `CheckDM` and its variants |
 | Escapement's model of the unit | its scripts of CSR accesses give on the unit what they give on the host | `sim/unit/tb_edf_script.v`, `tools/xh3edf_replay.sh` |
 | The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
 | The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
@@ -102,7 +102,7 @@ runs. Three parts are not checked:
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule, the cycles per tick) from the image.
 
-**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` nine ways:
+**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` eleven ways:
 
 | Image | Built with | Checks |
 |---|---|---|
@@ -115,6 +115,8 @@ rule, the cycles per tick) from the image.
 | `CheckTBSWL` | `CHECK_TBS`, windows, `EDF_LEAD=1` | the same with windows and early release, which an event-driven task must not wait for |
 | `CheckDM` | `CHECK_DM`, `EDF_DM` | another set under deadline-monotonic priorities: tasks preempted by others of later absolute deadline, two of the same relative deadline that meet in both orders, two event-driven ones without a server, both released before the start |
 | `CheckDML` | `CHECK_DM`, `EDF_DM`, `EDF_LEAD=1` | the same with early release |
+| `CheckDMW` | `CHECK_DM`, `EDF_DM`, windows | the same with windows |
+| `CheckDMWL` | `CHECK_DM`, `EDF_DM`, windows, `EDF_LEAD=1` | the same with both |
 
 In `CheckEDF` a task releases the event-driven task twice as it ends: the second
 release finds it active and is kept, and is all that releases its next instance.
@@ -124,6 +126,11 @@ that adds them and run by the command at the top of `CheckEDF.c`: 885 starts eac
 longest 51 and 54 cycles after due, and no register changed. The set tells the two rules
 apart: with bit 10 of `CheckConfig` cleared in the dump of `CheckDM`, `check_edf.py` holds
 it to EDF and refuses it.
+
+`CheckDMW` and `CheckDMWL` on `tb-edfw` on 2026-12-31, by the same command, the bench
+built with `ESCAPEMENT_DM` from the RTL of 6cfb149: 885 starts each, the longest 54 and
+57 cycles after due. `CheckDMW` on `soc_sim`, built likewise, the same day, as
+`tools/sim_check.sh soc` runs it, 3 million cycles: 206 starts, the longest 52.
 
 **Results** on 2026-12-14, on the code as committed, ties preempting except in
 `CheckTiesStrict`:

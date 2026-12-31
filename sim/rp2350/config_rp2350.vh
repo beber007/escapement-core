@@ -74,7 +74,7 @@ localparam EDF_SLOTS           = 8;
 `endif
 localparam EDF_BUDGET_BITS     = `EDF_BUDGET_BITS;
 `ifdef ESCAPEMENT_DM
-// Its deadline-monotonic priorities, in tb-edf only: tb-edfw stays as the SoC's cores.
+// Its deadline-monotonic priorities, which software turns on (EDFCTRL bit 3).
 localparam EDF_DM              = 1;
 `else
 localparam EDF_DM              = 0;

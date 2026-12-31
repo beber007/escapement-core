@@ -18,7 +18,7 @@ DEPS       := $(KERNEL) edf.h kernel.h edf.ld Makefile
 all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BUILD)/CheckEDFW.elf \
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
      $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesStrict.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
-     $(BUILD)/CheckDM.elf $(BUILD)/CheckDML.elf \
+     $(BUILD)/CheckDM.elf $(BUILD)/CheckDML.elf $(BUILD)/CheckDMW.elf $(BUILD)/CheckDMWL.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf \
      $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf \
      $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf
@@ -81,8 +81,8 @@ $(BUILD)/CheckTBSWL.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_TBS -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
-# Deadline-monotonic priorities (CheckEDF.c, CHECK_DM), for a core with EDF_DM, as
-# tb-edf's; with early releases too.
+# Deadline-monotonic priorities (CheckEDF.c, CHECK_DM), for a core with EDF_DM, as the
+# SoC's; with early releases, with windows, and with both.
 $(BUILD)/CheckDM.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -T edf.ld $(KERNEL) $< -o $@
@@ -90,6 +90,14 @@ $(BUILD)/CheckDM.elf: CheckEDF.c $(DEPS)
 $(BUILD)/CheckDML.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckDMW.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckDMWL.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
 # Overruns, as Escapement handles them (CheckOverrun.c): the hook going on, without and
 # with windows, and stopping the system.

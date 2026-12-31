@@ -171,7 +171,7 @@ part_bench() {
 	for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckDM CheckDML CheckOverrun CheckBudget; do
 		step "$i on tb-edf" image tb-edf $i
 	done
-	for i in CheckEDFW CheckTBSWL CheckBudgetWL UmodeCheck CheckUser; do
+	for i in CheckEDFW CheckTBSWL CheckDMW CheckDMWL CheckBudgetWL UmodeCheck CheckUser; do
 		step "$i on tb-edfw" image tb-edfw $i
 	done
 }
@@ -181,6 +181,7 @@ part_soc() {
 	step "booting from the flash on soc_sim" boot
 	step "the pins on soc_sim" pins
 	step "soc_sim --masking on known sections" masking
+	step "CheckDMW on soc_sim" check "$SOC" "$FPGA/CheckDMW.elf" 3000000
 	step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
 	step "Escapement's target on soc_sim" target
 	step "the checks over Escapement's kernel, STRICT=1" make -C "$SW" -B STRICT=1 checks

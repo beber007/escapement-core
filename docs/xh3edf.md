@@ -35,7 +35,7 @@ them in `sim/rp2350/config_rp2350.vh`.
 | `EDF_SLOTS` | number of slots, 1 to 16 | 8 |
 | `EDF_IRQ_BASE` | first of the unit's 16 external interrupt lines | 64 |
 | `EDF_BUDGET_BITS` | width of the cycle counts, 0 for no budgets, at most 32 | 24 |
-| `EDF_DM` | 1 to include the deadline-monotonic priorities of `EDFCTRL` bit 3 | 1 with `ESCAPEMENT_DM` defined: on `tb-edf`, not on `tb-edfw` nor the SoC |
+| `EDF_DM` | 1 to include the deadline-monotonic priorities of `EDFCTRL` bit 3 | 1 with `ESCAPEMENT_DM` defined |
 | `REGFILE_WINDOWS` | number of register windows: 1 for none, else a power of two from 2 to 16 | 16 with `ESCAPEMENT_WINDOWS` defined |
 
 The elaboration stops with an error if Xh3edf is configured:
