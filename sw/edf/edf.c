@@ -238,6 +238,11 @@ void EDFSetUserStack(void *top)
 BOOL OSStartMultitasking(void (*f)(void *), void *argument)
 {
   UINT32 i, start;
+  #ifdef EDF_DM
+     EDF_WRITE(EDFCTRL, 8);
+     if (!(EDF_READ(EDFCTRL) & 8))
+        return FALSE;   /* a unit without EDF_DM, which would run EDF */
+  #endif
   __asm volatile ("csrw mcountinhibit, zero");   /* mcycle runs, as Escapement's layer */
   __asm volatile ("csrw mtvec, %0" :: "r"((UINT32)_EDFVectors | 1u));
   /* Line d of the scheduler, interrupt EDF_IRQ_BASE + d, at priority d: four a window of
@@ -268,10 +273,6 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
   #else
      /* ties preempt, as Escapement */
      EDF_WRITE(EDFCTRL, (EDF_TICK_CYCLES - 1) << 16 | EDF_CTRL_UTIME | 3);
-  #endif
-  #ifdef EDF_DM
-     if (!(EDF_READ(EDFCTRL) & 8))
-        return FALSE;   /* a unit without EDF_DM, which would run EDF */
   #endif
   Started = TRUE;
   #ifdef EDF_LEAD
