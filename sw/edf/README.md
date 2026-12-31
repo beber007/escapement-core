@@ -144,7 +144,7 @@ the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL`
 | `CheckEDF`, `CheckEDFW`, `CheckEDFWL` | `CheckEDF.c` | bench, SoC | six periodic tasks at density 0.99 and an event-driven one, with a trace of every start, end and release | `tools/check_edf.py` |
 | `CheckTies`, `CheckTiesStrict` | `CheckEDF.c`, `CHECK_TIES` | bench, SoC | two tasks whose deadlines fall equal, under each tie rule | `tools/check_edf.py` |
 | `CheckTBS`, `CheckTBSWL` | `CheckEDF.c`, `CHECK_TBS` | bench, SoC | two event-driven tasks sharing the server | `tools/check_edf.py` |
-| `CheckDM`, `CheckDML` | `CheckEDF.c`, `CHECK_DM` and `EDF_DM` | `tb-edf` | seven tasks under deadline-monotonic priorities, two of them of the same deadline | `tools/check_edf.py` |
+| `CheckDM`, `CheckDML`, `CheckDMW`, `CheckDMWL` | `CheckEDF.c`, `CHECK_DM` and `EDF_DM` | bench, SoC | seven tasks under deadline-monotonic priorities, two of them of the same deadline | `tools/check_edf.py` |
 | `CheckOverrun`, `CheckOverrunW`, `CheckOverrunStop` | `CheckOverrun.c` | bench, SoC | a task that overruns twice; the hook going on, or stopping the system | `tools/check_overrun.py` |
 | `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |

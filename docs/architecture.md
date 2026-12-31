@@ -97,7 +97,7 @@ values (its datasheet, table 387), with four defines that select the additions.
 | Define | Effect |
 |---|---|
 | `ESCAPEMENT_EDF` | Xh3edf, 8 slots, 80 interrupt lines instead of 52 |
-| `ESCAPEMENT_DM` | the unit's deadline-monotonic priorities, `EDF_DM`: of the benches on `tb-edf` alone, and not on the SoC |
+| `ESCAPEMENT_DM` | the unit's deadline-monotonic priorities, `EDF_DM` |
 | `ESCAPEMENT_WINDOWS` | 16 register windows, the register file without a reset |
 | `ESCAPEMENT_FPGA` | for the SoC: only the interrupt lines it has, PMP regions 4 to 10 off, two breakpoints |
 

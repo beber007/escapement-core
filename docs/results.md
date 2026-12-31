@@ -309,6 +309,19 @@ The unit alone under yosys, `synth_ecp5` (2026-12-16):
 
 A slot costs about 710 LUT4 and 237 flip-flops.
 
+The same with the deadline-monotonic priorities (`EDF_DM`), as on the SoC, on 2027-01-01,
+by the command below with `-set EDF_SLOTS`:
+
+| Slots | LUT4 | FF |
+|---|---:|---:|
+| 2 | 2,649 | 793 |
+| 4 | 4,027 | 1,341 |
+| 8 | 6,988 | 2,419 |
+| 12 | 10,324 | 3,497 |
+| 16 | 13,476 | 4,557 |
+
+A slot then costs about 770 LUT4 and 270 flip-flops.
+
 `EDFCFG`'s bit that clears a slot's releases costs 26 LUT4 and no flip-flop with 8 slots:
 6,305 against 6,279 without it, both under Yosys 0.71+243 on 2026-12-22
 (`synth_ecp5 -top hazard3_edf`).
@@ -327,7 +340,7 @@ without the `chparam`), and the core with 16 windows placed and routed by
 
 With it, the unit takes 861 LUT4 and 260 flip-flops more, and the core loses 4.7 % of
 its frequency on the mean of the three seeds. Without it, the frequency is the same
-within the seeds' spread. The SoC with `EDF_DM` has not been built.
+within the seeds' spread. The SoC with `EDF_DM` is the last row of the table below.
 
 ### The SoC
 
@@ -351,6 +364,7 @@ frequencies are given they are seeds 1 to 3; the others are one seed.
 | IO_BANK0's interrupts, the PWM, SPI0 | 47,738 (57 %) | 10,553 | 137 | 21.13, 21.24, 20.49 | 2026-12-17 |
 | two fixes, the arbiter and the QMI (verification.md) | 47,738 (57 %) | 10,553 | 137 | 22.86, 21.74, 21.92 | 2026-12-17 |
 | the console shared with the ESP32 | 48,623 (58 %) | 10,564 | 137 | 20.96, 21.79, 22.06 | 2026-12-30 |
+| the deadline-monotonic priorities | 50,459 (60 %) | 11,084 | 137 | 21.01, 19.91, 21.28, 19.94 (seeds 1, 2, 4, 5) | 2026-12-31 |
 
 Notes on the rows:
 
@@ -368,9 +382,10 @@ Notes on the rows:
   register files 4.
 - **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
   core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
-- **The margin.** At 18.75 MHz the worst seed of the last row, 20.96 MHz, leaves 12 % of
-  margin. The board's chip is marked for speed grade 7, faster than the grade 6 the SoC
-  is placed for, so the frequencies are on the safe side.
+- **The margin.** At 18.75 MHz the worst seed of the last row, 19.91 MHz, leaves 6 %
+  of margin; it was 12 % before the deadline-monotonic priorities. The board's chip is
+  marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
+  frequencies are on the safe side.
 - **The flash, the SDRAM and the pins** cost no path of their own: the critical paths
   stay in the cores, from a register file or the multiplier. The frequency moves with
   placement, 20.49 to 22.86 MHz for one logic within a day.
@@ -378,16 +393,24 @@ Notes on the rows:
   the bit of `EDFCFG` that clears a slot's releases and the web page's leds. The SoC
   without the ESP32's line, at 4edd59b, takes 48,542 cells (CI's run 52520249607,
   2026-12-29): the line adds 81.
+- **The deadline-monotonic priorities** add 1,836 cells and 520 flip-flops, for the two
+  cores, the RTL of 6cfb149 built with `ESCAPEMENT_DM` by `make -C fpga`, then placed
+  with each `--seed`. They add no cycle under EDF: on `soc_sim`, `LatencyEDFW
+  --instances 30` still gives 23 cycles and `LatencyTickW` 20, on 2027-01-01. On seeds 1
+  and 2, the only ones compared, the SoC went from 20.96 and 21.79 MHz to 21.01 and
+  19.91.
 - **The router.** `--router router2` was slower here: on U-mode alone, its three seeds
   still had thousands of wires overused after 100 minutes, where router1 finishes in
-  under an hour, and they were stopped. router1 stays, though one of its seeds once
-  ran for hours without converging too. With the ESP32's line two placements of six
-  were stopped (2026-12-29): the one with no `--seed`, slower and slower, after more than
-  an hour with 78,000 arcs left, for a reason not found; and seed 4, in a loop without
-  end. There a 0 and a 1 for two LUT inputs take the same wire from each other, X5/Y35/F7,
-  in all of the last 41,659 steps of the router's debug output. The SoC before, on seeds 2
-  to 5 and with none, routed each time. When the count of arcs left no longer falls, change
-  the seed. `fpga/ulx3s/board.mk` fixes seed 2, which routes in 20 minutes on an M1.
+  under an hour, and they were stopped. router1 stays, though one of its seeds once ran
+  for hours without converging too. With the ESP32's line two placements of six were
+  stopped (2026-12-29): the one with no `--seed`, slower and slower, after more than an
+  hour with 78,000 arcs left, for a reason not found; and seed 4, in a loop without end.
+  There a 0 and a 1 for two LUT inputs take the same wire from each other, X5/Y35/F7, in
+  all of the last 41,659 steps of the router's debug output. The SoC before, on seeds 2
+  to 5 and with none, routed each time. With the deadline-monotonic priorities seed 3
+  was stopped too (2026-12-31), its last 3 arcs rerouted for an hour without end, and
+  seeds 1, 2, 4 and 5 routed. When the count of arcs left no longer falls, change the
+  seed. `fpga/ulx3s/board.mk` fixes seed 2, which routes in 20 minutes on an M1.
 
 **Three changes** took the SoC from 14.5 to about 16.8 MHz with no cycle added
 (2026-12-15). The critical path read in the netlist ran from the stack through the

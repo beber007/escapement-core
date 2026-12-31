@@ -32,10 +32,10 @@ $(HERE)/build-edf/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/list
 $(HERE)/tb-edf: $(HERE)/build-edf/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edf $(HERE)/tb.cpp -o $@
 
-# With its windows of registers too, and without those priorities, as the SoC's cores.
+# With its windows of registers too, as the SoC's cores.
 $(HERE)/build-edfw/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
 	mkdir -p $(HERE)/build-edfw
-	yosys -q -l $(HERE)/build-edfw/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
+	yosys -q -l $(HERE)/build-edfw/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_DM -DESCAPEMENT_WINDOWS -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
 
 $(HERE)/tb-edfw: $(HERE)/build-edfw/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edfw $(HERE)/tb.cpp -o $@

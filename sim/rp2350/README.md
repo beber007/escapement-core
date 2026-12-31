@@ -40,7 +40,7 @@ The same sources, `tb.v` and `tb.cpp`, built with different defines of
 |---|---|---|
 | `tb` | Hazard3 as on the RP2350 | |
 | `tb-edf` | with Xh3edf, 8 slots, and its deadline-monotonic priorities | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM` |
-| `tb-edfw` | with Xh3edf and 16 register windows | `ESCAPEMENT_EDF`, `ESCAPEMENT_WINDOWS` |
+| `tb-edfw` | the same with 16 register windows, as the SoC's cores | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM`, `ESCAPEMENT_WINDOWS` |
 
 `config_rp2350.vh` holds the values of the RP2350 datasheet, table 387. Two values
 are the bench's, not the chip's: the reset vector, 0x20000000, since the bench starts
