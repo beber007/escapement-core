@@ -610,8 +610,9 @@ UART (`tb_uart`), of the console's two lines (`tb_link`), of the microsecond (`t
 and SPI0 (`tb_io`, `tb_pwm`, `tb_spi`), of the QMI against a model of the IS25LP128
 (`tb_qmi`), of the SDRAM's controller and its cache against a model of the SDRAM that
 checks its timings (`tb_sdram`), and of the scheduler unit under a debugger's halt
-(`sim/unit/tb_edf_halt.v`) and when `EDFCFG` clears a slot's releases
-(`sim/unit/tb_edf_clear.v`). Each prints `ok` or its first
+(`sim/unit/tb_edf_halt.v`), when `EDFCFG` clears a slot's releases
+(`sim/unit/tb_edf_clear.v`) and under deadline-monotonic priorities
+(`sim/unit/tb_edf_dm.v`). Each prints `ok` or its first
 differences, and the target fails on one.
 [docs/verification.md](../docs/verification.md#the-soc) says what each checks.
 

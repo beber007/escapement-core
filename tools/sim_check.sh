@@ -168,7 +168,7 @@ part_bench() {
 	step "this core's script of the unit" sh "$ROOT/tools/xh3edf_replay.sh" \
 		"$ROOT/sim/unit/xh3edf"
 	step "sim/rp2350's benches" make -C "$SIM"
-	for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckOverrun CheckBudget; do
+	for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckDM CheckDML CheckOverrun CheckBudget; do
 		step "$i on tb-edf" image tb-edf $i
 	done
 	for i in CheckEDFW CheckTBSWL CheckBudgetWL UmodeCheck CheckUser; do

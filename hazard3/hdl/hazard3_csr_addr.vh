@@ -3,7 +3,8 @@
 |                     SPDX-License-Identifier: Apache-2.0                     |
 \*****************************************************************************/
 
-// Changed in escapement-core (2026-12-13): the CSRs of Xh3edf and MWINDOWS (docs/edf.md); otherwise Hazard3 v1.0-rc1.
+// Changed in escapement-core (2026-12-13): the CSRs of Xh3edf and MWINDOWS (docs/edf.md),
+// and EDFCTRL's bit 3 (2026-12-31); otherwise Hazard3 v1.0-rc1.
 
 // List of addresses for CSRs implemented by Hazard3, including custom CSRs.
 
@@ -173,7 +174,7 @@ localparam MEICONTEXT     = 12'hbe5; // External interrupt context register
 localparam MSLEEP         = 12'hbf0; // M-mode sleep control register
 
 // Xh3edf, escapement-core's scheduler of tasks (hazard3_edf.v):
-localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), U-mode reads (bit 2), cycles a tick less one in 31:16
+localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), U-mode reads (bit 2), deadline-monotonic (bit 3), cycles a tick less one in 31:16
 localparam EDFTIME        = 12'hbc1; // Time base, in ticks
 localparam EDFSEL         = 12'hbc2; // Slot that EDFARR to EDFCFG, EDFBUD, EDFUSED and EDFMAX address
 localparam EDFARR         = 12'hbc3; // Its next arrival

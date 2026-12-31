@@ -68,13 +68,14 @@ Configured as the RP2350's cores are (`sim/rp2350/config_rp2350.vh`), it impleme
 RV32IMAC with Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, Zicsr and Zifencei, and Hazard3's own
 Xh3bextm, Xh3irq, Xh3pmpm and Xh3power.
 
-escapement-core adds three things. All are off unless configured and enabled, and
+escapement-core adds four things. All are off unless configured and enabled, and
 with them off the core runs existing software, Escapement's port included,
 unchanged.
 
 | Addition | Where | Parameter | Enabled by |
 |---|---|---|---|
 | Xh3edf, the scheduler unit | `hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` | `EXTENSION_XH3EDF`, `EDF_SLOTS`, `EDF_IRQ_BASE`, `EDF_BUDGET_BITS` | `EDFCTRL` bit 0 |
+| its deadline-monotonic priorities | `hdl/hazard3_edf.v` | `EDF_DM` | `EDFCTRL` bit 3 |
 | register windows | `hdl/hazard3_core.v`, `hazard3_csr.v` | `REGFILE_WINDOWS` | `MWINDOWS` bit 0 |
 | U-mode support: KEEP, the `ecall` that pushes nothing, the time readable from U-mode | `hdl/hazard3_csr.v`, `hazard3_edf.v` | | `MWINDOWS` bit 1, `EDFCTRL` bit 2 |
 
@@ -91,11 +92,12 @@ Every file changed says so in its header, with the date. Nothing else under
 `hazard3/` is touched: its documentation, tests and example SoC are as imported.
 
 The configuration used throughout is `sim/rp2350/config_rp2350.vh`: the RP2350's
-values (its datasheet, table 387), with three defines that select the additions.
+values (its datasheet, table 387), with four defines that select the additions.
 
 | Define | Effect |
 |---|---|
 | `ESCAPEMENT_EDF` | Xh3edf, 8 slots, 80 interrupt lines instead of 52 |
+| `ESCAPEMENT_DM` | the unit's deadline-monotonic priorities, `EDF_DM`: on `tb-edf` alone, not on the SoC |
 | `ESCAPEMENT_WINDOWS` | 16 register windows, the register file without a reset |
 | `ESCAPEMENT_FPGA` | for the SoC: only the interrupt lines it has, PMP regions 4 to 10 off, two breakpoints |
 

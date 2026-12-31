@@ -27,9 +27,10 @@ on the board are in [results.md](results.md#on-the-board);
 | The same over Escapement's kernel | the schedule, the server, the ties and the overruns, that kernel in place of `sw/edf`'s, on the simulated SoC | `make -C sw/edf checks`, [sw/edf/README.md](../sw/edf/README.md#escapements-own-port) |
 | Overruns, budgets | the unit's and the kernel's handling, as Escapement's | `CheckOverrun.c`, `CheckBudget.c`, their checkers |
 | U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
-| The checks themselves | 31 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
+| The checks themselves | 41 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
 | The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
 | A slot's releases cleared | `EDFCFG` bit 5 leaves no release to a deleted slot | `sim/unit/tb_edf_clear.v`, `sim/unit/xh3edf/clear.txt` |
+| Deadline-monotonic priorities | the order, the equals, the deadlines without a server; EDF kept without `EDF_DM` | `sim/unit/tb_edf_dm.v`, `CheckDM` |
 | Escapement's model of the unit | its scripts of CSR accesses give on the unit what they give on the host | `sim/unit/tb_edf_script.v`, `tools/xh3edf_replay.sh` |
 | The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
 | The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
@@ -48,9 +49,10 @@ and builds the ULX3S's bitstream, which fails if the SoC misses its clock: on th
 runner, on 2026-12-18, 2 h 38 for the checks, then in one job, and 1 h 29 for the
 bitstream, its routing 81 minutes, where the Mac's takes 23, at 22.28 MHz for 18.75. The
 CI runs the mutants each Monday, in seven jobs of four side by side: 4 h 23 in all on
-2026-12-18, the longest job 66 minutes, every mutant caught. The three of `EDFCFG`'s
-clear, on the unit bench, take an eighth. It compiles with xPack's GCC 15.2, as xPack
-has no GCC 16; the figures published are from GCC 16.2.
+2026-12-18, the longest job 66 minutes, every mutant caught. An
+eighth takes those of `EDFCFG`'s clear and of the deadline-monotonic priorities, on their
+unit benches. It compiles with xPack's GCC 15.2, as xPack has no GCC 16; the figures
+published are from GCC 16.2.
 
 On a branch or a pull request, the CI does not run again a job that passed there, or on
 the branch it targets, with the same files and the same image of the runner: the
@@ -100,7 +102,7 @@ runs. Three parts are not checked:
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule, the cycles per tick) from the image.
 
-**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` seven ways:
+**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` nine ways:
 
 | Image | Built with | Checks |
 |---|---|---|
@@ -111,9 +113,17 @@ rule, the cycles per tick) from the image.
 | `CheckTiesStrict` | `CHECK_TIES`, `EDF_TIES_STRICT` | the same: it must not be |
 | `CheckTBS` | `CHECK_TBS` | two event-driven tasks released more often than their workloads allow, so that the server's last deadline runs ahead of the time and releases wait, are kept or are lost |
 | `CheckTBSWL` | `CHECK_TBS`, windows, `EDF_LEAD=1` | the same with windows and early release, which an event-driven task must not wait for |
+| `CheckDM` | `CHECK_DM`, `EDF_DM` | another set under deadline-monotonic priorities: tasks preempted by others of later absolute deadline, two of the same relative deadline that meet in both orders, two event-driven ones without a server, both released before the start |
+| `CheckDML` | `CHECK_DM`, `EDF_DM`, `EDF_LEAD=1` | the same with early release |
 
 In `CheckEDF` a task releases the event-driven task twice as it ends: the second
 release finds it active and is kept, and is all that releases its next instance.
+
+`CheckDM` and `CheckDML` on `tb-edf` on 2026-12-31, built from the commit
+that adds them and run by the command at the top of `CheckEDF.c`: 885 starts each, the
+longest 51 and 54 cycles after due, and no register changed. The set tells the two rules
+apart: with bit 10 of `CheckConfig` cleared in the dump of `CheckDM`, `check_edf.py` holds
+it to EDF and refuses it.
 
 **Results** on 2026-12-14, on the code as committed, ties preempting except in
 `CheckTiesStrict`:
@@ -313,6 +323,22 @@ toward it (`halt_prescale`) and of the budget's count (`halt_charge`).
 the write (`clear_wait`), its `pending` (`clear_pending`) and its `signal`
 (`clear_signal`). `sim/unit/tb_edf_clear.v` catches each (2026-12-20). The CI's whole run
 of 2026-12-24, on cc3d384 (merged as 8c20cae, the same `hazard3/`), caught 31 of 31.
+
+**Deadline-monotonic priorities.** Ten mutants, which `sim/unit/tb_edf_dm.v` catches
+(2026-12-31):
+
+| Mutant | Fault |
+|---|---|
+| `dm_arrival`, `dm_event` | a periodic, or an event-driven, release keeps the absolute deadline as its order |
+| `dm_select`, `dm_done` | the selection, or the task given back by `EDFDONE`, compared by the absolute deadline |
+| `dm_lower`, `dm_higher` | among equals the lower slot does not preempt, or the higher one does too |
+| `dm_top` | the slot of the task given back by `EDFDONE` is not followed |
+| `dm_ties` | `EDFCTRL` bit 1 decides among equals |
+| `dm_server` | the server gives the event-driven deadlines |
+| `dm_off` | bit 3 can be set without `EDF_DM` |
+
+The bench's first version let `dm_server` pass: it wrote `EDFTIME` between its two
+releases, which sets the server's last deadline too.
 
 **One fault is left out** of the script because it changes nothing: forwarding a
 result to an instruction of another window. A bubble always separates the last

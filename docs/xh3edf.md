@@ -35,6 +35,7 @@ them in `sim/rp2350/config_rp2350.vh`.
 | `EDF_SLOTS` | number of slots, 1 to 16 | 8 |
 | `EDF_IRQ_BASE` | first of the unit's 16 external interrupt lines | 64 |
 | `EDF_BUDGET_BITS` | width of the cycle counts, 0 for no budgets, at most 32 | 24 |
+| `EDF_DM` | 1 to include the deadline-monotonic priorities of `EDFCTRL` bit 3 | 1 with `ESCAPEMENT_DM` defined: on `tb-edf`, not on `tb-edfw` nor the SoC |
 | `REGFILE_WINDOWS` | number of register windows: 1 for none, else a power of two from 2 to 16 | 16 with `ESCAPEMENT_WINDOWS` defined |
 
 The elaboration stops with an error if Xh3edf is configured:
@@ -57,7 +58,7 @@ instruction, except the three reads `EDFCTRL` bit 2 opens
 
 | CSR | Address | Access | Meaning |
 |---|---|---|---|
-| `EDFCTRL` | 0xbc0 | RW | enable, tie rule, U-mode reads, cycles per tick |
+| `EDFCTRL` | 0xbc0 | RW | enable, tie rule, U-mode reads, order of the slots, cycles per tick |
 | `EDFTIME` | 0xbc1 | RW | the time, in ticks |
 | `EDFSEL` | 0xbc2 | RW | the slot the slot registers address |
 | `EDFARR` | 0xbc3 | RW | the slot's next arrival |
@@ -94,7 +95,23 @@ leaves reset disabled, with no slot periodic.
 | 0 | enable | The time base runs. |
 | 1 | ties | A ready slot whose deadline *equals* the running task's preempts it, as in Escapement. Clear, only a strictly earlier deadline preempts. |
 | 2 | utime | U-mode may read `EDFTIME`, `EDFPHASE` and `EDFRUN`. |
+| 3 | dm | The slots are ordered by deadline-monotonic priorities, not by EDF. Reads 0 and ignores writes without `EDF_DM`. |
 | 31:16 | prescale | Cycles per tick, minus one. |
+
+**Deadline-monotonic priorities.** With bit 3 set:
+
+- the ready slot of the shortest relative deadline (`EDFDL`) is selected, the lowest
+  slot among equals;
+- it preempts a task of longer relative deadline, or of the same one in a higher slot.
+  Bit 1 has no effect;
+- there is no server: an event-driven release's deadline is its time plus `EDFDL`. The
+  slot's next release still waits for it, so that an event-driven task runs at most
+  once in each `EDFDL`, as in Escapement.
+
+`EDFABS` still gives the absolute deadline. The overruns, the budgets and the early
+release are as under EDF. A slot takes
+its order as it is released: write bit 3 before any release, and `EDFDL` before the
+slot's own. Software that needs the mode reads the bit back.
 
 Any write to `EDFCTRL` restarts the count of cycles toward the next tick, and sets the
 unit's trap level to 0 ([Overruns and budgets](#overruns-and-budgets)). Software
@@ -151,12 +168,14 @@ The period in ticks. An event-driven slot does not use it; the kernel writes 0.
 
 The relative deadline in ticks. For an event-driven slot it is the workload the total
 bandwidth server adds: the task's execution time over the share of the processor left
-to event-driven tasks.
+to event-driven tasks. Under deadline-monotonic priorities
+([`EDFCTRL`](#edfctrl-0xbc0) bit 3) it is the slot's order too, and no server adds it.
 
 ### EDFABS (0xbc6)
 
 The absolute deadline of the slot's current or last instance: the arrival plus
-`EDFDL` for a periodic slot, the server's deadline for an event-driven one.
+`EDFDL` for a periodic slot, the server's deadline for an event-driven one, or, with
+`EDFCTRL` bit 3 set, its release plus `EDFDL`.
 
 ### EDFCFG (0xbc7)
 
@@ -202,7 +221,8 @@ with 24 bits, 0.9 s at 18.75 MHz and 112 ms at 150 MHz. A count at that value me
 ## Claiming and ending a task
 
 The unit keeps a stack of running tasks. Among the ready slots it selects the one with
-the earliest absolute deadline, the lowest slot number winning a tie. The selection
+the earliest absolute deadline, the lowest slot number winning a tie, or orders them as
+[`EDFCTRL`](#edfctrl-0xbc0) bit 3 says. The selection
 is registered, so it is one cycle old.
 
 The selected slot *preempts* when the stack is not full and:
@@ -210,6 +230,8 @@ The selected slot *preempts* when the stack is not full and:
 - the stack is empty; or
 - its deadline is before that of the task on top; or
 - its deadline equals it and `EDFCTRL` bit 1 is set.
+
+These are EDF's rules; `EDFCTRL` bit 3 changes the last two.
 
 While a slot preempts and the stack holds *d* tasks, the unit raises its interrupt
 line *d* ([Interrupts](#interrupts)).
@@ -252,7 +274,8 @@ read.
 A read returns the time, as `EDFTIME` does: `csrrw rd, EDFREL, rs` releases a slot and
 gives the time the release counts from.
 
-A total bandwidth server (TBS), shared by all slots, gives the deadline:
+A total bandwidth server (TBS), shared by all slots, gives the deadline, except under
+deadline-monotonic priorities ([`EDFCTRL`](#edfctrl-0xbc0)):
 
     deadline = max(time of the release, the server's last deadline) + EDFDL
 

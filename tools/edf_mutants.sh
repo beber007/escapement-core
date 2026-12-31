@@ -6,7 +6,8 @@
 # on CheckOverrun, tools/check_budget.py on CheckBudget (docs/edf.md, "Verification"),
 # tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md), or, for the unit
 # while the debugger halts the core, sim/unit/tb_edf_halt.v under Icarus Verilog, and
-# for EDFCFG's bit that clears a slot's releases, sim/unit/tb_edf_clear.v:
+# for EDFCFG's bit that clears a slot's releases, sim/unit/tb_edf_clear.v, and for the
+# deadline-monotonic priorities, sim/unit/tb_edf_dm.v:
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -32,16 +33,16 @@ OSS_CAD=${OSS_CAD:-$HOME/opt/oss-cad-suite-20261212}
 
 # name#file#sed expression (extended)#variant (edf or edfw)#image in sw/edf/build
 MUTANTS='
-latest#hazard3_edf.v#s/before\(absdl\[i\], best_dl_c\)/before(best_dl_c, absdl[i])/#edf#CheckEDF
-tie#hazard3_edf.v#s/\(ties && best_dl == top_dl\)/(best_dl == top_dl)/#edf#CheckTiesStrict
-strict#hazard3_edf.v#s/\(ties && best_dl == top_dl\)/(best_dl != best_dl)/#edf#CheckTies
+latest#hazard3_edf.v#s/before\(key_i, best_key_c\)/before(best_key_c, key_i)/#edf#CheckEDF
+tie#hazard3_edf.v#s/\(equal_preempts && best_key == top_key\)/(best_key == top_key)/#edf#CheckTiesStrict
+strict#hazard3_edf.v#s/\(equal_preempts && best_key == top_key\)/(best_key != best_key)/#edf#CheckTies
 deadline#hazard3_edf.v#s/absdl\[s\] <= arrival\[s\] \+ reldl\[s\];/absdl[s] <= arrival[s] + period[s];/#edf#CheckEDF
 reclaim#hazard3_edf.v#s/ready\[best\] <= 1.b0;/ready[best] <= ready[best];/#edf#CheckEDF
 nopush#hazard3_core.v#s/wp <= wp \+ 1.b1;/wp <= wp;/#edfw#CheckEDFW
 nocount#hazard3_edf.v#s/overrun\[s\] <= 1.b1;/overrun[s] <= overrun[s];/#edf#CheckOverrun
 noskip#hazard3_edf.v#s/arrival\[s\] \+ period\[s\];   \/\/ the release skipped/arrival[s];/#edf#CheckOverrun
 nomtip#hazard3_csr.v#s/irq_timer \|\| edf_overrun;/irq_timer;/#edf#CheckOverrun
-notbs#hazard3_edf.v#s/tbs_now = before\(tbs, now\) \? now : tbs;/tbs_now = now;/#edf#CheckTBS
+notbs#hazard3_edf.v#s/tbs_now = dm \|\| before\(tbs, now\) \? now : tbs;/tbs_now = now;/#edf#CheckTBS
 nowait#hazard3_edf.v#s/dl_passed\[g\] = past\[g\] \|\| !before\(now, absdl\[g\]\);/dl_passed[g] = 1;/#edf#CheckTBS
 nokeep#hazard3_edf.v#s/signal\[wrel\] <= 1.b1;/signal[wrel] <= signal[wrel];/#edf#CheckEDF
 evstart#hazard3_edf.v#s/periodic\[top\] \? absdl\[top\] - reldl\[top\] : arrival\[top\];/absdl[top] - reldl[top];/#edfw#CheckTBSWL
@@ -63,6 +64,16 @@ halt_charge#hazard3_edf.v#s/^( +)!halted;$/\11;/#unit#tb_edf_halt
 clear_wait#hazard3_edf.v#s/ \& ~cleared;/;/#unit#tb_edf_clear
 clear_pending#hazard3_edf.v#s/pending\[wsel\] <= 1.b0;/pending[wsel] <= pending[wsel];/#unit#tb_edf_clear
 clear_signal#hazard3_edf.v#s/signal\[wsel\] <= 1.b0;/signal[wsel] <= signal[wsel];/#unit#tb_edf_clear
+dm_arrival#hazard3_edf.v#s/key\[s\] <= dm \? reldl\[s\] :/key[s] <=/#unit#tb_edf_dm
+dm_event#hazard3_edf.v#s/rel_key = dm \? reldl\[rel_slot\] : rel_dl;/rel_key = rel_dl;/#unit#tb_edf_dm
+dm_done#hazard3_edf.v#s/top_key <= \|EDF_DM \? key\[stack\[depth - 2.d2\]\] :/top_key <=/#unit#tb_edf_dm
+dm_select#hazard3_edf.v#s/key_i = \|EDF_DM \? key\[i\] :/key_i =/#unit#tb_edf_dm
+dm_lower#hazard3_edf.v#s/equal_preempts = dm \? best < top_slot :/equal_preempts = dm ? 0 :/#unit#tb_edf_dm
+dm_higher#hazard3_edf.v#s/equal_preempts = dm \? best < top_slot :/equal_preempts = dm ? 1 :/#unit#tb_edf_dm
+dm_top#hazard3_edf.v#s/top_slot <= top_next;/top_slot <= claim ? best : top_slot;/#unit#tb_edf_dm
+dm_ties#hazard3_edf.v#s/equal_preempts = dm \? best < top_slot :/equal_preempts =/#unit#tb_edf_dm
+dm_server#hazard3_edf.v#s/tbs_now = dm \|\| before/tbs_now = before/#unit#tb_edf_dm
+dm_off#hazard3_edf.v#s/dm <= \|EDF_DM \&\& wdata\[3\];/dm <= wdata[3];/#unit#tb_edf_dm
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""
@@ -92,8 +103,8 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 		fi
 		continue
 	fi
-	defs="-DESCAPEMENT_EDF"; elf=$SW/build/$image.elf
-	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_WINDOWS"
+	defs="-DESCAPEMENT_EDF -DESCAPEMENT_DM"; elf=$SW/build/$image.elf
+	[ "$variant" = edfw ] && defs="-DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS"
 	sources=$(cd "$SIM" && HDL=$dir/hdl "$ROOT/tools/listfiles" tb.f | tr "\n" " ")
 	yosys -q -l "$dir/yosys.log" -p "read_verilog $defs -I $SIM -I $dir/hdl $sources; \
 		hierarchy -top tb; write_cxxrtl $dir/dut.cpp" >/dev/null 2>&1 &&

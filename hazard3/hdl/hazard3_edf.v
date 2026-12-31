@@ -35,6 +35,13 @@
 // EDFOVR[31:16], once an instance, which raises mip.MTIP as an overrun does. A budget
 // of 0 sets none, and the cycles are still counted. The counts saturate.
 //
+// With EDF_DM at 1, EDFCTRL[3] turns the unit to deadline-monotonic priorities: the
+// slots are ordered by their relative deadline, the lowest slot first among equals,
+// whatever EDFCTRL[1] says. What orders a slot, its key, is written at its release: its
+// absolute deadline, or the relative one in this mode. There is no server then: an
+// event-driven slot's deadline is the time plus its relative deadline, before which it
+// is not released again, as in Escapement. Software sets the bit before any release.
+//
 // Times are 32 bits and wrap; a time a is before b when a - b, signed, is negative,
 // which holds while no two times compared lie 2^31 ticks apart or more.
 
@@ -44,7 +51,8 @@ module hazard3_edf #(
 	parameter EDF_SLOTS  = 8,    // 1 to 16
 	parameter EDF_LEVELS = 16,   // depth of the stack of running tasks, at most 16
 	parameter W_DATA     = 32,
-	parameter EDF_BUDGET_BITS = 24   // 0 for no budgets, else at most 32
+	parameter EDF_BUDGET_BITS = 24,  // 0 for no budgets, else at most 32
+	parameter EDF_DM     = 0     // 1 for deadline-monotonic priorities, under EDFCTRL[3]
 ) (
 	input  wire                  clk,
 	input  wire                  rst_n,
@@ -94,6 +102,7 @@ reg        enable;
 reg        ties;        // EDFCTRL[1]: an equal deadline preempts too, as in Escapement 0.2
 reg        utime_r;     // EDFCTRL[2]
 assign utime = utime_r;
+reg        dm;          // EDFCTRL[3], 0 for good without EDF_DM
 reg [31:0] now;
 reg [15:0] lead;        // EDFLEAD: ticks by which a periodic release comes early
 // The time stops while the debugger halts the core, as dcsr.stoptime says: the tick and
@@ -108,6 +117,7 @@ always @ (posedge clk or negedge rst_n) begin
 		enable <= 1'b0;
 		ties <= 1'b0;
 		utime_r <= 1'b0;
+		dm <= 1'b0;
 		now <= 32'h0;
 	end else begin
 		if (wen_m_mode && addr == EDFLEAD)
@@ -116,6 +126,7 @@ always @ (posedge clk or negedge rst_n) begin
 			enable <= wdata[0];
 			ties <= wdata[1];
 			utime_r <= wdata[2];
+			dm <= |EDF_DM && wdata[3];
 			prescale_div <= wdata[31:16];
 			prescale <= 16'h0;
 		end else if (enable && !halted) begin
@@ -137,6 +148,7 @@ reg [31:0]          arrival  [0:EDF_SLOTS-1];
 reg [31:0]          period   [0:EDF_SLOTS-1];
 reg [31:0]          reldl    [0:EDF_SLOTS-1];
 reg [31:0]          absdl    [0:EDF_SLOTS-1];
+reg [31:0]          key      [0:EDF_SLOTS-1];   // what orders the slots, with EDF_DM
 reg [EDF_SLOTS-1:0] periodic;
 reg [EDF_SLOTS-1:0] ready;
 reg [EDF_SLOTS-1:0] active;      // released and not yet ended: ready or on the stack
@@ -151,40 +163,45 @@ reg                 sel_ok;      // EDFSEL was written a slot number below EDF_S
 reg [W_DEPTH-1:0]   depth;
 reg [W_SLOT-1:0]    stack [0:EDF_LEVELS-1];
 wire [W_SLOT-1:0]   top = stack[depth - 1'b1];
-// absdl[top], kept as a copy that every write of absdl follows, so that the test that
-// the best preempts does not read absdl through the stack.
-reg  [31:0]         top_dl;
+// The key of the top, kept as a copy that every write of a key follows, so that the test
+// that the best preempts does not read the keys through the stack; and the top itself.
+// Without EDF_DM the key is absdl, and the registers of key go.
+reg  [31:0]         top_key;
+reg  [W_SLOT-1:0]   top_slot;
 
-// The ready slot of the earliest deadline, the lowest index among equals, registered.
+// The ready slot of the earliest key, the lowest index among equals, registered.
 reg [W_SLOT-1:0]    best_c;
 reg                 best_valid_c;
-reg [31:0]          best_dl_c;
+reg [31:0]          best_key_c;
+reg [31:0]          key_i;
 integer i;
 always @ (*) begin
 	best_c = {W_SLOT{1'b0}};
 	best_valid_c = 1'b0;
-	best_dl_c = 32'h0;
+	best_key_c = 32'h0;
+	key_i = 32'h0;
 	for (i = 0; i < EDF_SLOTS; i = i + 1) begin
-		if (ready[i] && (!best_valid_c || before(absdl[i], best_dl_c))) begin
+		key_i = |EDF_DM ? key[i] : absdl[i];
+		if (ready[i] && (!best_valid_c || before(key_i, best_key_c))) begin
 			best_c = i;
 			best_valid_c = 1'b1;
-			best_dl_c = absdl[i];
+			best_key_c = key_i;
 		end
 	end
 end
 
 reg [W_SLOT-1:0] best;
 reg              best_valid;
-reg [31:0]       best_dl;
+reg [31:0]       best_key;
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
 		best <= {W_SLOT{1'b0}};
 		best_valid <= 1'b0;
-		best_dl <= 32'h0;
+		best_key <= 32'h0;
 	end else begin
 		best <= best_c;
 		best_valid <= best_valid_c;
-		best_dl <= best_dl_c;
+		best_key <= best_key_c;
 	end
 end
 
@@ -194,12 +211,14 @@ end
 
 // A claim takes the registered best, if it is still ready and still preempts.
 // A strictly earlier deadline preempts; with EDFCTRL[1] an equal one too, as
-// Escapement 0.2's ready queue puts a task arriving before those of its deadline.
+// Escapement 0.2's ready queue puts a task arriving before those of its deadline. Under
+// deadline-monotonic priorities an equal one preempts from a lower slot alone.
+wire equal_preempts = dm ? best < top_slot : ties;
 wire preempts = best_valid && ready[best] && depth < EDF_LEVELS && (depth == 0 ||
-	before(best_dl, top_dl) || (ties && best_dl == top_dl));
+	before(best_key, top_key) || (equal_preempts && best_key == top_key));
 wire claim = ren_m_mode && addr == EDFNEXT && preempts;
 wire done = wen_m_mode && addr == EDFDONE && depth != 0;
-// The slot on top after this cycle, whose absdl top_dl copies.
+// The slot on top after this cycle, whose key top_key copies.
 wire [W_SLOT-1:0] top_next = claim ? best : done ? stack[depth - 2'd2] : top;
 
 genvar g;
@@ -258,8 +277,9 @@ end
 
 wire              rel = rel_now || |waited;
 wire [W_SLOT-1:0] rel_slot = rel_now ? sw_slot : waited_slot;
-wire [31:0]       tbs_now = before(tbs, now) ? now : tbs;
+wire [31:0]       tbs_now = dm || before(tbs, now) ? now : tbs;
 wire [31:0]       rel_dl = tbs_now + reldl[rel_slot];
+wire [31:0]       rel_key = dm ? reldl[rel_slot] : rel_dl;
 
 // When the task on top came: a periodic task's arrival, its absolute deadline less
 // its relative one, or an event-driven task's release.
@@ -279,25 +299,28 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		signal <= {EDF_SLOTS{1'b0}};
 		tbs <= 32'h0;
 		depth <= {W_DEPTH{1'b0}};
-		top_dl <= 32'h0;
+		top_key <= 32'h0;
+		top_slot <= {W_SLOT{1'b0}};
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin
 			arrival[s] <= 32'h0;
 			period[s] <= 32'h0;
 			reldl[s] <= 32'h0;
 			absdl[s] <= 32'h0;
+			key[s] <= 32'h0;
 		end
 		for (s = 0; s < EDF_LEVELS; s = s + 1)
 			stack[s] <= {W_SLOT{1'b0}};
 	end else begin
+		top_slot <= top_next;
 		// The claim and the end first, so that a release of the same cycle overrides.
 		if (claim) begin
 			ready[best] <= 1'b0;
 			stack[depth] <= best;
 			depth <= depth + 1'b1;
-			top_dl <= absdl[best];
+			top_key <= best_key;   // still best's: a key moves only as its slot is released
 		end else if (done) begin
 			depth <= depth - 1'b1;
-			top_dl <= absdl[stack[depth - 2'd2]];
+			top_key <= |EDF_DM ? key[stack[depth - 2'd2]] : absdl[stack[depth - 2'd2]];
 			active[top] <= 1'b0;
 		end
 		for (s = 0; s < EDF_SLOTS; s = s + 1)
@@ -318,8 +341,9 @@ always @ (posedge clk or negedge rst_n) begin: slots
 				ready[s] <= 1'b1;
 				active[s] <= 1'b1;
 				absdl[s] <= arrival[s] + reldl[s];
+				key[s] <= dm ? reldl[s] : arrival[s] + reldl[s];
 				if (s == top_next)
-					top_dl <= arrival[s] + reldl[s];
+					top_key <= dm ? reldl[s] : arrival[s] + reldl[s];
 				past[s] <= 1'b0;
 			end else if (periodic[s] && act && !before(now, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];   // the release skipped
@@ -333,8 +357,9 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			past[rel_slot] <= 1'b0;
 			arrival[rel_slot] <= now;
 			absdl[rel_slot] <= rel_dl;
+			key[rel_slot] <= rel_key;
 			if (rel_slot == top_next)
-				top_dl <= rel_dl;
+				top_key <= rel_key;
 		end
 		if (rel_defer)
 			pending[sw_slot] <= 1'b1;
@@ -466,7 +491,7 @@ assign irq_overrun = |overrun || |budget_ovr;
 always @ (*) begin
 	rdata = {W_DATA{1'b0}};
 	case (addr)
-		EDFCTRL: rdata = {prescale_div, 13'h0, utime_r, ties, enable};
+		EDFCTRL: rdata = {prescale_div, 12'h0, dm, utime_r, ties, enable};
 		EDFTIME: rdata = now;
 		EDFSEL:  rdata = {{W_DATA-W_SLOT{1'b0}}, sel};
 		EDFARR:  rdata = wsel_ok ? arrival[wsel] : 32'h0;

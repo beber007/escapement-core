@@ -257,7 +257,7 @@ the handler runs the test with interrupts on, and writes `EDFDONE` to drop it. A
 | Kernel and scheduler | Hardware to add | Left to software |
 |---|---|---|
 | Hard, EDF | none; a CSR for the server's deadline | events, live tasks, FIFOs |
-| Hard, DMS | a mode bit: the key is the relative deadline, set at release | none more |
+| Hard, DMS | built on 2026-12-31, `EDFCTRL` bit 3 ([edf.md](edf.md#deadline-monotonic-priorities)) | none more |
 | Soft, EDF and DMS | the level bit and the (m,k) accumulator | the admission test |
 | Power-aware, EDF* | ties broken by a fixed total order, about 5 LUT | none more |
 | Static speeds | a speed register per slot, the top slot's sent out | none more |

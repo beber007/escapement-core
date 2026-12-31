@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
-"""Check a schedule that Xh3edf ran against earliest deadline first.
+"""Check a schedule that Xh3edf ran against earliest deadline first, or, with
+CheckConfig's bit 10, against deadline-monotonic priorities.
 
     sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles N --dump CheckTasks 24 \\
         --dump TraceCount 1 --dump Trace 8192 --symbol Overruns --symbol RegisterChecks \\
@@ -39,6 +40,10 @@ is placed no earlier than it was, and a delay no longer. CheckConfig gives EDF_L
 the ticks by which a periodic instance is released before its arrival, and bit 8 when
 ties preempt: an instance released early is selected from its release, but starts
 at its arrival, from which its delay counts.
+
+Under deadline-monotonic priorities, "earliest deadline" above reads as the shortest
+relative deadline, the lowest slot among equals, which preempts too; and an event-driven
+release counts its deadline from its own time, there being no server.
 """
 
 import sys
@@ -54,6 +59,7 @@ START_CYCLES = 40000 # of the run before mcycle counts, at most: some 25,000 mea
 RELEASE = 2          # cycles from a tick's edge to a release the unit can select
 CLAIM = 25           # cycles a start is logged after its claim, at the least
 START, END, PEND, DL = 0, 1, 2, 3
+BEFORE_START = 0xffffffff   # the cycle CheckEDF.c gives a release before the start
 MASK = 0x1ffffff     # the bits of a time in the trace
 FIRST_ARRIVAL = 20   # EDF_START_LEAD in sw/edf/edf.h; 0 with CheckConfig's bit 9
 
@@ -88,8 +94,17 @@ def main():
     global TICK
     TICK = config >> 16 or TICK
 
-    def preempts(dl, top_dl):
-        return before(dl, top_dl) or (ties and dl == top_dl)
+    dm = bool(config >> 10 & 1)
+
+    # Whether an instance, given as (slot, instance), comes before another, and whether
+    # it preempts it.
+    def earlier(a, b):
+        if dm:
+            return (tasks[a[0]][1], a[0]) < (tasks[b[0]][1], b[0])
+        return before(a[1][1], b[1][1])
+
+    def preempts(a, top):
+        return earlier(a, top) or (not dm and ties and a[1][1] == top[1][1])
 
     raw = dumps["CheckTasks"]
     tasks = [tuple(raw[3 * i:3 * i + 3]) for i in range(len(raw) // 3)]
@@ -117,7 +132,11 @@ def main():
     errors = []
     # The cycle of the tick 0's edge, at the latest the events allow; the edge of tick t
     # is then base + TICK * t at the latest, which makes a delay the shortest it can be.
-    base = min(cycle - TICK * t for t, _, _, cycle, _ in events)
+    # A release before the start, logged at the cycle BEFORE_START, places none.
+    placed = [cycle - TICK * t for t, _, _, cycle, _ in events if cycle != BEFORE_START]
+    if not any(e[1] == START for e in events):
+        sys.exit("check_edf.py: no start in the trace")
+    base = min(placed)
 
     def error(text):
         if len(errors) < 30:
@@ -153,7 +172,7 @@ def main():
             counts["at once"] += 1
 
     def release(s, t):
-        d = max(tbs[0], t) + tasks[s][1]
+        d = (t if dm else max(tbs[0], t)) + tasks[s][1]
         tbs[0] = last_dl[s] = d
         instances[s].append([t, d, None, None, t])
 
@@ -186,17 +205,16 @@ def main():
         # The ready instances of the earliest deadline are due, when they preempt the
         # running task; an instance due before and no longer is timed afresh. One
         # released early is due from its arrival at the soonest.
-        top_dl = stack[-1][1][1] if stack else None
         ready = released(t, strict=False)
         now = set()
         if ready:
-            first = ready[0][1][1]
-            for _, inst in ready:
-                if before(inst[1], first):
-                    first = inst[1]
-            if top_dl is None or preempts(first, top_dl):
+            first = ready[0]
+            for other in ready:
+                if earlier(other, first):
+                    first = other
+            if not stack or preempts(first, stack[-1]):
                 for s, inst in ready:
-                    if inst[1] == first:
+                    if not earlier(first, (s, inst)):
                         now.add(id(inst))
                         since = max(t, inst[0])
                         should_since.setdefault(
@@ -254,10 +272,10 @@ def main():
                 if len(cands) > 1:
                     error(f"tick {t}: slot {slot} has {len(cands)} instances released")
             for s, other in released(t, strict=True, by=cycle - CLAIM):
-                if other is not inst and before(other[1], inst[1]):
+                if other is not inst and earlier((s, other), (slot, inst)):
                     error(f"tick {t}: slot {slot} (deadline {inst[1]}) starts while slot "
                           f"{s} (deadline {other[1]}) waits")
-            if stack and not preempts(inst[1], stack[-1][1][1]):
+            if stack and not preempts((slot, inst), stack[-1]):
                 error(f"tick {t}: slot {slot} (deadline {inst[1]}) preempts slot "
                       f"{stack[-1][0]} (deadline {stack[-1][1][1]})")
             due = should_since.get(id(inst))
@@ -311,9 +329,11 @@ def main():
         for e in errors:
             print("error:", e)
         sys.exit(1)
-    print("ok: every start, preemption, end and deadline as EDF orders them"
+    print("ok: every start, preemption, end and deadline as "
+          + ("deadline-monotonic priorities order them" if dm else "EDF orders them")
           + (f", released {lead} ticks early" if lead else "")
-          + (", ties preempt, as in Escapement" if ties else ", ties strict"))
+          + (", the lower slot first among equals" if dm else
+             ", ties preempt, as in Escapement" if ties else ", ties strict"))
 
 
 if __name__ == "__main__":

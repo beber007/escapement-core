@@ -313,6 +313,22 @@ A slot costs about 710 LUT4 and 237 flip-flops.
 6,305 against 6,279 without it, both under Yosys 0.71+243 on 2026-12-22
 (`synth_ecp5 -top hazard3_edf`).
 
+The deadline-monotonic priorities (`EDF_DM`), on 2026-12-31, the unit alone with 8 slots
+(`yosys -p "read_verilog -I hazard3/hdl hazard3/hdl/hazard3_edf.v; chparam -set EDF_DM 1
+hazard3_edf; synth_ecp5 -top hazard3_edf; stat"`, the OSS CAD Suite's of 2026-12-12, and
+without the `chparam`), and the core with 16 windows placed and routed by
+`VARIANTS="edfw edfwdm" tools/fmax.sh 1 2 3`:
+
+| | Unit: LUT4 | Unit: FF | Core: logic cells | Core: max frequency, seeds 1, 2, 3 (MHz) |
+|---|---:|---:|---:|---|
+| before (693c91b) | 6,305 | 2,159 | 19,810 | 23.48, 23.82, 23.71 |
+| the commit that adds it, without `EDF_DM` | 6,127 | 2,159 | 19,652 | 24.43, 23.10, 23.64 |
+| the same, with `EDF_DM` | 6,988 | 2,419 | 21,413 | 21.94, 22.97, 22.88 |
+
+With it, the unit takes 861 LUT4 and 260 flip-flops more, and the core loses 4.7 % of
+its frequency on the mean of the three seeds. Without it, the frequency is the same
+within the seeds' spread. The SoC with `EDF_DM` has not been built.
+
 ### The SoC
 
 The SoC of `fpga/`, placed and routed for the LFE5U-85F at speed grade 6. Where three

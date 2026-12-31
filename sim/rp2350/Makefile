@@ -23,15 +23,16 @@ $(HERE)/build/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfile
 $(HERE)/tb: $(HERE)/build/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build $(HERE)/tb.cpp -o $@
 
-# The same core with escapement-core's scheduler, Xh3edf (docs/edf.md).
+# The same core with escapement-core's scheduler, Xh3edf (docs/edf.md), and its
+# deadline-monotonic priorities, which software turns on.
 $(HERE)/build-edf/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
 	mkdir -p $(HERE)/build-edf
-	yosys -q -l $(HERE)/build-edf/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
+	yosys -q -l $(HERE)/build-edf/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_DM -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
 
 $(HERE)/tb-edf: $(HERE)/build-edf/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edf $(HERE)/tb.cpp -o $@
 
-# And with its windows of registers too.
+# With its windows of registers too, and without those priorities, as the SoC's cores.
 $(HERE)/build-edfw/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
 	mkdir -p $(HERE)/build-edfw
 	yosys -q -l $(HERE)/build-edfw/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
