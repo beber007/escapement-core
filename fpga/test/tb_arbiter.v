@@ -7,7 +7,9 @@
 // the peripheral never waits, and no core waits two cycles in a row; in the second it
 // waits 0 to 3 cycles in each data phase, at random, as the memory bus's slaves do, and
 // now and then the cores are reset while it waits on a read: the transfers both then
-// start must each go out, though the read's data phase is no core's any more.
+// start must each go out, though the read's data phase is no core's any more. The
+// peripheral's hresp, a cycle in four at random, goes to the core whose data phase it is,
+// and to it alone.
 //
 //   iverilog -g2005 -o tb_arbiter fpga/test/tb_arbiter.v fpga/soc_arbiter.v
 //   vvp tb_arbiter
@@ -32,6 +34,7 @@ wire [31:0] m_haddr, m_hwdata;
 wire        m_hwrite, m_hready;
 wire [2:0]  m_hsize;
 wire        p_ready;
+reg         p_resp = 0;
 wire [1:0]  m_htrans;
 reg  [31:0] p_hrdata;
 
@@ -44,7 +47,7 @@ soc_arbiter dut (
 	.hready1 (hready1), .hwdata1 (hwdata1), .hready_resp1 (hready1), .hresp1 (hresp1),
 	.hrdata1 (hrdata1),
 	.m_haddr (m_haddr), .m_hwrite (m_hwrite), .m_hsize (m_hsize), .m_htrans (m_htrans), .m_hready (m_hready),
-	.m_hwdata (m_hwdata), .m_hready_resp (p_ready), .m_hresp (1'b0), .m_hrdata (p_hrdata)
+	.m_hwdata (m_hwdata), .m_hready_resp (p_ready), .m_hresp (p_resp), .m_hrdata (p_hrdata)
 );
 
 // The peripheral: 16 registers, as soc_chip's blocks, each with the size of its last
@@ -56,6 +59,7 @@ reg [2:0]  p_size;
 reg [1:0]  p_wait;
 assign p_ready = !(p_valid && p_wait != 0);
 always @ (posedge clk) begin
+	p_resp <= $random % 4 == 0;
 	if (m_hready) begin
 		if (p_valid && p_write)
 			regs[p_reg] <= m_hwdata | {p_size, 29'h0};
@@ -79,7 +83,7 @@ reg [3:0]  wr_reg [0:1];
 reg [2:0]  wr_size [0:1];
 reg        waited [0:1];
 
-integer k, n, cycles, errors, waits, resets;
+integer k, n, cycles, errors, waits, resets, resps0 = 0, resps1 = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
 always @ (negedge clk) if (rst_n && ^{hready0, hready1, hresp0, hresp1, m_htrans,
@@ -129,6 +133,16 @@ initial begin
 			resets = resets + 1;
 			@(negedge clk);
 		end
+		// The peripheral's response: core 0 has its registers 0 to 7, core 1 the others.
+		if ({hresp1, hresp0} !== {(rd[1] || wr[1]) && p_valid && p_reg[3] && p_resp,
+		                          (rd[0] || wr[0]) && p_valid && !p_reg[3] && p_resp}) begin
+			if (errors < 5)
+				$display("cycle %0d: hresp %b and %b, the peripheral's %b", k, hresp0, hresp1,
+				         p_resp);
+			errors = errors + 1;
+		end
+		if (hresp0) resps0 = resps0 + 1;
+		if (hresp1) resps1 = resps1 + 1;
 		// The data phases: reads checked, and new address phases where the core takes
 		// one.
 		if (hready0) begin
@@ -188,12 +202,13 @@ initial begin
 		if (wr[0] && waited[0] == 0) hwdata0 = rnd(0) & 32'h1fffffff;
 		if (wr[1] && waited[1] == 0) hwdata1 = rnd(0) & 32'h1fffffff;
 	end
-	$display("%0d cycles, %0d with a core waiting, %0d resets", cycles, waits, resets);
-	if (errors == 0 && waits > 0 && resets > 100)
+	$display("%0d cycles, %0d with a core waiting, %0d resets, %0d and %0d with hresp",
+	         cycles, waits, resets, resps0, resps1);
+	if (errors == 0 && waits > 0 && resets > 100 && resps0 > 1000 && resps1 > 1000)
 		$display("ok");
 	else begin
 		$display("FAIL: %0d errors", errors);
-		$finish(1);
+		$fatal;
 	end
 	$finish(0);
 end

@@ -48,10 +48,16 @@ localparam NOPUSH = 32'h100000, WIDE = 32'h40000;
 integer errors = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
-always @ (negedge clk) if (rst_n && ^{csn, sck, hready_resp, hresp, x_hready,
-                                   x_hresp} === 1'bx) begin
+always @ (negedge clk) if (rst_n && ^{csn, sck, x_hready, x_hresp} === 1'bx) begin
 	if (errors < 5)
 		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// The registers' bus: no wait and no error, whatever is asked.
+always @ (negedge clk) if (rst_n && {hready_resp, hresp} !== 2'b10) begin
+	if (errors < 5)
+		$display("FAIL: hready_resp %b, hresp %b, at %0t", hready_resp, hresp, $time);
 	errors = errors + 1;
 end
 
@@ -160,7 +166,7 @@ integer i;
 initial begin
 	#20_000_000;
 	$display("FAIL: still running at 20 ms, a transfer that never ends");
-	$finish(1);
+	$fatal;
 end
 
 initial begin
@@ -297,7 +303,7 @@ initial begin
 		$display("ok");
 	else begin
 		$display("FAIL: %0d errors", errors);
-		$finish(1);
+		$fatal;
 	end
 	$finish(0);
 end

@@ -40,9 +40,16 @@ assign hrdata = hrdata1 | hrdata2;
 integer errors = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
-always @ (negedge clk) if (rst_n && ^{pwm_sel, irq, hready_resp, hresp} === 1'bx) begin
+always @ (negedge clk) if (rst_n && ^{pwm_sel, irq} === 1'bx) begin
 	if (errors < 5)
 		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// The bus: no wait and no error, whatever is asked.
+always @ (negedge clk) if (rst_n && {hready_resp, hresp} !== 2'b10) begin
+	if (errors < 5)
+		$display("FAIL: hready_resp %b, hresp %b, at %0t", hready_resp, hresp, $time);
 	errors = errors + 1;
 end
 
@@ -50,7 +57,7 @@ end
 initial begin
 	#1_000_000;
 	$display("FAIL: timeout");
-	$finish(0);
+	$fatal;
 end
 
 task check(input ok, input [8*56-1:0] what);
@@ -237,8 +244,10 @@ initial begin
 
 	if (errors == 0)
 		$display("ok");
-	else
-		$display("%0d errors", errors);
+	else begin
+		$display("FAIL: %0d errors", errors);
+		$fatal;
+	end
 	$finish(0);
 end
 

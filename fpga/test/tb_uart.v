@@ -1,8 +1,9 @@
 // Copyright 2026 Bertrand Hurst. Part of escapement-core, under the Apache License 2.0.
 //
 // soc_uart, its tx looped to its rx: the bit time from IBRD and FBRD, the FIFOs and
-// their flags, and each interrupt as Escapement's driver (Escapement_UART.c) takes it:
-// receive at the trigger level, receive timeout, transmit as the FIFO drains, overrun.
+// their flags, TXFF at 32 bytes and not before, and each interrupt as Escapement's
+// driver (Escapement_UART.c) takes it: receive at the trigger level, receive timeout,
+// transmit as the FIFO drains, overrun.
 
 `timescale 1ns/1ps
 `default_nettype none
@@ -29,9 +30,16 @@ soc_uart #(.W_RX(4)) uart (
 integer errors = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
-always @ (negedge clk) if (rst_n && ^{line, irq, hready_resp, hresp} === 1'bx) begin
+always @ (negedge clk) if (rst_n && ^{line, irq} === 1'bx) begin
 	if (errors < 5)
 		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// The bus: no wait and no error, whatever is asked.
+always @ (negedge clk) if (rst_n && {hready_resp, hresp} !== 2'b10) begin
+	if (errors < 5)
+		$display("FAIL: hready_resp %b, hresp %b, at %0t", hready_resp, hresp, $time);
 	errors = errors + 1;
 end
 
@@ -39,7 +47,7 @@ end
 initial begin
 	#1_000_000;
 	$display("FAIL: timeout");
-	$finish(0);
+	$fatal;
 end
 
 task check(input ok, input [8*48-1:0] what);
@@ -181,6 +189,27 @@ initial begin
 	wr(ICR, 32'h400);
 	check(!irq, "irq low once all cleared");
 
+	// The transmit FIFO, its transmitter off: full at 32 bytes and not at 31, the 33rd
+	// lost; not full once a byte leaves. The bytes come back in order.
+	wr(CR, 32'h201);
+	for (i = 0; i < 31; i = i + 1) wr(DR, 32'h80 + i);
+	rd(FR); check(rd_v[5] == 1'b0 && rd_v[7] == 1'b0, "FR: neither TXFF nor TXFE at 31 bytes");
+	wr(DR, 32'h9f);
+	rd(FR); check(rd_v[5] && !rd_v[7], "FR: TXFF at 32 bytes");
+	wr(DR, 32'hee);
+	rd(FR); check(rd_v[5], "FR: TXFF still, a byte written in vain");
+	wr(CR, 32'h301);
+	repeat (40) @(negedge clk);
+	rd(FR); check(rd_v[5] == 1'b0, "FR: TXFF gone with the first byte sent");
+	for (i = 0; i < 32; i = i + 1) begin
+		rd(FR);
+		while (rd_v[4]) rd(FR);
+		rd(DR); check(rd_v == 32'h80 + i, "the 32 bytes sent, in order");
+	end
+	repeat (400) @(negedge clk);
+	rd(FR); check(rd_v[4] && rd_v[7] && !rd_v[3], "and no 33rd");
+	wr(ICR, 32'h7ff);
+
 	// Without FIFOs: one byte each way; the first goes straight to the shifter, the
 	// second fills the holding register.
 	wr(LCR_H, 32'h60);
@@ -201,8 +230,10 @@ initial begin
 
 	if (errors == 0)
 		$display("ok");
-	else
-		$display("%0d errors", errors);
+	else begin
+		$display("FAIL: %0d errors", errors);
+		$fatal;
+	end
 	$finish(0);
 end
 

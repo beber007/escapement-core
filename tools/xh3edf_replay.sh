@@ -37,7 +37,7 @@ for script in "$@"; do
 		echo "$name: ok, $(tail -2 "$WORK/$name.log" | head -1)"
 	else
 		echo "$name: FAILED" >&2
-		grep -v 'finish(1) called\|Not enough words' "$WORK/$name.log" >&2
+		grep -v '^FATAL: \|^ *Time: .* Scope: \|Not enough words' "$WORK/$name.log" >&2
 		exit 1
 	fi
 done

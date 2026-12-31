@@ -65,10 +65,17 @@ integer rd_n = 0, rd_cycles = 0, wr_n = 0, wr_cycles = 0, phase = 0, nt = 0;
 integer hits = 0, pause = 0, script = 0;
 
 // The module's lines: an if takes an unknown for false, whatever it tests.
-always @ (negedge clk) if (rst_n && ^{hready, hresp, cke, csn, rasn, casn, wen, ba,
+always @ (negedge clk) if (rst_n && ^{hready, cke, csn, rasn, casn, wen, ba,
                                    a, dqm, dq_oe} === 1'bx) begin
 	if (errors < 5)
 		$display("FAIL: an unknown line, at %0t", $time);
+	errors = errors + 1;
+end
+
+// No access ends in an error.
+always @ (negedge clk) if (rst_n && hresp !== 1'b0) begin
+	if (errors < 5)
+		$display("FAIL: hresp %b, at %0t", hresp, $time);
 	errors = errors + 1;
 end
 
@@ -189,7 +196,7 @@ initial begin
 		$display("ok");
 	else begin
 		$display("FAIL: %0d errors", errors);
-		$finish(1);
+		$fatal;
 	end
 	$finish(0);
 end

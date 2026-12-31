@@ -96,8 +96,10 @@ initial begin
 
 	if (errors == 0)
 		$display("ok");
-	else
-		$display("%0d errors", errors);
+	else begin
+		$display("FAIL: %0d errors", errors);
+		$fatal;
+	end
 	$finish(0);
 end
 

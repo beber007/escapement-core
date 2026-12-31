@@ -136,6 +136,11 @@ clean:
 # models of the board's parts, and of the EDF unit while the debugger halts the core
 # (sim/unit/tb_edf_halt.v) and when EDFCFG clears a slot's releases (tb_edf_clear.v), under
 # Icarus Verilog: each prints "ok" or its first differences, and fails on one.
+# A bench passes if it exits 0 and its last line is "ok": a $finish met early, or the end
+# of its events, exits 0 too.
+RUN_BENCH = if $(BIN)/vvp -n $(HERE)/build-test/$(1) > $(HERE)/build-test/$(1).log && \
+	tail -1 $(HERE)/build-test/$(1).log | grep -qx ok; then echo "$(1): ok"; \
+	else echo "$(1): FAILED"; tail -12 $(HERE)/build-test/$(1).log; exit 1; fi
 test:
 	mkdir -p $(HERE)/build-test
 	set -e; for b in sram sio arbiter monitor live1 uart link ticks io pwm spi qmi sdram; do \
@@ -144,19 +149,13 @@ test:
 			*) x=;; esac; \
 		$(BIN)/iverilog -g2005 -o $(HERE)/build-test/tb_$$b $(HERE)/test/tb_$$b.v $$x \
 			$$(for m in $$v; do echo $(HERE)/soc_$$m.v; done); \
-		$(BIN)/vvp -n $(HERE)/build-test/tb_$$b > $(HERE)/build-test/tb_$$b.log; \
-		echo "tb_$$b: $$(tail -1 $(HERE)/build-test/tb_$$b.log)"; \
-		tail -1 $(HERE)/build-test/tb_$$b.log | grep -qx ok; \
+		$(call RUN_BENCH,tb_$$b); \
 	done
 	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_halt \
 		$(HERE)/../sim/unit/tb_edf_halt.v $(HERE)/../hazard3/hdl/hazard3_edf.v
-	$(BIN)/vvp -n $(HERE)/build-test/tb_edf_halt > $(HERE)/build-test/tb_edf_halt.log
-	echo "tb_edf_halt: $$(tail -1 $(HERE)/build-test/tb_edf_halt.log)"
-	tail -1 $(HERE)/build-test/tb_edf_halt.log | grep -qx ok
+	$(call RUN_BENCH,tb_edf_halt)
 	$(BIN)/iverilog -g2005 -I $(HERE)/../hazard3/hdl -o $(HERE)/build-test/tb_edf_clear \
 		$(HERE)/../sim/unit/tb_edf_clear.v $(HERE)/../hazard3/hdl/hazard3_edf.v
-	$(BIN)/vvp -n $(HERE)/build-test/tb_edf_clear > $(HERE)/build-test/tb_edf_clear.log
-	echo "tb_edf_clear: $$(tail -1 $(HERE)/build-test/tb_edf_clear.log)"
-	tail -1 $(HERE)/build-test/tb_edf_clear.log | grep -qx ok
+	$(call RUN_BENCH,tb_edf_clear)
 
 .PHONY: all prog passthru passthru-prog sim rom test clean FORCE
