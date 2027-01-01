@@ -345,7 +345,8 @@ within the seeds' spread. The SoC with `EDF_DM` is the last row of the table bel
 ### The SoC
 
 The SoC of `fpga/`, placed and routed for the LFE5U-85F at speed grade 6. Where three
-frequencies are given they are seeds 1 to 3; the others are one seed.
+frequencies are given they are seeds 1 to 3, unless the row names them; the others are one
+seed.
 
 | The SoC with | Logic cells | Flip-flops | RAM cells | Max frequency (MHz) | Date |
 |---|---:|---:|---:|---|---|
