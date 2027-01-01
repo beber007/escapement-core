@@ -715,6 +715,32 @@ port, which is given back after the first ones left: only the lines were judged 
 What needs a hand was not run again: the web page, FIRE1, the jumper of SPI0. Nor was
 the I2C.
 
+### The deadline-monotonic priorities
+
+On 2027-01-01, the same board at 18.75 MHz, its bitstream that of d63ce58, the first with
+`EDF_DM`, placed and routed at 19.91 MHz. The images are those of the same commit, on the
+test kernel of `sw/edf`, but for the last two rows.
+
+| Image | Starts checked | Longest start after due, cycles | Result |
+|---|---:|---:|---|
+| `CheckDMW` | 1,129 | 52 | passes |
+| `CheckDMWL` | 1,129 | 56 | passes |
+| `CheckEDFW` | 1,192 | 49 | passes |
+| `CheckTBSWL` | 1,093 | 53 | passes |
+| `CheckBudgetW` | | | passes; task 0 45,040 to 45,046 cycles a run |
+| `LatencyEDFW` | | | 23.0 cycles at every instance |
+| `CheckDM` on Escapement's kernel | 1,128 | 260 | passes |
+| `CheckDMW` on Escapement's kernel | 1,128 | 262 | passes |
+
+`CheckDMW` on the bitstream loaded on 2026-12-30, without `EDF_DM`, starts no task, as it
+should.
+
+The last two images are not of this repository yet: `CheckEDF.c` changed to run its
+deadline-monotonic set on Escapement's kernel, built against Escapement 524de89, later
+than the commit `sw/deps.mk` pins.
+
+`CheckOverrunW`, the hour of `SoakEDF` and the other steps were not run on this bitstream.
+
 ### Not run on the board
 
 - Step 7, the I2C, at 12.5 MHz: no sensor was on J1 yet. It ran at 18.75 MHz on

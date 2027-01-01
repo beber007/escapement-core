@@ -155,8 +155,9 @@ Step 9 gives the core the hard kernel under EDF alone. The other schedulers foll
 step of their own since 2026-12-22, each with a little hardware:
 
 1. deadline-monotonic scheduling, in the unit since 2026-12-31
-   ([docs/edf.md](docs/edf.md#deadline-monotonic-priorities)) and on the simulated SoC,
-   not yet run on the board, nor over Escapement's kernel in this repository's checks;
+   ([docs/edf.md](docs/edf.md#deadline-monotonic-priorities)), and on the board since
+   2027-01-01 ([docs/results.md](docs/results.md#the-deadline-monotonic-priorities)), not
+   yet over Escapement's kernel in this repository's checks;
 2. the soft kernel, with its level bit and its (m,k) accumulator;
 3. EDF*, the speed register and the release interrupt, with OTE and DM_SLACK in
    software;
@@ -193,7 +194,8 @@ too, to see drift without failing.
 
 - #65's words run on an event in U-mode too, which takes event-driven tasks there from
   Escapement's kernel.
-- Deadline-monotonic scheduling in Escapement's kernel on Xh3edf, then the soft kernel in hardware (step 11).
+- This repository's checks of deadline-monotonic scheduling over Escapement's kernel, which
+  has it on Xh3edf since 2026-12-31, then the soft kernel in hardware (step 11).
 - Escapement's #23 on the Hazard3; live tasks and `wfi` in the Forth.
 
 **Long term.**
