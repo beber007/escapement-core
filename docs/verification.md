@@ -131,6 +131,7 @@ it to EDF and refuses it.
 built with `ESCAPEMENT_DM` from the RTL of 6cfb149: 885 starts each, the longest 54 and
 57 cycles after due. `CheckDMW` on `soc_sim`, built likewise, the same day, as
 `tools/sim_check.sh soc` runs it, 3 million cycles: 206 starts, the longest 52.
+Both pass on the board too ([results.md](results.md#the-deadline-monotonic-priorities)).
 
 **Results** on 2026-12-14, on the code as committed, ties preempting except in
 `CheckTiesStrict`:
