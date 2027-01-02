@@ -48,7 +48,8 @@ The unit is `hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under
   task. A slot holds the task's next arrival, its period (0 for an event-driven task),
   its relative deadline and, once released, its absolute deadline. It has five flags:
   periodic, ready, active (released and not yet ended), and two for the releases that
-  wait ([xh3edf.md](xh3edf.md#slot-registers)).
+  wait ([xh3edf.md](xh3edf.md#slot-registers)); with `EDF_MK`, a sixth, for an optional
+  instance that waits.
 - **Time.** A 32-bit tick counter, advancing every `EDFCTRL[31:16] + 1` cycles: 150
   on the bench (one microsecond at 150 MHz) and 150 on the SoC (8 µs at 18.75 MHz).
   Comparisons are wrap-safe as long as no two times compared are 2^31 ticks apart, so
@@ -64,7 +65,8 @@ The unit is `hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under
 - **Releases.** Every cycle, each slot compares its arrival with the time (plus
   `EDFLEAD`, see [Early release](#early-release)). On arrival, a periodic slot becomes
   ready and active, its absolute deadline is the arrival plus the relative deadline,
-  and its next arrival moves one period on.
+  and its next arrival moves one period on. An optional arrival of an (m,k)-firm slot
+  leaves it waiting instead ([mk-firm.md](mk-firm.md)).
 - **Overruns.** If a periodic task is still active when its next instance arrives, the
   task overruns, as in Escapement. The unit sets the slot's bit in `EDFOVR` and skips
   that release, so the task is next released one period later. The instance under way
@@ -81,7 +83,9 @@ The unit is `hazard3/hdl/hazard3_edf.v`, instantiated in `hazard3_csr.v` under
   raises it when the selected slot's deadline is earlier than the running task's, or
   equal if `EDFCTRL` bit 1 is set. With no task running, any ready slot raises it. The
   handler of line *d* runs at level *d* + 1: line *d* + 1 can preempt it, lower lines
-  cannot.
+  cannot. A kernel that uses the (m,k)-firm slots gives each line one priority more, and
+  0 to the last line, which then asks for the admission test
+  ([mk-firm.md](mk-firm.md#in-the-kernel)).
 - **Claim and end.** Reading `EDFNEXT` pushes the selected slot, if it still preempts,
   and returns its number, or bit 31 if nothing preempts. Writing `EDFDONE` pops the
   task on top and ends its instance.
@@ -125,17 +129,19 @@ absolute deadline itself, and its registers are not built.
 
 The kernel of `sw/edf` sets the mode when built with `EDF_DM`, as it creates an
 event-driven task already, which may be released before the start. Escapement's kernel on
-Xh3edf does not use it yet: it refuses a build for anything but EDF.
+Xh3edf takes it since 2026-12-31; the commit `sw/deps.mk` pins, older, refuses a build
+for anything but EDF.
 
 ### The registers
 
 The unit's registers are custom machine-mode CSRs from 0xbc0 to 0xbcf, with the four
-budget registers at 0xbd4 to 0xbd7 (`hazard3_csr_addr.vh`). The
+budget registers at 0xbd4 to 0xbd7 and, with `EDF_MK`, the three of the (m,k)-firm
+slots at 0xbd8 to 0xbda (`hazard3_csr_addr.vh`). The
 [Xh3edf reference](xh3edf.md) describes each: `EDFCTRL`, `EDFTIME`, `EDFSEL`,
 `EDFARR`, `EDFPER`, `EDFDL`, `EDFABS`, `EDFCFG`, `EDFOVR`, `EDFNEXT`, `EDFDONE`,
 `EDFREL`, `EDFLEAD`, `EDFPHASE`, `EDFSTART`, `EDFBUD`, `EDFUSED`, `EDFMAX`, `EDFRUN`,
-and `MWINDOWS` for the register windows. It also lists the configurations the build
-refuses.
+`EDFMK`, `EDFOPT`, `EDFSRV`, and `MWINDOWS` for the register windows. It also lists the
+configurations the build refuses.
 
 Three behaviours are worth knowing before reading the kernel:
 
@@ -250,7 +256,7 @@ interrupts on, so the handler preempts any of them.
 change `EDFSEL` in between. [ideas.md](ideas.md), "Masking less", weighs how to avoid
 it.
 
-**Not implemented:** the (m,k)-firm and power-aware kernels, Escapement's API of events
+**Not implemented:** the power-aware kernel, Escapement's API of events
 (`OSCreateSynchronousTask`, `OSCreateEventDescriptor`; `OSCreateEventTask` and
 `OSReleaseTask` take their place), deleting a task, the
 second core, and the FIFO queues and buffers. A device's line needs `EDF_DEVICES`. The
@@ -354,11 +360,12 @@ budget ([umode.md](umode.md)).
 `tools/check_edf.py` replays the trace of a task set (`sw/edf/CheckEDF.c`) against
 its own model of EDF and of the total bandwidth server, to the cycle.
 `tools/check_overrun.py`, `tools/check_budget.py` and `tools/check_umode.py` check
-overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 41 faults into the unit
+overruns, budgets and U-mode. `tools/edf_mutants.sh` injects 62 faults into the unit
 and the windows, one at a time, and fails unless a check catches each.
 `sim/unit/tb_edf_halt.v` checks the unit under a debugger's halt,
-`sim/unit/tb_edf_clear.v` the bit of `EDFCFG` that clears a slot's releases, and
-`sim/unit/tb_edf_dm.v` the deadline-monotonic priorities.
+`sim/unit/tb_edf_clear.v` the bit of `EDFCFG` that clears a slot's releases,
+`sim/unit/tb_edf_dm.v` the deadline-monotonic priorities, and `sim/unit/tb_edf_mk.v` the
+(m,k)-firm slots ([mk-firm.md](mk-firm.md)).
 
 [verification.md](verification.md) describes each check, what it covers, what it
 misses, and what the checks missed at first.

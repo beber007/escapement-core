@@ -8,10 +8,11 @@
 #
 #   OSS_CAD=~/opt/oss-cad-suite-20261212 tools/fmax.sh [SEED...]   # 1 by default
 #
-# VARIANTS names some of base, edf, edfw and edfwdm, all of them by default.
+# VARIANTS names some of base, edf, edfw and edfwdm, all of them by default, and edfwmk,
+# the (m,k)-firm tasks besides (docs/mk-firm.md).
 #
 # OSS_CAD is YosysHQ's OSS CAD Suite, for nextpnr-ecp5. The register file has no reset
-# here, in each of the four, so that it may lie in RAM.
+# here, in each of them, so that it may lie in RAM.
 
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -29,6 +30,7 @@ for variant in ${VARIANTS:-base edf edfw edfwdm}; do
 	edf)  defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF" ;;
 	edfw) defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS" ;;
 	edfwdm) defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_DM" ;;
+	edfwmk) defs="-DESCAPEMENT_FPGA -DESCAPEMENT_EDF -DESCAPEMENT_WINDOWS -DESCAPEMENT_DM -DESCAPEMENT_MK" ;;
 	*) echo "fmax.sh: no variant $variant" >&2; exit 2 ;;
 	esac
 	"$BIN/yosys" -q -l "$WORK/$variant-yosys.log" -p "read_verilog $defs -I $SIM \

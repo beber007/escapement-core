@@ -36,6 +36,7 @@ them in `sim/rp2350/config_rp2350.vh`.
 | `EDF_IRQ_BASE` | first of the unit's 16 external interrupt lines | 64 |
 | `EDF_BUDGET_BITS` | width of the cycle counts, 0 for no budgets, at most 32 | 24 |
 | `EDF_DM` | 1 to include the deadline-monotonic priorities of `EDFCTRL` bit 3 | 1 with `ESCAPEMENT_DM` defined |
+| `EDF_MK` | 1 to include the (m,k)-firm slots, `EDF_SLOTS` being 15 at most | 0; 1 with `ESCAPEMENT_MK` defined, as in `tb-edfmk` |
 | `REGFILE_WINDOWS` | number of register windows: 1 for none, else a power of two from 2 to 16 | 16 with `ESCAPEMENT_WINDOWS` defined |
 
 The elaboration stops with an error if Xh3edf is configured:
@@ -44,11 +45,14 @@ The elaboration stops with an error if Xh3edf is configured:
 - with fewer than 16 interrupt lines from `EDF_IRQ_BASE` (`NUM_IRQS`);
 - with fewer than 4 priority bits (`IRQ_PRIORITY_BITS`);
 - with `EDF_SLOTS` outside 1 to 16, or `EDF_BUDGET_BITS` outside 0 to 32;
-- with 2 or 3 register windows, which leave no level for tasks.
+- with `EDF_MK` and 16 slots;
+- with 2 or 3 register windows, which leave no level for tasks;
+- with `EDF_MK` and register windows, and more slots than `REGFILE_WINDOWS - 4`.
 
 The stack of running tasks is 16 levels deep. With register windows it is
 `REGFILE_WINDOWS - 3` levels, 13 with 16 windows: three windows are kept for the code
-under the tasks, the overrun handler and an exception.
+under the tasks, the overrun handler and an exception. With `EDF_MK`, the handler of the
+admission line takes one more, which the limit on the slots keeps.
 
 ## Register map
 
@@ -78,10 +82,14 @@ instruction, except the three reads `EDFCTRL` bit 2 opens
 | `EDFUSED` | 0xbd5 | RO | the slot's cycles in its instance under way, or its last |
 | `EDFMAX` | 0xbd6 | RW | the most cycles of the slot's instances that ended |
 | `EDFRUN` | 0xbd7 | RO | the cycles so far of the task on top |
+| `EDFMK` | 0xbd8 | RW | the slot's *m*, *k* and accumulator |
+| `EDFOPT` | 0xbd9 | RW | read: the optional instances waiting; write: try, admit or drop one |
+| `EDFSRV` | 0xbda | RO | the server's last deadline |
 
 The range 0xbc0 to 0xbcf is full, so the four budget registers come after Hazard3's
 `PMPCFGM0` at 0xbd0 and the reserved 0xbd1. They exist only when `EDF_BUDGET_BITS` is
-above 0; without budgets, an access to them is an illegal instruction.
+above 0; without budgets, an access to them is an illegal instruction. So are the last
+three without `EDF_MK`.
 
 A write to a read-only register is ignored. All registers reset to 0, so the unit
 leaves reset disabled, with no slot periodic.
@@ -142,8 +150,8 @@ an overrun only then.
 
 ## Slot registers
 
-`EDFARR`, `EDFPER`, `EDFDL`, `EDFABS`, `EDFCFG`, `EDFBUD`, `EDFUSED` and `EDFMAX`
-address the slot whose number `EDFSEL` holds.
+`EDFARR`, `EDFPER`, `EDFDL`, `EDFABS`, `EDFCFG`, `EDFBUD`, `EDFUSED`, `EDFMAX`
+and `EDFMK` address the slot whose number `EDFSEL` holds.
 
 ### EDFSEL (0xbc2)
 
@@ -193,8 +201,9 @@ as usual. It does not clear `pending` or `signal`: bit 5 does, so that writing 0
 deletes an event-driven slot as writing 0 deletes a periodic one. No release reaches an
 event-driven slot after the write, even one waiting whose deadline comes in the cycle of
 the write; a periodic slot's arrival in that cycle still releases it, whichever of the
-two is written. An instance already released, ready or running, still runs to its end,
-and the slot is free once `active` falls. A set of `EDFCFG` (`csrs`) clears the two
+two is written, unless it is optional ([EDFMK](#edfmk-0xbd8)): any write of `EDFCFG`,
+`csrs` and `csrc` included, drops the slot's optional instance and ends its trial. An
+instance already released, ready or running, still runs to its end, and the slot is free once `active` falls. A set of `EDFCFG` (`csrs`) clears the two
 flags if bit 5 is among the bits it names; one of other bits, or a clear (`csrc`),
 writes back bit 5 as read, 0, and leaves them.
 
@@ -262,6 +271,52 @@ waits until `EDFTIME` reaches `EDFSTART` before it calls the task.
 
 The cycles counted so far for the task on top; 0 when the stack is empty.
 
+## (m,k)-firm slots
+
+With `EDF_MK`, a periodic slot can have *m* mandatory arrivals of any *k* consecutive
+ones, the others being optional. [mk-firm.md](mk-firm.md) gives the reasons, and the
+handler that a kernel needs, which the test kernel of `sw/edf` has.
+
+### EDFMK (0xbd8)
+
+For the slot of `EDFSEL`: *m* in bits 7:0, *k* in 15:8, an accumulator in 23:16. An
+arrival adds *m* to the accumulator and is mandatory if the sum reaches *k*, which is
+then taken from it. An accumulator of *k* − 1 makes the next arrival mandatory. With all
+three at 0, as after reset, every arrival is. Write it while the slot is not periodic: a
+write in the cycle of an arrival replaces what the arrival adds. `EDFCFG` does not clear
+it.
+
+A mandatory arrival releases the slot as any periodic one. An optional one sets its
+absolute deadline and leaves it waiting, neither ready nor active, until `EDFOPT` admits
+or drops it, a write of the slot's `EDFCFG` clears it, or the slot's next arrival
+replaces it, which is no overrun. An arrival that finds the slot active overruns as
+usual, and counts in the pattern.
+
+While a slot waits, none is ready and the stack is empty, the unit raises the last of
+its 16 lines.
+
+### EDFOPT (0xbd9)
+
+A read returns the waiting slots in bits 15:0, and in bit 31 whether the trial stands. A
+write takes a slot in bits 3:0 and an order in bits 5:4; `csrrs` and `csrrc` write their
+operand as it is.
+
+| Order | Effect |
+|---|---|
+| 1, try | opens the trial of a waiting slot, which the slot's next arrival ends, whatever it is |
+| 2, admit | the slot becomes ready and active, with the deadline of its arrival, if its trial stands and no slot is ready; ends the trial |
+| 3, drop | the slot waits no more, if its trial stands; ends the trial |
+
+An arrival in the same cycle as the order wins. Bit 6, written alone or with an order,
+takes the handler that writes it out of the trap level the budgets compare with the
+depth, so that a task preempting it is charged; bit 7 puts it back before its `mret`.
+Both are written with interrupts off.
+
+### EDFSRV (0xbda)
+
+The server's last deadline. It follows the time one cycle late, so that it may read one
+tick behind it in the first cycle of a tick ([`EDFREL`](#edfrel-0xbcb)).
+
 ## Releasing an event-driven task
 
 ### EDFREL (0xbcb)
@@ -314,7 +369,8 @@ clears the bit is not lost.
 
 - the core's trap level equals the depth of the stack. The unit counts trap entries
   less `mret`s itself (an `ecall` from U-mode and an `mret` with KEEP count for
-  neither, [below](#mwindows-and-the-register-windows));
+  neither, [below](#mwindows-and-the-register-windows)), and with `EDF_MK` moves it by
+  `EDFOPT`'s bits 6 and 7;
 - the task's arrival has come (`EDFTIME` has reached `EDFSTART`), so the wait of an
   early release does not count;
 - the debugger does not halt the core.
@@ -329,6 +385,10 @@ the task on top counts: a claim saves its count with the preempted slot, and
 `EDF_IRQ_BASE`. Line *d* is high while a slot preempts and the stack holds *d* tasks.
 The kernel gives line *d* the Xh3irq priority *d*. The handler of line *d* then runs
 at preemption level *d* + 1: line *d* + 1 can preempt it, lower lines cannot.
+
+With `EDF_MK`, line 15 is also high while an optional instance waits, no slot is ready and
+the stack is empty. A kernel that uses the (m,k)-firm slots gives it the priority 0, and
+line *d* the priority *d* + 1, so that any task preempts the admission test.
 
 **Timer interrupt.** `mip.MTIP` is the OR of the core's timer input and "any bit of
 `EDFOVR` set".
@@ -397,16 +457,23 @@ The kernel of `sw/edf` (`edf.c`, `edf_a.S`) is the worked example. In outline:
     csrw EDFPER, period
     csrw EDFDL,  deadline
     csrw EDFARR, first arrival
+    csrw EDFMK,  (k - 1) << 16 | k << 8 | m
     csrw EDFCFG, 1
+
+`EDFMK` is for a unit built with `EDF_MK` only: an illegal instruction on another. There,
+write 0 for a task whose every instance is mandatory: the slot may keep the numbers of
+the task it held before.
 
 **Create an event-driven task**: the same with `EDFPER` 0, `EDFDL` the workload, and
 `EDFCFG` left at 0. `csrw EDFREL, s` releases it.
 
-**Start.** Give line `EDF_IRQ_BASE + d` the priority *d* in Xh3irq's `meipra` and
+**Start.** Give line `EDF_IRQ_BASE + d` the priority *d* in Xh3irq's `meipra` (with
+(m,k)-firm slots, *d* + 1, and 0 for line 15: [Interrupts](#interrupts)) and
 enable the 16 lines in `meiea`; set `mie.MEIE` and `mie.MTIE`; write `EDFCTRL` with
 the cycles per tick minus one in 31:16 and bit 0 set; enable interrupts.
 
-**The handler of the external interrupt**, for each of the 16 lines:
+**The handler of the external interrupt**, for each of the 16 lines, but the last with
+(m,k)-firm slots:
 
 1. save what the trap needs (with windows: only `mepc`, `mstatus` and `meicontext`);
 2. read `meinext`, which sets the preemption level to the line's;
@@ -416,6 +483,10 @@ the cycles per tick minus one in 31:16 and bit 0 set; enable interrupts.
 6. write `EDFDONE`, and go to 3: a task that now preempts the one below starts without
    leaving the handler;
 7. restore and `mret`.
+
+**The handler of the admission line**, the last, with (m,k)-firm slots: its steps are in
+[mk-firm.md](mk-firm.md#in-the-kernel). It must admit or drop an instance: reading
+`EDFNEXT` does not lower the line, which would call it again at once.
 
 **The handler of the timer interrupt**: read `EDFOVR`, clear the bits read with
 `csrw`, and for each call the budget hook (bits 31:16) or the overrun hook (15:0).

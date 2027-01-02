@@ -340,7 +340,19 @@ without the `chparam`), and the core with 16 windows placed and routed by
 
 With it, the unit takes 861 LUT4 and 260 flip-flops more, and the core loses 4.7 % of
 its frequency on the mean of the three seeds. Without it, the frequency is the same
-within the seeds' spread. The SoC with `EDF_DM` is the last row of the table below.
+within the seeds' spread. The SoC with `EDF_DM` is in the table below.
+
+The (m,k)-firm slots (`EDF_MK`), on 2027-01-01, by the same commands, with `-set EDF_MK 1`
+for the unit and `VARIANTS="edfwdm edfwmk"` for the core, both with `EDF_DM`:
+
+| | Unit: LUT4 | Unit: FF | Core: logic cells | Core: max frequency, seeds 1, 2, 3 (MHz) |
+|---|---:|---:|---:|---|
+| without `EDF_MK` | 6,979 | 2,419 | 20,501 | 22.27, 23.25, 23.31 |
+| with it | 7,425 | 2,625 | 21,465 | 22.92, 23.52, 22.91 |
+
+The unit takes 446 LUT4 and 206 flip-flops more. The core's frequency is the same within
+the seeds' spread. The core was placed just before the unit's reads were put under
+`EDF_MK`, which took 10 flip-flops from the unit without it.
 
 ### The SoC
 
@@ -366,9 +378,12 @@ seed.
 | two fixes, the arbiter and the QMI (verification.md) | 47,738 (57 %) | 10,553 | 137 | 22.86, 21.74, 21.92 | 2026-12-17 |
 | the console shared with the ESP32 | 48,623 (58 %) | 10,564 | 137 | 20.96, 21.79, 22.06 | 2026-12-30 |
 | the deadline-monotonic priorities | 50,459 (60 %) | 11,084 | 137 | 21.01, 19.91, 21.28, 19.94 (seeds 1, 2, 4, 5) | 2026-12-31 |
+| the (m,k)-firm slots, which the SoC leaves out | 51,609 (61 %) | 11,496 | 137 | 20.36, 20.82, 21.56, 21.21 (seeds 1, 2, 4, 5) | 2027-01-01 |
 
 Notes on the rows:
 
+- **The (m,k)-firm slots.** Built with `-DESCAPEMENT_MK` added to the `DEFINES` of
+  `fpga/Makefile`.
 - **One core.** The first SoC fitted an LFE5U-25F only with 48 KiB of SRAM and 90 % of
   its logic, before its I2C controllers and watchdog; with them it took 26,250 cells,
   more than the 25F's 24,288. With one core its SRAM took 64 of the 208 block RAMs,
@@ -383,7 +398,7 @@ Notes on the rows:
   register files 4.
 - **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
   core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
-- **The margin.** At 18.75 MHz the worst seed of the last row, 19.91 MHz, leaves 6 %
+- **The margin.** At 18.75 MHz the worst seed of the SoC as it is, 19.91 MHz, leaves 6 %
   of margin; it was 12 % before the deadline-monotonic priorities. The board's chip is
   marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
   frequencies are on the safe side.

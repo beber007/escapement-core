@@ -4,7 +4,8 @@
 \*****************************************************************************/
 
 // Changed in escapement-core (2026-12-13): the CSRs of Xh3edf and MWINDOWS (docs/edf.md),
-// and EDFCTRL's bit 3 (2026-12-31); otherwise Hazard3 v1.0-rc1.
+// EDFCTRL's bit 3 (2026-12-31), EDFMK, EDFOPT and EDFSRV (2027-01-01);
+// otherwise Hazard3 v1.0-rc1.
 
 // List of addresses for CSRs implemented by Hazard3, including custom CSRs.
 
@@ -176,7 +177,7 @@ localparam MSLEEP         = 12'hbf0; // M-mode sleep control register
 // Xh3edf, escapement-core's scheduler of tasks (hazard3_edf.v):
 localparam EDFCTRL        = 12'hbc0; // Enable, ties preempt (bit 1), U-mode reads (bit 2), deadline-monotonic (bit 3), cycles a tick less one in 31:16
 localparam EDFTIME        = 12'hbc1; // Time base, in ticks
-localparam EDFSEL         = 12'hbc2; // Slot that EDFARR to EDFCFG, EDFBUD, EDFUSED and EDFMAX address
+localparam EDFSEL         = 12'hbc2; // Slot that EDFARR to EDFCFG, EDFBUD, EDFUSED, EDFMAX and EDFMK address
 localparam EDFARR         = 12'hbc3; // Its next arrival
 localparam EDFPER         = 12'hbc4; // Its period
 localparam EDFDL          = 12'hbc5; // Its relative deadline
@@ -193,6 +194,9 @@ localparam EDFBUD         = 12'hbd4; // The slot of EDFSEL's budget, in cycles
 localparam EDFUSED        = 12'hbd5; // Its cycles in this instance or the last, read only
 localparam EDFMAX         = 12'hbd6; // The most of them in an instance; write to set
 localparam EDFRUN         = 12'hbd7; // The cycles of the task on top, read only
+localparam EDFMK          = 12'hbd8; // EDFSEL's slot (m,k)-firm: m in 7:0, k in 15:8, the accumulator in 23:16
+localparam EDFOPT         = 12'hbd9; // The optional instances waiting, bit 31 the trial; write: try, admit, drop
+localparam EDFSRV         = 12'hbda; // The server's last deadline, read only
 
 // escapement-core's windows of registers (REGFILE_WINDOWS):
 localparam MWINDOWS       = 12'hbcc; // Bit 0: traps move the window; 1: KEEP; 2: overflow; off at reset

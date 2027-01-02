@@ -79,6 +79,12 @@ localparam EDF_DM              = 1;
 `else
 localparam EDF_DM              = 0;
 `endif
+`ifdef ESCAPEMENT_MK
+// Its (m,k)-firm tasks (docs/mk-firm.md).
+localparam EDF_MK              = 1;
+`else
+localparam EDF_MK              = 0;
+`endif
 `ifdef ESCAPEMENT_WINDOWS
 // escapement-core's windows of registers, in tb-edfw only (docs/edf.md).
 localparam REGFILE_WINDOWS     = 16;

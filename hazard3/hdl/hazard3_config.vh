@@ -4,7 +4,7 @@
 \*****************************************************************************/
 
 // Changed in escapement-core (2026-12-13): EXTENSION_XH3EDF, EDF_SLOTS, EDF_IRQ_BASE and REGFILE_WINDOWS
-// (docs/edf.md), IRQ_IMPLEMENTED (2026-12-15) and EDF_DM (2026-12-31); otherwise Hazard3 v1.0-rc1.
+// (docs/edf.md), IRQ_IMPLEMENTED (2026-12-15), EDF_DM (2026-12-31) and EDF_MK (2027-01-01); otherwise Hazard3 v1.0-rc1.
 
 // Hazard3 CPU configuration parameters
 
@@ -188,6 +188,10 @@ parameter EDF_BUDGET_BITS     = 24,
 // EDF_DM: 1 for a scheduler that can also order the tasks by deadline-monotonic
 // priorities, once EDFCTRL's bit 3 is set (hazard3_edf.v).
 parameter EDF_DM              = 0,
+
+// EDF_MK: 1 for a scheduler with (m,k)-firm tasks (docs/mk-firm.md). Its admission line
+// is the last of the 16, so EDF_SLOTS must be at most 15.
+parameter EDF_MK              = 0,
 
 // EDF_IRQ_BASE: the first of the scheduler's 16 interrupts.
 parameter EDF_IRQ_BASE        = 0,
