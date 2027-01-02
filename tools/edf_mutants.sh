@@ -7,7 +7,8 @@
 # tools/check_umode.py on UmodeCheck and CheckUser (docs/umode.md), or, for the unit
 # while the debugger halts the core, sim/unit/tb_edf_halt.v under Icarus Verilog, and
 # for EDFCFG's bit that clears a slot's releases, sim/unit/tb_edf_clear.v, and for the
-# deadline-monotonic priorities, sim/unit/tb_edf_dm.v:
+# deadline-monotonic priorities, sim/unit/tb_edf_dm.v, and the (m,k)-firm slots,
+# sim/unit/tb_edf_mk.v:
 #
 #   tools/edf_mutants.sh [NAME...]     # all of them by default; some 10 min each
 #
@@ -74,6 +75,27 @@ dm_top#hazard3_edf.v#s/top_slot <= top_next;/top_slot <= claim ? best : top_slot
 dm_ties#hazard3_edf.v#s/equal_preempts = dm \? best < top_slot :/equal_preempts =/#unit#tb_edf_dm
 dm_server#hazard3_edf.v#s/tbs_now = dm \|\| before/tbs_now = before/#unit#tb_edf_dm
 dm_off#hazard3_edf.v#s/dm <= \|EDF_DM \&\& wdata\[3\];/dm <= wdata[3];/#unit#tb_edf_dm
+mk_pattern#hazard3_edf.v#s/acc >= \{1.b0, mk_k\[s\]\};/acc > mk_k[s];/#unit#tb_edf_mk
+mk_mod#hazard3_edf.v#s/acc = acc - \{1.b0, mk_k\[s\]\};/acc = 0;/#unit#tb_edf_mk
+mk_overrun#hazard3_edf.v#s/mk_acc\[s\] <= acc\[7:0\];   \/\/ it counts/mk_acc[s] <= mk_acc[s];   \/\/ it counts/#unit#tb_edf_mk
+mk_ready#hazard3_edf.v#s/ready\[s\] <= mandatory;/if (mandatory) ready[s] <= 1;/#unit#tb_edf_mk
+mk_active#hazard3_edf.v#s/active\[s\] <= mandatory;/if (mandatory) active[s] <= 1;/#unit#tb_edf_mk
+mk_replaced#hazard3_edf.v#s/waiting\[s\] <= !mandatory;/if (!mandatory) waiting[s] <= 1;/#unit#tb_edf_mk
+mk_trial#hazard3_edf.v#s/if \(trial_next == s\)/if (0)/#unit#tb_edf_mk
+mk_trial_next#hazard3_edf.v#s/if \(trial_next == s\)/if (trial_slot == s)/#unit#tb_edf_mk
+mk_over_ready#hazard3_edf.v#s/opt_tried && ~\|ready;/opt_tried;/#unit#tb_edf_mk
+mk_untried#hazard3_edf.v#s/opt_tried = trial && trial_slot == wrel &&/opt_tried =/#unit#tb_edf_mk
+mk_slot#hazard3_edf.v#s/opt_tried = trial && trial_slot == wrel &&/opt_tried = trial \&\&/#unit#tb_edf_mk
+mk_line_ready#hazard3_edf.v#s/admission <= \|waiting && ~\|ready && depth == 0;/admission <= |waiting \&\& depth == 0;/#unit#tb_edf_mk
+mk_line_depth#hazard3_edf.v#s/admission <= \|waiting && ~\|ready && depth == 0;/admission <= |waiting \&\& ~|ready;/#unit#tb_edf_mk
+mk_delete#hazard3_edf.v#s/waiting\[wsel\] <= 1.b0;/waiting[wsel] <= waiting[wsel];/#unit#tb_edf_mk
+mk_enter#hazard3_edf.v#s/opt_write && wdata_raw\[6\]/0/#unit#tb_edf_mk
+mk_leave#hazard3_edf.v#s/opt_write && wdata_raw\[7\]/0/#unit#tb_edf_mk
+mk_cfg_trial#hazard3_edf.v#s/if \(trial_slot == wsel\)/if (0)/#unit#tb_edf_mk
+mk_server#hazard3_edf.v#s/rdata = \|EDF_MK \? tbs :/rdata = |EDF_MK ? now :/#unit#tb_edf_mk
+mk_range#hazard3_edf.v#s/opt_write && wrel < EDF_SLOTS/opt_write \&\& 1/#unit#tb_edf_mk
+mk_raw#hazard3_edf.v#s/EDF_SLOTS \? wdata_raw\[5:4\]/EDF_SLOTS ? wdata[5:4]/#unit#tb_edf_mk
+mk_off#hazard3_edf.v#s/\|EDF_MK/1'\''b1/g#unit#tb_edf_mk
 '
 
 [ $# -gt 0 ] && WANT=" $* " || WANT=""

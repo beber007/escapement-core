@@ -7,7 +7,7 @@
 // (hazard3_edf.v), the MWINDOWS CSR, and trap_push and trap_pop, on which the windows of
 // registers move (docs/edf.md); Xh3edf's and Xh3irq's writes merged with their own read
 // (2026-12-15); MWINDOWS's KEEP and overflow bits, and an ecall from U-mode that moves
-// neither (docs/umode.md, 2026-12-15); EDF_DM passed to Xh3edf (2026-12-31); otherwise Hazard3 v1.0-rc1.
+// neither (docs/umode.md, 2026-12-15); EDF_DM and EDF_MK passed to Xh3edf (2026-12-31, 2027-01-01); otherwise Hazard3 v1.0-rc1.
 
 `default_nettype none
 
@@ -375,10 +375,13 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		REGFILE_WINDOWS - 3 : 16;
 	if (!EXTENSION_XH3IRQ || NUM_IRQS < EDF_IRQ_BASE + 16 || IRQ_PRIORITY_BITS < 4 ||
 			EDF_SLOTS < 1 || EDF_SLOTS > 16 || EDF_LEVELS < 1 || EDF_BUDGET_BITS < 0 ||
-			EDF_BUDGET_BITS > 32) begin: bad_config
+			EDF_BUDGET_BITS > 32 || EDF_MK && EDF_SLOTS > 15 ||
+			EDF_MK && REGFILE_WINDOWS > 1 && EDF_SLOTS > REGFILE_WINDOWS - 4) begin: bad_config
 		// Xh3edf needs Xh3irq, 16 lines from EDF_IRQ_BASE, 16 levels of priority, and,
-		// with windows, 4 of them at least (docs/edf.md): a module that does not exist
-		// stops the elaboration.
+		// with windows, 4 of them at least (docs/edf.md). With EDF_MK the handler of the
+		// admission line takes a window under every task: one is kept for it by the number
+		// of slots, the most tasks that can nest. A module that does not exist stops the
+		// elaboration.
 		hazard3_edf_needs_xh3irq_16_irqs_and_4_priority_bits error ();
 	end
 	// The write merged with the unit's own read, which is rdata whenever the unit is
@@ -392,7 +395,8 @@ if (|EXTENSION_XH3EDF) begin: have_edf
 		.EDF_LEVELS (EDF_LEVELS),
 		.W_DATA     (XLEN),
 		.EDF_BUDGET_BITS (EDF_BUDGET_BITS),
-		.EDF_DM     (EDF_DM)
+		.EDF_DM     (EDF_DM),
+		.EDF_MK     (EDF_MK)
 	) edf (
 		.clk        (clk),
 		.rst_n      (rst_n),
@@ -1323,6 +1327,21 @@ always @ (*) begin
 
 	EDFRUN: if (EXTENSION_XH3EDF && EDF_BUDGET_BITS > 0) begin
 		decode_match = match_mrw || edf_utime && match_uro;
+		rdata_ext = edf_rdata;
+	end
+
+	EDFMK: if (EXTENSION_XH3EDF && EDF_MK) begin
+		decode_match = match_mrw;
+		rdata_ext = edf_rdata;
+	end
+
+	EDFOPT: if (EXTENSION_XH3EDF && EDF_MK) begin
+		decode_match = match_mrw;
+		rdata_ext = edf_rdata;
+	end
+
+	EDFSRV: if (EXTENSION_XH3EDF && EDF_MK) begin
+		decode_match = match_mrw;
 		rdata_ext = edf_rdata;
 	end
 

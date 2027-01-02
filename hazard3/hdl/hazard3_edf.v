@@ -18,7 +18,8 @@
 // slot when its instance ends; a second is lost.
 //
 // The tasks run in the handlers of Xh3irq's external interrupts: the unit drives one
-// line per level of preemption, line d at priority d, raised when a ready slot's
+// line per level of preemption, line d at priority d (d + 1 with (m,k)-firm slots, whose
+// admission line, the last, takes 0: docs/mk-firm.md), raised when a ready slot's
 // deadline is strictly earlier than that of the task at depth d, the top of the stack
 // of running tasks, or equal with EDFCTRL[1] set (any ready slot at depth 0). A
 // handler claims the slot by reading EDFNEXT, which pushes it, runs the task, and ends
@@ -42,6 +43,12 @@
 // event-driven slot's deadline is the time plus its relative deadline, before which it
 // is not released again, as in Escapement. Software sets the bit before any release.
 //
+// With EDF_MK at 1, EDFMK makes a periodic slot (m,k)-firm (docs/mk-firm.md): of any k
+// consecutive arrivals m are mandatory, released as above, and the others optional. An
+// optional instance waits, neither ready nor active, until the kernel admits it or drops
+// it by EDFOPT, or until the slot's next arrival replaces it, which is no overrun. Line
+// 15 is raised while one waits, no slot is ready and the stack is empty.
+//
 // Times are 32 bits and wrap; a time a is before b when a - b, signed, is negative,
 // which holds while no two times compared lie 2^31 ticks apart or more.
 
@@ -52,7 +59,8 @@ module hazard3_edf #(
 	parameter EDF_LEVELS = 16,   // depth of the stack of running tasks, at most 16
 	parameter W_DATA     = 32,
 	parameter EDF_BUDGET_BITS = 24,  // 0 for no budgets, else at most 32
-	parameter EDF_DM     = 0     // 1 for deadline-monotonic priorities, under EDFCTRL[3]
+	parameter EDF_DM     = 0,    // 1 for deadline-monotonic priorities, under EDFCTRL[3]
+	parameter EDF_MK     = 0     // 1 for (m,k)-firm slots, with EDF_SLOTS below 16
 ) (
 	input  wire                  clk,
 	input  wire                  rst_n,
@@ -157,6 +165,15 @@ reg [EDF_SLOTS-1:0] pending;     // an event-driven release waiting for the last
 reg [EDF_SLOTS-1:0] past;        // the slot's deadline has passed, kept so as not to wrap
 reg [EDF_SLOTS-1:0] signal;      // a release kept for when the instance ends
 reg [31:0]          tbs;         // the server's last deadline, never behind the time
+// (m,k)-firm slots, with EDF_MK; all three numbers 0 for a slot whose instances are all
+// mandatory. mk_acc gains m at each arrival, mandatory when it reaches k, less k then.
+reg [7:0]           mk_m     [0:EDF_SLOTS-1];
+reg [7:0]           mk_k     [0:EDF_SLOTS-1];
+reg [7:0]           mk_acc   [0:EDF_SLOTS-1];
+reg [EDF_SLOTS-1:0] waiting;     // an optional instance has come, not admitted
+reg                 trial;       // the kernel tests trial_slot's, the same since EDFOPT's try
+reg [W_SLOT-1:0]    trial_slot;
+reg                 admission;   // the line that asks the kernel for a test
 reg                 sel_ok;      // EDFSEL was written a slot number below EDF_SLOTS
 
 // The stack of running tasks: depth, and the slot at each level.
@@ -205,7 +222,7 @@ always @ (posedge clk or negedge rst_n) begin
 	end
 end
 
-// EDFSEL addresses the slot of EDFARR to EDFCFG, EDFBUD, EDFUSED and EDFMAX; tasks that
+// EDFSEL addresses the slot of EDFARR to EDFCFG, EDFBUD to EDFMAX and EDFMK; tasks that
 // preempt each other must not share it, and the kernel writes it only before the start
 // or with interrupts off.
 
@@ -224,7 +241,8 @@ wire [W_SLOT-1:0] top_next = claim ? best : done ? stack[depth - 2'd2] : top;
 genvar g;
 generate
 for (g = 0; g < 16; g = g + 1) begin: req
-	assign irq_req[g] = g < EDF_LEVELS && preempts && depth == g;
+	assign irq_req[g] = g < EDF_LEVELS && preempts && depth == g ||
+		|EDF_MK && g == 15 && admission;
 end
 endgenerate
 
@@ -281,6 +299,17 @@ wire [31:0]       tbs_now = dm || before(tbs, now) ? now : tbs;
 wire [31:0]       rel_dl = tbs_now + reldl[rel_slot];
 wire [31:0]       rel_key = dm ? reldl[rel_slot] : rel_dl;
 
+// EDFOPT written: a slot in 3:0 and what to do in 5:4. An admission needs no slot ready:
+// one that arrived before the kernel read its next arrival, and has not run yet, is in
+// none of the kernel's sums.
+localparam OPT_TRY = 2'd1, OPT_ADMIT = 2'd2, OPT_DROP = 2'd3;
+wire              opt_write = |EDF_MK && wen_m_mode && addr == EDFOPT;
+wire [1:0]        opt = opt_write && wrel < EDF_SLOTS ? wdata_raw[5:4] : 2'd0;
+wire              opt_tried = trial && trial_slot == wrel && waiting[wrel];
+wire              admit = opt == OPT_ADMIT && opt_tried && ~|ready;
+wire              drop = opt == OPT_DROP && opt_tried;
+wire [W_SLOT-1:0] trial_next = opt == OPT_TRY ? wrel : trial_slot;
+
 // When the task on top came: a periodic task's arrival, its absolute deadline less
 // its relative one, or an event-driven task's release.
 wire [31:0] start_top = periodic[top] ? absdl[top] - reldl[top] : arrival[top];
@@ -297,6 +326,10 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		pending <= {EDF_SLOTS{1'b0}};
 		past <= {EDF_SLOTS{1'b0}};
 		signal <= {EDF_SLOTS{1'b0}};
+		waiting <= {EDF_SLOTS{1'b0}};
+		trial <= 1'b0;
+		trial_slot <= {W_SLOT{1'b0}};
+		admission <= 1'b0;
 		tbs <= 32'h0;
 		depth <= {W_DEPTH{1'b0}};
 		top_key <= 32'h0;
@@ -307,6 +340,9 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			reldl[s] <= 32'h0;
 			absdl[s] <= 32'h0;
 			key[s] <= 32'h0;
+			mk_m[s] <= 8'h0;
+			mk_k[s] <= 8'h0;
+			mk_acc[s] <= 8'h0;
 		end
 		for (s = 0; s < EDF_LEVELS; s = s + 1)
 			stack[s] <= {W_SLOT{1'b0}};
@@ -327,6 +363,17 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			if (wen_m_mode && addr == EDFOVR && wdata[s])
 				overrun[s] <= 1'b0;
 		past <= dl_passed;
+		// Before the arrivals, so that one of the same cycle wins.
+		admission <= |waiting && ~|ready && depth == 0;
+		if (admit || drop)
+			waiting[wrel] <= 1'b0;
+		if (admit) begin
+			ready[wrel] <= 1'b1;
+			active[wrel] <= 1'b1;
+		end
+		if (opt != 2'd0)
+			trial <= opt == OPT_TRY && waiting[wrel];
+		trial_slot <= trial_next;
 		// Releases, every slot in parallel. With EDFLEAD at k, a slot is released k
 		// ticks early, its deadline still counted from the arrival, which EDFSTART
 		// gives the handler to wait for. An arrival that finds the slot active, the
@@ -335,11 +382,22 @@ always @ (posedge clk or negedge rst_n) begin: slots
 		// that finds the slot active waits for the arrival, and overruns only then.
 		for (s = 0; s < EDF_SLOTS; s = s + 1) begin: arrive
 			reg act;
+			reg mandatory;
+			reg [8:0] acc;
 			act = active[s] && !ending[s];
+			acc = {1'b0, mk_acc[s]} + {1'b0, mk_m[s]};
+			mandatory = ~|EDF_MK || acc >= {1'b0, mk_k[s]};
+			if (mandatory)
+				acc = acc - {1'b0, mk_k[s]};
 			if (periodic[s] && !act && !before(now + {16'h0, lead}, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];
-				ready[s] <= 1'b1;
-				active[s] <= 1'b1;
+				ready[s] <= mandatory;
+				active[s] <= mandatory;
+				waiting[s] <= !mandatory;
+				if (|EDF_MK)
+					mk_acc[s] <= acc[7:0];
+				if (trial_next == s)
+					trial <= 1'b0;
 				absdl[s] <= arrival[s] + reldl[s];
 				key[s] <= dm ? reldl[s] : arrival[s] + reldl[s];
 				if (s == top_next)
@@ -348,6 +406,8 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			end else if (periodic[s] && act && !before(now, arrival[s])) begin
 				arrival[s] <= arrival[s] + period[s];   // the release skipped
 				overrun[s] <= 1'b1;
+				if (|EDF_MK)
+					mk_acc[s] <= acc[7:0];   // it counts in the pattern
 			end
 		end
 		if (rel) begin
@@ -382,12 +442,23 @@ always @ (posedge clk or negedge rst_n) begin: slots
 			EDFARR:   if (wsel_ok) arrival[wsel] <= wdata;
 			EDFPER:   if (wsel_ok) period[wsel] <= wdata;
 			EDFDL:    if (wsel_ok) reldl[wsel] <= wdata;
-			EDFCFG:   if (wsel_ok) periodic[wsel] <= wdata[0];
+			EDFCFG:   if (wsel_ok) begin
+				periodic[wsel] <= wdata[0];
+				waiting[wsel] <= 1'b0;
+				if (trial_slot == wsel)
+					trial <= 1'b0;
+			end
+			EDFMK:    if (|EDF_MK && wsel_ok) begin
+				mk_m[wsel] <= wdata[7:0];
+				mk_k[wsel] <= wdata[15:8];
+				mk_acc[wsel] <= wdata[23:16];
+			end
 			default: begin end
 		endcase
 		// After the releases above: no event-driven release of this cycle reaches the slot
 		// cleared, EDFREL and EDFDONE being other writes, and waited leaving it out. A
-		// periodic slot's arrival does, as when 0 is written.
+		// periodic slot's arrival does, as when 0 is written, but an optional one, which
+		// any write of EDFCFG drops.
 		if (cfg_clear) begin
 			pending[wsel] <= 1'b0;
 			signal[wsel] <= 1'b0;
@@ -403,7 +474,9 @@ localparam WB = HAVE_BUDGET ? EDF_BUDGET_BITS : 1;
 
 // The level of traps: entered, less those left by mret. The windows' pointer does not
 // do, as it moves only with MWINDOWS set; nor does meicontext, which the overrun's
-// trap leaves as it is. A write of EDFCTRL sets it to 0: the kernel writes it outside
+// trap leaves as it is. The handler that tests the optional instances runs below the
+// tasks that preempt it: EDFOPT's bit 6 takes it out of the level as it starts, and bit 7
+// puts it back before its mret, both with interrupts off. A write of EDFCTRL sets it to 0: the kernel writes it outside
 // any trap, which puts it right if a trap was ever left without mret.
 reg [W_DEPTH-1:0] trap_level;
 // The task on top has come: registered, out of the counter's path, and cleared for a
@@ -446,6 +519,10 @@ always @ (posedge clk or negedge rst_n) begin: budgets
 			trap_level <= trap_level + 1'b1;
 		else if (trap_pop && trap_level != 0)
 			trap_level <= trap_level - 1'b1;
+		else if (opt_write && wdata_raw[6])
+			trap_level <= trap_level - 1'b1;
+		else if (opt_write && wdata_raw[7])
+			trap_level <= trap_level + 1'b1;
 		started <= !claim && !done && depth != 0 && !before(now, start_top);
 		for (s = 0; s < EDF_SLOTS; s = s + 1)
 			if (ovr_write && wdata[16 + s])
@@ -508,6 +585,10 @@ always @ (*) begin
 		EDFUSED: rdata = HAVE_BUDGET && wsel_ok ? (depth != 0 && wsel == top ? cur : used[wsel]) : 32'h0;
 		EDFMAX:  rdata = HAVE_BUDGET && wsel_ok ? longest[wsel] : 32'h0;
 		EDFRUN:  rdata = HAVE_BUDGET && depth != 0 ? cur : 32'h0;
+		EDFMK:   rdata = |EDF_MK && wsel_ok ? {8'h0, mk_acc[wsel], mk_k[wsel], mk_m[wsel]} : 32'h0;
+		// The slots waiting, and in bit 31 whether the trial stands.
+		EDFOPT:  rdata = |EDF_MK ? {trial, 31'h0} | waiting : 32'h0;
+		EDFSRV:  rdata = |EDF_MK ? tbs : 32'h0;
 		// The time, as EDFTIME: csrrw gives the time a release by EDFREL counted from.
 		EDFREL:  rdata = now;
 		// The slot claimed, or bit 31 set when no slot preempts.

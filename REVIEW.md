@@ -68,8 +68,9 @@ there, report every one, since its plain style is part of what it is reviewed fo
 
 ## Commands a review may run
 
-- `"Bash(make -C fpga test)"`: the benches of the SoC's blocks, and three of the EDF
-  unit, `tb_edf_halt`, `tb_edf_clear` and `tb_edf_dm`. 39 s on the Mac, 2026-12-31.
+- `"Bash(make -C fpga test)"`: the benches of the SoC's blocks, and four of the EDF
+  unit, `tb_edf_halt`, `tb_edf_clear`, `tb_edf_dm` and `tb_edf_mk`. 39 s on the Mac on
+  2026-12-31, before the last of them.
 - `"Bash(make -C sw/edf all)"`: build the images that check the kernel and the unit.
 
 No rule allows `make` as a whole: `make -C fpga prog` loads a bitstream into the board.
