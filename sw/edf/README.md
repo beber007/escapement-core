@@ -43,7 +43,7 @@ make -C sw/edf fpga                # for the SoC, into build-fpga/
 make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
 make -C sw/edf target              # its target for this core, into build-port-xh3edf/
 make -C sw/edf checks              # the checks below over that target, into build-checks/
-make -C sw/edf firm-checks         # CheckMK over that target, for tb-edfmk (below)
+make -C sw/edf firm-checks         # CheckMK over that target, for tb-edfw
 make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
 make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
 ```
@@ -140,9 +140,8 @@ and `EXTRA=` adds more.
 
 ## The images
 
-`make` builds those marked bench, `tb-edfw` or `tb-edfmk`; `make fpga` builds them all for
-the SoC, `FlashWrite` only with `FLASH_IMAGE=`. Those marked `tb-edfmk` do not run on the
-SoC, whose cores have no `EDF_MK`. The command that runs and checks each one is at
+`make` builds those marked bench or `tb-edfw`; `make fpga` builds them all for the SoC,
+`FlashWrite` only with `FLASH_IMAGE=`. The command that runs and checks each one is at
 the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with
 `EDF_LEAD=1` too, in `L` with `EDF_LEAD=1` alone.
 
@@ -154,8 +153,8 @@ the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL`
 | `CheckTies`, `CheckTiesStrict` | `CheckEDF.c`, `CHECK_TIES` | bench, SoC | two tasks whose deadlines fall equal, under each tie rule | `tools/check_edf.py` |
 | `CheckTBS`, `CheckTBSWL` | `CheckEDF.c`, `CHECK_TBS` | bench, SoC | two event-driven tasks sharing the server | `tools/check_edf.py` |
 | `CheckDM`, `CheckDML`, `CheckDMW`, `CheckDMWL` | `CheckEDF.c`, `CHECK_DM` and `EDF_DM` | bench, SoC | seven tasks under deadline-monotonic priorities, two of them of the same deadline | `tools/check_edf.py` |
-| `CheckMK`, `CheckMKW`, `CheckMKDMW`, `CheckMKQuiet`, `CheckMKFull`, `CheckMKLater`, `CheckMKOrder` | `CheckEDF.c`, `CHECK_MK` and `EDF_MK` | `tb-edfmk` | (m,k)-firm tasks beside mandatory and event-driven ones, in four sets | `tools/check_edf.py` |
-| `CheckMargin` | `CheckMargin.c`, `EDF_MK`, a tick of 10 cycles | `tb-edfmk` | a (1,2)-firm task that declares a longer execution at each optional instance, up to its deadline, and a task that preempts it | `tools/check_margin.py` |
+| `CheckMK`, `CheckMKW`, `CheckMKDMW`, `CheckMKQuiet`, `CheckMKFull`, `CheckMKLater`, `CheckMKOrder` | `CheckEDF.c`, `CHECK_MK` and `EDF_MK` | `tb-edfw`, SoC | (m,k)-firm tasks beside mandatory and event-driven ones, in four sets | `tools/check_edf.py` |
+| `CheckMargin` | `CheckMargin.c`, `EDF_MK`, a tick of 10 cycles | `tb-edfw` | a (1,2)-firm task that declares a longer execution at each optional instance, up to its deadline, and a task that preempts it | `tools/check_margin.py` |
 | `CheckOverrun`, `CheckOverrunW`, `CheckOverrunStop` | `CheckOverrun.c` | bench, SoC | a task that overruns twice; the hook going on, or stopping the system | `tools/check_overrun.py` |
 | `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |

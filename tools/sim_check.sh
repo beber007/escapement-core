@@ -79,9 +79,18 @@ check() {   # check SIMULATOR ELF CYCLES-OF-CheckEDF [OPTION...]
 			--dump MaxCycles 4 --symbol HookCalls --symbol BudgetOverruns --symbol Overruns \
 			--symbol Instances0 --symbol Instances1 --symbol CheckConfig |
 			python3 -I "$ROOT/tools/check_budget.py" ;;
+	CheckMargin)
+		"$bench" "$elf" "$@" --cycles 900000 --symbol Optional --symbol Admitted \
+			--symbol Late --symbol Longest | python3 -I "$ROOT/tools/check_margin.py" ;;
 	UmodeCheck|CheckUser)
 		"$bench" "$elf" "$@" --cycles 1500000 --dump Results 11 |
 			python3 -I "$ROOT/tools/check_umode.py" ;;
+	CheckMK*)
+		"$bench" "$elf" "$@" --cycles "$cycles" --dump CheckTasks 24 --dump TraceCount 1 \
+			--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
+			--symbol RegisterFault --symbol CheckConfig --dump CheckFirm 24 \
+			--dump LeastCycles 8 --symbol CheckShare |
+			python3 -I "$ROOT/tools/check_edf.py" ;;
 	*)
 		"$bench" "$elf" "$@" --cycles "$cycles" --dump CheckTasks 24 --dump TraceCount 1 \
 			--dump Trace 8192 --symbol Overruns --symbol RegisterChecks \
@@ -171,8 +180,14 @@ part_bench() {
 	for i in CheckEDF CheckTies CheckTiesStrict CheckTBS CheckDM CheckDML CheckOverrun CheckBudget; do
 		step "$i on tb-edf" image tb-edf $i
 	done
-	for i in CheckEDFW CheckTBSWL CheckDMW CheckDMWL CheckBudgetWL UmodeCheck CheckUser; do
+	for i in CheckEDFW CheckTBSWL CheckDMW CheckDMWL CheckBudgetWL UmodeCheck CheckUser CheckMargin; do
 		step "$i on tb-edfw" image tb-edfw $i
+	done
+	for i in CheckMK CheckMKW CheckMKDMW CheckMKQuiet; do
+		step "$i on tb-edfw" check "$SIM/tb-edfw" "$SW/build/$i.elf" 4000000
+	done
+	for i in CheckMKFull CheckMKLater CheckMKOrder; do
+		step "$i on tb-edfw" check "$SIM/tb-edfw" "$SW/build/$i.elf" 1500000
 	done
 }
 part_soc() {
@@ -182,6 +197,7 @@ part_soc() {
 	step "the pins on soc_sim" pins
 	step "soc_sim --masking on known sections" masking
 	step "CheckDMW on soc_sim" check "$SOC" "$FPGA/CheckDMW.elf" 3000000
+	step "CheckMKW on soc_sim" check "$SOC" "$FPGA/CheckMKW.elf" 4000000
 	step "Escapement's target, STRICT=1" make -C "$SW" -B STRICT=1 target
 	step "Escapement's target on soc_sim" target
 	step "the checks over Escapement's kernel, STRICT=1" make -C "$SW" -B STRICT=1 checks
