@@ -14,6 +14,10 @@
 ** make checks builds it over Escapement's own kernel too, for the SoC (target.h), which
 ** runs on fpga/build-sim/soc_sim with --no-stop and --symbol LateReleases besides.
 **
+** Built with CHECK_MK and EDF_MK, some instances are optional. It runs on
+** tb-edfmk; --dump CheckFirm 24, --dump LeastCycles 8 and --symbol CheckShare give the
+** checker what it needs of them.
+**
 ** Built with CHECK_DM and EDF_DM, another set runs under deadline-monotonic priorities.
 */
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
@@ -61,6 +65,84 @@ const UINT32 CheckTasks[8][3] = {
 const INT32 Releases[8] = {6, -1, 5, -1, -1, -1, -1, -1};
 #undef RELEASE_TWICE
 #define RELEASE_TWICE 2
+#elif defined CHECK_LATER
+/* CheckMKLater: under EDF_DM, an event-driven task of a later deadline than the optional
+** instance, and a mandatory one of a later deadline still. An admission whose test leaves
+** the first out makes the second miss its deadline. */
+const UINT32 CheckTasks[8][3] = {
+  {400, 400, 190}, {437, 157, 9}, {0, 431, 115}, {679, 464, 97},
+  {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
+};
+const INT32 Releases[8] = {-1, 2, -1, -1, -1, -1, -1, -1};
+const UINT32 CheckFirm[8][3] = {
+  {1, 2, 200}, {1, 1, 11}, {0, 0, 122}, {1, 1, 102},
+  {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
+};
+volatile UINT32 CheckShare;
+volatile UINT32 LeastCycles[8] = { /* the fewest the unit counted in an instance */
+  ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u
+};
+#elif defined CHECK_ORDER
+/* CheckMKOrder: under EDF_DM, two optional instances that wait behind a mandatory one.
+** Slot 2's comes a tick later each time: past the 30th, its absolute deadline is the later
+** of the two, its relative one still the shorter, and its test must still come first. Slot 3's
+** never have room. */
+const UINT32 CheckTasks[8][3] = {
+  {200, 60, 50}, {200, 180, 20}, {201, 150, 20}, {800, 190, 20},
+  {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
+};
+const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+const UINT32 CheckFirm[8][3] = {
+  {1, 1, 55}, {1, 2, 25}, {1, 2, 25}, {1, 2, 188},
+  {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}
+};
+volatile UINT32 CheckShare;
+volatile UINT32 LeastCycles[8] = { /* the fewest the unit counted in an instance */
+  ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u
+};
+#elif defined CHECK_FULL
+/* CheckMKFull: seven (1,2)-firm tasks whose optional instances arrive together, and a
+** mandatory one that comes n ticks after their n-th arrival: some at the start of a test
+** that has seven to choose from, which must not hold it up. A tick of 80 cycles brings
+** an arrival there. The earliest deadline is not the first slot's. */
+const UINT32 CheckTasks[8][3] = {
+  {800, 750, 20}, {800, 740, 20}, {800, 730, 20}, {800, 720, 20},
+  {800, 710, 20}, {800, 700, 20}, {800, 760, 20}, {801, 300, 20}
+};
+const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+const UINT32 CheckFirm[8][3] = {
+  {1, 2, 25}, {1, 2, 25}, {1, 2, 25}, {1, 2, 25},
+  {1, 2, 25}, {1, 2, 25}, {1, 2, 700}, {1, 1, 25}
+};
+volatile UINT32 CheckShare;
+volatile UINT32 LeastCycles[8] = { /* the fewest the unit counted in an instance */
+  ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u
+};
+#elif defined CHECK_MK
+/* CheckMK: (m,k)-firm tasks. Slot 1's n-th arrival falls n ticks after slot 0's, its
+** deadline the later of the two: some may come in the middle of the test of slot 0's
+** optional instance. Slot 1 releases slot 4. The whole load is past
+** what the test admits: some instances are dropped. */
+const UINT32 CheckTasks[8][3] = {
+  {800, 300, 60}, {801, 400, 50}, {1300, 700, 150}, {2500, 2000, 300},
+  {0, 300, 20}, {1603, 1400, 400}, {0, 0, 0}, {0, 0, 0}
+};
+#ifdef CHECK_QUIET
+/* Slot 4 is never released, and the time starts at 2^31 (EDF_TIME0): its last deadline,
+** 0, reads as one to come. The test must still keep room for it. */
+const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+#else
+const INT32 Releases[8] = {-1, 4, -1, -1, -1, -1, -1, -1};
+#endif
+/* m, k and the execution declared, above the one of CheckTasks, which Spin approaches. */
+const UINT32 CheckFirm[8][3] = {
+  {1, 3, 71}, {1, 1, 60}, {2, 5, 170}, {1, 3, 335},
+  {0, 0, 25}, {3, 4, 445}, {0, 0, 0}, {0, 0, 0}
+};
+volatile UINT32 CheckShare = 26;   /* above the event-driven task's 25 in 300, 22 in 1/256 */
+volatile UINT32 LeastCycles[8] = { /* the fewest the unit counted in an instance */
+  ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u
+};
 #elif !defined CHECK_TIES
 const UINT32 CheckTasks[8][3] = {
   {1000, 300, 60}, {1500, 1500, 250}, {700, 500, 60}, {2000, 1200, 200},
@@ -86,12 +168,15 @@ const INT32 Releases[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 
 /* What the checker must know of the kernel: EDF_LEAD, bit 8 unless EDF_TIES_STRICT, bit 9
 ** if the first instances arrive at tick 0, as over Escapement's kernel, rather than at
-** EDF_START_LEAD, bit 10 with EDF_DM, and from bit 16 the cycles of a tick. */
+** EDF_START_LEAD, bit 10 with EDF_DM, bit 11 if a mandatory instance must come during a
+** test, and from bit 16 the cycles of a tick. */
 #ifndef EDF_LEAD
 #define EDF_LEAD 0
 #endif
 #if defined ESCAPEMENT_VERSION_HARD_XH3EDF
 volatile UINT32 CheckConfig;   /* main writes it, or the link drops it, unread */
+#elif defined CHECK_FULL
+volatile UINT32 CheckConfig = EDF_LEAD | 9u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
 #elif defined EDF_DM
 volatile UINT32 CheckConfig = EDF_LEAD | 1u << 10 | (UINT32)EDF_TICK_CYCLES << 16;
 #elif defined EDF_TIES_STRICT
@@ -324,6 +409,10 @@ static void Task(void *argument)
      Log(PEND, Releases[slot]);
   if ((INT32)slot == RELEASE_TWICE)
      Log(PEND, Releases[slot]);
+#ifdef CHECK_MK
+  if (OSGetCycles() < LeastCycles[slot])
+     LeastCycles[slot] = OSGetCycles();
+#endif
   Log(END, slot);
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
   if (CheckTasks[slot][0] == 0)
@@ -348,11 +437,26 @@ int main(void)
   UINT32 slot;
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
   OSInitializeSystemClocks();
+#if defined CHECK_MK && !defined CHECK_FULL
+  CheckShare = 22;   /* the share that kernel keeps: 25 / 300 in 1/256, up */
+#endif
+#if SCHEDULER_REAL_TIME_MODE == DEADLINE_MONOTONIC_SCHEDULING
+  CheckConfig = 6u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
+#elif defined CHECK_FULL
+  CheckConfig = 11u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
+#else
   CheckConfig = 3u << 8 | (UINT32)EDF_TICK_CYCLES << 16;
+#endif
 #endif
   for (slot = 0; slot < 8 && CheckTasks[slot][1] != 0; slot++)
      if (CheckTasks[slot][0] != 0)
+#ifdef CHECK_MK
+        OSCreateFirmTask(Task, CheckFirm[slot][2], 0, CheckTasks[slot][0],
+                         CheckTasks[slot][1], CheckFirm[slot][0], CheckFirm[slot][1],
+                         (void *)slot);
+#else
         OSCreateTask(Task, 0, CheckTasks[slot][0], CheckTasks[slot][1], (void *)slot);
+#endif
      else
 #ifdef ESCAPEMENT_VERSION_HARD_XH3EDF
         CreateEventTask(Task, CheckTasks[slot][1], slot);
@@ -362,6 +466,11 @@ int main(void)
 #ifdef CHECK_DM
   ReleaseBeforeStart(6);
   ReleaseBeforeStart(5);
+#endif
+#if defined CHECK_MK && !defined ESCAPEMENT_VERSION_HARD_XH3EDF
+  for (slot = 0; slot < 8 && CheckTasks[slot][1] != 0; slot++)
+     OSSetExecution(slot, CheckFirm[slot][2]);
+  OSSetAperiodicUtilization(CheckShare);
 #endif
   OSSetOverrunHook(CountOverrun);
   _OSIdleHook = IdleCheck;

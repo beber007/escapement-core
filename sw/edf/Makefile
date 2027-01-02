@@ -21,7 +21,7 @@ all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BU
      $(BUILD)/CheckDM.elf $(BUILD)/CheckDML.elf $(BUILD)/CheckDMW.elf $(BUILD)/CheckDMWL.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf \
      $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf \
-     $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf
+     $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf firm
 
 # Escapement's LatencyPico2.c, unchanged, over this kernel: the Escapement.h it includes.
 $(BUILD)/Escapement.h: Makefile
@@ -98,6 +98,49 @@ $(BUILD)/CheckDMW.elf: CheckEDF.c $(DEPS)
 $(BUILD)/CheckDMWL.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
+
+# (m,k)-firm tasks (CheckEDF.c, CHECK_MK), for a core with EDF_MK, which neither the
+# bench nor the SoC is by default (sim/rp2350/Makefile, edfmk): under EDF, without windows
+# and with, and under deadline-monotonic priorities; CheckMKQuiet, late in a run, with an
+# event-driven task never released; the others, for the
+# cases CheckEDF.c gives.
+firm: $(BUILD)/CheckMK.elf $(BUILD)/CheckMKW.elf $(BUILD)/CheckMKDMW.elf \
+      $(BUILD)/CheckMKQuiet.elf $(BUILD)/CheckMKFull.elf $(BUILD)/CheckMKLater.elf \
+      $(BUILD)/CheckMKOrder.elf $(BUILD)/CheckMargin.elf
+$(BUILD)/CheckMK.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DEDF_MK -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKW.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DEDF_MK -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKDMW.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DEDF_MK -DEDF_DM -DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKQuiet.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DCHECK_QUIET -DEDF_TIME0=0x80000000u -DEDF_MK -DEDF_DM \
+		-DEDF_WINDOWS -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKFull.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DCHECK_FULL -DEDF_MK -UEDF_TICK_CYCLES \
+		-DEDF_TICK_CYCLES=80 -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKLater.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DCHECK_LATER -DEDF_MK -DEDF_DM -T edf.ld $(KERNEL) $< -o $@
+
+$(BUILD)/CheckMKOrder.elf: CheckEDF.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DCHECK_MK -DCHECK_ORDER -DEDF_MK -DEDF_DM -T edf.ld $(KERNEL) $< -o $@
+
+# The margin of their admission test, with a tick short enough to need it (CheckMargin.c).
+$(BUILD)/CheckMargin.elf: CheckMargin.c $(DEPS)
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DEDF_MK -UEDF_TICK_CYCLES -DEDF_TICK_CYCLES=10 -T edf.ld $(KERNEL) $< -o $@
 
 # Overruns, as Escapement handles them (CheckOverrun.c): the hook going on, without and
 # with windows, and stopping the system.
@@ -287,9 +330,29 @@ checks: build-port/soc.ld
 	  done; \
 	done
 
+# CheckMK over that kernel with its (m,k)-firm tasks, FIRM=1 of an Escapement that has
+# it, for tb-edfmk, into build-checks/: under EDF, then under deadline-monotonic
+# priorities, each without the windows and with them. Then CheckMKFull, CheckMKLater
+# and CheckMKOrder.
+firm-checks:
+	for n in MK MKW MKDM MKDMW MKFull MKDMLater MKDMOrder; do \
+	  f=; m=; \
+	  case $$n in *Full) f="-DCHECK_FULL";; *Later) f="-DCHECK_LATER";; \
+	    *Order) f="-DCHECK_ORDER";; esac; \
+	  case $$n in *W) f="$$f -DESCAPEMENT_WINDOWS"; m="WINDOWS=1";; esac; \
+	  case $$n in MKDM*) m="$$m SCHEDULER=DEADLINE_MONOTONIC_SCHEDULING"; \
+	    f="$$f -DSCHEDULER_REAL_TIME_MODE=DEADLINE_MONOTONIC_SCHEDULING";; esac; \
+	  o=$(abspath build-checks)/kernel$$n; \
+	  $(MAKE) -B -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) KERNEL=XH3EDF FIRM=1 \
+	    $$m B=$$o $(addprefix $$o/,$(PORT_OBJS)) || exit 1; \
+	  $(CC) $(TFLAGS) -DESCAPEMENT_FIRM -DCHECK_MK $$f -Wl,--gc-sections \
+	    -T $(E)/RISC-V/RP2350/RP2350_SRAM.ld CheckEDF.c \
+	    $(addprefix $$o/,$(PORT_OBJS)) -lgcc -o build-checks/Check$$n.elf || exit 1; \
+	done
+
 clean:
 	rm -rf build build-fpga build-port build-port-soft build-port-xh3edf build-checks
 
-.PHONY: all fpga port target checks clean
+.PHONY: all firm fpga port target checks firm-checks clean
 
 FORCE:

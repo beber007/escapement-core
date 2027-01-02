@@ -70,6 +70,9 @@ released and not yet ended, so ready or running or preempted.
 release waits for the slot's previous deadline. *Kept* (the `signal` flag): the
 release found the slot active and will be made when the instance ends.
 
+**Waiting (an optional instance).** Of an (m,k)-firm slot: arrived, and neither admitted
+nor dropped yet.
+
 **Tick.** The unit of the scheduler's time: `EDFCTRL[31:16] + 1` cycles. 150 cycles
 here, which is a microsecond at the RP2350's 150 MHz and 8 us at the SoC's 18.75
 MHz.
@@ -85,10 +88,12 @@ preempted, the running one *on top*. Its *depth* is the number of tasks on it.
 stack and returns its number.
 
 **Level.** A preemption level of Xh3irq. The unit's interrupt line *d* is raised when
-the stack holds *d* tasks; its handler runs at level *d* + 1.
+the stack holds *d* tasks; its handler runs at level *d* + 1, or *d* + 2 under a kernel
+that uses the (m,k)-firm slots.
 
 **Trap level.** The unit's own count of trap entries less `mret`s. A task is charged
-only while the trap level equals the stack's depth.
+only while the trap level equals the stack's depth. `EDFOPT`'s bit 6 takes
+the admission handler out of it, and bit 7 puts it back.
 
 **Early release, lead.** Releasing a periodic slot `EDFLEAD` ticks before its
 arrival, so that the handler is entered in advance and the task starts on the
@@ -128,8 +133,8 @@ its design was frozen. The RP2350 carries two over Hazard3 v1.0-rc1.
 ## The platforms
 
 **The bench.** `sim/rp2350`: one core on a model of the RP2350's bus, simulated with
-CXXRTL. Its three builds are `tb` (the RP2350's core), `tb-edf` (with Xh3edf) and
-`tb-edfw` (with Xh3edf and register windows).
+CXXRTL. Its builds are `tb` (the RP2350's core), `tb-edf` (with Xh3edf), `tb-edfw` (with
+Xh3edf and register windows) and `tb-edfmk` (with the (m,k)-firm slots besides).
 
 **The SoC.** `fpga/`: the two-core system built around the core for a board.
 

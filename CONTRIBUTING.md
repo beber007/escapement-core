@@ -17,7 +17,7 @@ Which checks apply depends on what the change touches. None needs a board.
 
 | Change to | Run |
 |---|---|
-| the unit or the windows (`hazard3/hdl`) | the schedule checks on the three variants of `CheckEDF`, and `CheckOverrun`, `CheckBudget`, `UmodeCheck`, `CheckUser` ([docs/verification.md](docs/verification.md)); then `tools/edf_mutants.sh`, since a change to an expression can leave a mutant matching nothing, which the script reports as an error |
+| the unit or the windows (`hazard3/hdl`) | the schedule checks on the three variants of `CheckEDF`, and `CheckOverrun`, `CheckBudget`, `UmodeCheck`, `CheckUser`, `CheckMK` and its variants, `CheckMargin` ([docs/verification.md](docs/verification.md)); then `tools/edf_mutants.sh`, since a change to an expression can leave a mutant matching nothing, which the script reports as an error |
 | the kernel (`sw/edf`) | the same checks, and the latency images: their figures are in [docs/results.md](docs/results.md) |
 | the SoC (`fpga/`) | `make -C fpga test`, then the images on `soc_sim` and the checkers of `tools/` that apply ([fpga/README.md](fpga/README.md#tests)) |
 | the SoC's timing | a build on three seeds; the figures to compare with are in [docs/results.md](docs/results.md#the-soc) |

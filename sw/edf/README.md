@@ -43,9 +43,14 @@ make -C sw/edf fpga                # for the SoC, into build-fpga/
 make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
 make -C sw/edf target              # its target for this core, into build-port-xh3edf/
 make -C sw/edf checks              # the checks below over that target, into build-checks/
+make -C sw/edf firm-checks         # CheckMK over that target, for tb-edfmk (below)
 make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
 make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
 ```
+
+`firm-checks` needs an Escapement whose kernel for Xh3edf takes `FIRM=1`, its branch
+`xh3edf-mk` on 2027-01-01. The commit of `../deps.mk` does not: the build then fails in
+`CheckEDF.c`.
 
 Without `STRICT=1` a checkout at another commit, or with changes, gives a warning
 and the build goes on.
@@ -61,6 +66,7 @@ SRAM, not 520, and the tick and the clock come from `fpga/clock.mk`.
 |---|---|
 | `OSCreateTask(task, periodCycles, periodOffset, deadline, argument)` | a periodic task, as Escapement's hard kernel takes it; the period, `periodCycles * 2^30 + periodOffset` ticks, must stay below 2^31 |
 | `OSCreateEventTask(task, workLoad, argument)` | an event-driven task under the total bandwidth server; returns its slot, or -1 |
+| `OSCreateFirmTask(...)`, `OSSetExecution(slot, wcet)`, `OSSetAperiodicUtilization(...)` | with `EDF_MK`, the (m,k)-firm tasks and what their admission test counts |
 | `OSReleaseTask(slot)` | releases an event-driven task; one CSR write, callable from a task or an interrupt handler |
 | `OSEndTask()` | ends the instance; it is the task's `return` and must be its last statement |
 | `OSStartMultitasking(f, argument)` | starts the time, the first instances arriving together `EDF_START_LEAD` ticks on (20), and runs the idle loop, `_OSIdleHook` if set |
@@ -93,7 +99,7 @@ int main(void)
 }
 ```
 
-Not implemented: Escapement's (m,k)-firm and power-aware kernels, event
+Not implemented: Escapement's power-aware kernel, event
 descriptors, live tasks, the second core, the FIFO queues and
 buffers. Escapement's kernel on this core has the last five.
 
@@ -124,6 +130,8 @@ and `EXTRA=` adds more.
 | `EDF_LEAD=n` | early release, n ticks before each arrival (1 to 65535) |
 | `EDF_TIES_STRICT` | a task of equal deadline does not preempt |
 | `EDF_DM` | deadline-monotonic priorities; `OSStartMultitasking` returns FALSE on a core without them |
+| `EDF_MK` | (m,k)-firm tasks, for a core with them; not with `EDF_LEAD` |
+| `EDF_TIME0=n` | the time at the start, 0 by default |
 | `EDF_UMODE` | U-mode tasks; needs `EDF_WINDOWS` |
 | `EDF_DEVICES` | the handler takes devices' lines too (`OSSetDeviceHandler`); three instructions more before each claim |
 | `EDF_TICK_CYCLES=n` | the cycles of a tick, 150 by default; the `fpga` target takes it from `fpga/clock.mk` |
@@ -132,8 +140,9 @@ and `EXTRA=` adds more.
 
 ## The images
 
-`make` builds those marked bench or `tb-edfw`; `make fpga` builds them all for the SoC,
-`FlashWrite` only with `FLASH_IMAGE=`. The command that runs and checks each one is at
+`make` builds those marked bench, `tb-edfw` or `tb-edfmk`; `make fpga` builds them all for
+the SoC, `FlashWrite` only with `FLASH_IMAGE=`. Those marked `tb-edfmk` do not run on the
+SoC, whose cores have no `EDF_MK`. The command that runs and checks each one is at
 the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL` with
 `EDF_LEAD=1` too, in `L` with `EDF_LEAD=1` alone.
 
@@ -145,6 +154,8 @@ the top of its source. A name ending in `W` is built with `EDF_WINDOWS`, in `WL`
 | `CheckTies`, `CheckTiesStrict` | `CheckEDF.c`, `CHECK_TIES` | bench, SoC | two tasks whose deadlines fall equal, under each tie rule | `tools/check_edf.py` |
 | `CheckTBS`, `CheckTBSWL` | `CheckEDF.c`, `CHECK_TBS` | bench, SoC | two event-driven tasks sharing the server | `tools/check_edf.py` |
 | `CheckDM`, `CheckDML`, `CheckDMW`, `CheckDMWL` | `CheckEDF.c`, `CHECK_DM` and `EDF_DM` | bench, SoC | seven tasks under deadline-monotonic priorities, two of them of the same deadline | `tools/check_edf.py` |
+| `CheckMK`, `CheckMKW`, `CheckMKDMW`, `CheckMKQuiet`, `CheckMKFull`, `CheckMKLater`, `CheckMKOrder` | `CheckEDF.c`, `CHECK_MK` and `EDF_MK` | `tb-edfmk` | (m,k)-firm tasks beside mandatory and event-driven ones, in four sets | `tools/check_edf.py` |
+| `CheckMargin` | `CheckMargin.c`, `EDF_MK`, a tick of 10 cycles | `tb-edfmk` | a (1,2)-firm task that declares a longer execution at each optional instance, up to its deadline, and a task that preempts it | `tools/check_margin.py` |
 | `CheckOverrun`, `CheckOverrunW`, `CheckOverrunStop` | `CheckOverrun.c` | bench, SoC | a task that overruns twice; the hook going on, or stopping the system | `tools/check_overrun.py` |
 | `CheckBudget`, `CheckBudgetW`, `CheckBudgetWL` | `CheckBudget.c` | bench, SoC | the cycles counted across preemptions, and tasks past their budgets | `tools/check_budget.py` |
 | `UmodeCheck` | `UmodeCheck.S` | `tb-edfw`, SoC | the core's side of U-mode: KEEP, the `ecall`, the overflow bit, Xh3irq's context | `tools/check_umode.py` |

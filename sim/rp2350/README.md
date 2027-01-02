@@ -9,7 +9,7 @@ against a real Pico 2, which gives the figures to beat. And it runs the same cor
 with escapement-core's scheduler, to measure the difference and check the schedule.
 
 - [Build](#build)
-- [The three benches](#the-three-benches)
+- [The benches](#the-benches)
 - [Run](#run)
 - [Options](#options)
 - [Output](#output)
@@ -26,12 +26,13 @@ compiler.
 ```sh
 make -C sim/rp2350            # tb, tb-edf and tb-edfw
 make -C sim/rp2350 tb-edfw    # one of them
+make -C sim/rp2350 tb-edfmk   # a fourth, for the (m,k)-firm tasks
 ```
 
 Each bench is one large C++ file that Yosys generates from the Verilog; compiling it
 takes several minutes.
 
-## The three benches
+## The benches
 
 The same sources, `tb.v` and `tb.cpp`, built with different defines of
 `config_rp2350.vh`:
@@ -41,6 +42,7 @@ The same sources, `tb.v` and `tb.cpp`, built with different defines of
 | `tb` | Hazard3 as on the RP2350 | |
 | `tb-edf` | with Xh3edf, 8 slots, and its deadline-monotonic priorities | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM` |
 | `tb-edfw` | the same with 16 register windows, as the SoC's cores | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM`, `ESCAPEMENT_WINDOWS` |
+| `tb-edfmk` | the same with the (m,k)-firm slots ([docs/mk-firm.md](../../docs/mk-firm.md)), built on request alone | those of `tb-edfw` and `ESCAPEMENT_MK` |
 
 `config_rp2350.vh` holds the values of the RP2350 datasheet, table 387. Two values
 are the bench's, not the chip's: the reset vector, 0x20000000, since the bench starts
@@ -61,7 +63,8 @@ sim/rp2350/tb LatencyPico2.elf --instances 30
 
 The images of `sw/edf/build/` ([sw/edf/README.md](../../sw/edf/README.md)) run on
 `tb-edf`, or on `tb-edfw` for those built with windows, whose names end in `W`, `WL`
-or are `UmodeCheck` and `CheckUser`:
+or are `UmodeCheck` and `CheckUser`. `CheckMargin` and those whose names begin with
+`CheckMK` run on `tb-edfmk` alone:
 
 ```sh
 sim/rp2350/tb-edfw sw/edf/build/LatencyEDFW.elf --instances 30

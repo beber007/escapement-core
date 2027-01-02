@@ -20,8 +20,21 @@ static volatile UINT32 BudgetOverruns;
 
 extern void _EDFVectors(void);
 
-BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
-                  INT32 deadline, void *argument)
+/* The time at the start: another than 0 only to test the kernel late in a run. */
+#ifndef EDF_TIME0
+   #define EDF_TIME0 0u
+#endif
+#if defined EDF_MK && defined EDF_LEAD
+   #error "EDF_MK does not go with EDF_LEAD (docs/mk-firm.md)"
+#endif
+
+#ifdef EDF_MK
+static INT32 Execution[EDF_SLOTS];
+static UINT32 AperiodicUtilization;
+#endif
+
+static BOOL CreatePeriodic(void task(void *), UINT16 periodCycles, INT32 periodOffset,
+                           INT32 deadline, void *argument, UINT32 firm, INT32 wcet)
 {
   UINT32 period = ((UINT32)periodCycles << 30) + (UINT32)periodOffset;
   UINT32 status;
@@ -38,6 +51,12 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
   _EDFTasks[Slots].Argument = argument;
   EDF_WRITE(EDFSEL, Slots);
   EDF_WRITE(EDFPER, period);
+  #ifdef EDF_MK
+     EDF_WRITE(EDFMK, firm);
+     Execution[Slots] = wcet;
+  #else
+     (void)firm; (void)wcet;
+  #endif
   EDF_WRITE(EDFDL, deadline);
   if (Started) {
      /* The time base runs: the first arrival on the next tick. */
@@ -49,6 +68,175 @@ BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
   __asm volatile ("csrw mstatus, %0" :: "r"(status));
   return TRUE;
 }
+
+BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
+                  INT32 deadline, void *argument)
+{
+  return CreatePeriodic(task, periodCycles, periodOffset, deadline, argument, 0, 0);
+}
+
+#ifdef EDF_MK
+BOOL OSCreateFirmTask(void task(void *), INT32 wcet, UINT16 periodCycles,
+                      INT32 periodOffset, INT32 deadline, UINT8 m, UINT8 k,
+                      void *argument)
+{
+  if (m == 0 || k < m || wcet < 0 || wcet > deadline)
+     return FALSE;
+  /* The accumulator at k - 1: the first instance is mandatory. */
+  return CreatePeriodic(task, periodCycles, periodOffset, deadline, argument,
+                        (UINT32)(k - 1) << 16 | (UINT32)k << 8 | m, wcet);
+}
+
+BOOL OSSetExecution(INT32 slot, INT32 wcet)
+{
+  if (slot < 0 || (UINT32)slot >= Slots || wcet < 0)
+     return FALSE;
+  Execution[slot] = wcet;
+  return TRUE;
+}
+
+void OSSetAperiodicUtilization(UINT8 share)
+{
+  AperiodicUtilization = share;
+}
+
+#define MOST_WORK 0x3FFFFFFF
+/* Ticks kept between the end the test foresees and the deadline: the tick under way as
+** the time is read, and the cycles from there to the task's first instruction, 105 at
+** most measured with SRAM of no wait state, without windows (2027-01-01). */
+#define ADMIT_CYCLES 150
+#define ADMIT_MARGIN (1 + (ADMIT_CYCLES + EDF_TICK_CYCLES - 1) / EDF_TICK_CYCLES)
+
+#define Mask()   __asm volatile ("csrci mstatus, 8" ::: "memory")
+#define Unmask() __asm volatile ("csrsi mstatus, 8" ::: "memory")
+
+/* Mandatory: Of the next n arrivals of a slot, those mandatory (docs/mk-firm.md): the
+** floor of (acc + n m) / k, without the overflow of n m. */
+static UINT32 Mandatory(UINT32 firm, UINT32 n)
+{
+  UINT32 m = firm & 255, k = firm >> 8 & 255, acc = firm >> 16 & 255;
+  return k == 0 ? n : n / k * m + (acc + n % k * m) / k;
+}
+
+/* Work: The mandatory work of periodic slot s released before the deadline, each
+** instance cut at it; MOST_WORK or more if it is too long to count. */
+static UINT32 Work(UINT32 s, UINT32 deadline)
+{
+  UINT32 arrival, firm, period, n, count, tail, wcet = Execution[s];
+  INT32 left;
+  Mask();
+  EDF_WRITE(EDFSEL, s);
+  /* An arrival moves both the next one and the accumulator. */
+  do {
+     arrival = EDF_READ(EDFARR);
+     firm = EDF_READ(EDFMK);
+  } while (arrival != EDF_READ(EDFARR));
+  period = EDF_READ(EDFPER);
+  Unmask();
+  left = (INT32)(deadline - arrival);
+  if (left <= 0 || wcet == 0)
+     return 0;
+  n = ((UINT32)left - 1) / period + 1;
+  count = Mandatory(firm, n);
+  tail = (UINT32)left - (n - 1) * period;
+  if (count > MOST_WORK / wcet)
+     return MOST_WORK;
+  if (tail < wcet && count != Mandatory(firm, n - 1))
+     return (count - 1) * wcet + tail;
+  return count * wcet;
+}
+
+/* _EDFAdmit: The admission handler (edf_a.S), entered with interrupts on, left with them
+** off. It tests the waiting instance that the scheduler would run first, as Escapement's
+** soft kernel does (IsTaskSchedulable): its execution, the mandatory work released
+** before its deadline, and the event-driven tasks' share must end before that deadline.
+** A task that preempts it is accounted for by the time, read last. The unit refuses the
+** admission if the instance was replaced meanwhile, or while a task is ready: the line
+** then calls this handler again. */
+void _EDFAdmit(void)
+{
+  UINT32 s, slot = EDF_SLOTS, slots = Slots, waiting, work, deadline = 0, first = 0, now;
+  INT32 left;
+  /* Interrupts off for each slot alone: a mandatory task that arrives does not wait for
+  ** them all. */
+  waiting = EDF_READ(EDFOPT) & 0xFFFF;
+  for (s = 0; s < slots; s++)
+     if (waiting & 1u << s) {
+        UINT32 order, due;
+        Mask();
+        EDF_WRITE(EDFSEL, s);
+        due = EDF_READ(EDFABS);
+        #ifdef EDF_DM
+           order = EDF_READ(EDFDL);
+        #else
+           order = due;
+        #endif
+        Unmask();
+        if (slot == EDF_SLOTS || (INT32)(order - first) < 0) {
+           slot = s;
+           first = order;
+           deadline = due;
+        }
+     }
+  Mask();
+  if (slot == EDF_SLOTS)
+     return;   /* the line was seen before the write that lowered it */
+  /* The trial, then the deadline again: the one read before could be a former instance's.
+  ** If so, or if another slot waits since, the choice is made again: the line stays up. */
+  EDF_WRITE(EDFOPT, EDFOPT_TRY | slot);
+  EDF_WRITE(EDFSEL, slot);
+  if (EDF_READ(EDFABS) != deadline || (EDF_READ(EDFOPT) & 0xFFFF) != waiting)
+     return;
+  Unmask();
+  work = Execution[slot];
+  for (s = 0; s < slots && work < MOST_WORK; s++)
+     if (s != slot && (Periodic & 1u << s))
+        work += Work(s, deadline);
+  /* No division from the last Mask on: a mandatory task that arrives there waits. */
+  #ifdef EDF_DM
+     /* The event-driven tasks, each released now, then once a deadline. Those of a later
+     ** deadline count too: put off by this instance, one would put off a mandatory task of
+     ** a later deadline still. All the work released before the deadline then ends before
+     ** it, and nothing after it is put off. Their last deadline may put the first release
+     ** off, but is not read: once 2^31 ticks old, it would pass for one to come. Counted
+     ** from here, this holds for the time read below, later. */
+     now = EDF_READ(EDFTIME);
+     for (s = 0; s < slots && work < MOST_WORK; s++)
+        if (!(Periodic & 1u << s) && Execution[s] != 0) {
+           UINT32 each, count;
+           Mask();
+           EDF_WRITE(EDFSEL, s);
+           each = EDF_READ(EDFDL);
+           Unmask();
+           if ((INT32)(deadline - now) <= 0)
+              continue;
+           count = (deadline - now - 1) / each + 1;
+           work = count > MOST_WORK / (UINT32)Execution[s] ? MOST_WORK
+                                                  : work + count * Execution[s];
+        }
+  #endif
+  Mask();
+  if (Slots != slots)
+     return;   /* a task that preempted the test created one, which it does not count */
+  now = EDF_READ(EDFTIME);
+  left = (INT32)(deadline - now) - ADMIT_MARGIN - (INT32)work;
+  #ifndef EDF_DM
+     /* While the instance runs, the server takes its share of what is left of the work
+     ** after the last deadline it gave: rest * share / (256 - share), less than left. */
+     if (AperiodicUtilization > 0 && left > 0) {
+        INT32 ahead = (INT32)(EDF_READ(EDFSRV) - now);
+        INT32 rest = (INT32)work - (ahead > 0 ? ahead : 0);
+        if (rest > 0 && (unsigned long long)(UINT32)rest * AperiodicUtilization >=
+                        (unsigned long long)(UINT32)left * (256 - AperiodicUtilization))
+           left = 0;
+     }
+  #endif
+  if (work < MOST_WORK && left > 0)
+     EDF_WRITE(EDFOPT, EDFOPT_ADMIT | slot);
+  else
+     EDF_WRITE(EDFOPT, EDFOPT_DROP | slot);
+}
+#endif
 
 INT32 OSCreateEventTask(void task(void *), INT32 workLoad, void *argument)
 {
@@ -246,14 +434,19 @@ BOOL OSStartMultitasking(void (*f)(void *), void *argument)
   __asm volatile ("csrw mcountinhibit, zero");   /* mcycle runs, as Escapement's layer */
   __asm volatile ("csrw mtvec, %0" :: "r"((UINT32)_EDFVectors | 1u));
   /* Line d of the scheduler, interrupt EDF_IRQ_BASE + d, at priority d: four a window of
-  ** meipra, sixteen a window of meiea. */
+  ** meipra, sixteen a window of meiea. With EDF_MK, at d + 1, and the last, the
+  ** admission's, at 0, below them all. */
   for (i = 0; i < 16; i += 4) {
-     UINT32 prio = i | (i + 1) << 4 | (i + 2) << 8 | (i + 3) << 12;
+     #ifdef EDF_MK
+        UINT32 prio = (i + 1) | (i + 2) << 4 | (i + 3) << 8 | ((i + 4) & 15) << 12;
+     #else
+        UINT32 prio = i | (i + 1) << 4 | (i + 2) << 8 | (i + 3) << 12;
+     #endif
      __asm volatile ("csrw 0xbe3, %0" :: "r"(prio << 16 | (EDF_IRQ_BASE + i) / 4));
   }
   __asm volatile ("csrw 0xbe0, %0" :: "r"(0xffffu << 16 | EDF_IRQ_BASE / 16));
-  EDF_WRITE(EDFTIME, 0);
-  start = EDF_START_LEAD;
+  EDF_WRITE(EDFTIME, EDF_TIME0);
+  start = EDF_TIME0 + EDF_START_LEAD;
   for (i = 0; i < Slots; i++)
      if (Periodic & 1u << i) {
         EDF_WRITE(EDFSEL, i);
