@@ -383,7 +383,7 @@ Escapement, this core and escapement-forth depend on each other. Three versions 
 Escapement's API live side by side: escapement-forth on the Pico and the web pins
 Escapement as a submodule at v0.1.0-17, 139 commits before v0.2.0; the Forth here ran on
 `sw/edf/Escapement.h`, a rewrite taken from v0.2.0-rc1, until 2026-12-22, and runs on
-Escapement's target for this core since; and Escapement itself is at 0.2. The risk is a
+Escapement's target for this core since; and Escapement itself is at 0.3.1. The risk is a
 feature written twice with two meanings, escapement-forth#65's event-driven tasks first
 of all.
 

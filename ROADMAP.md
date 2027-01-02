@@ -22,7 +22,7 @@ steps are in [docs/ideas.md](docs/ideas.md); what each version holds is in
 | 8 | A Tiny Tapeout tile | planned |
 | 9 | All of Escapement on the core's scheduler | done, experimental |
 | 10 | Budgets, register windows and U-mode in Escapement's target | done, experimental |
-| 11 | Escapement's other schedulers on the core | planned |
+| 11 | Escapement's other schedulers on the core | deadline-monotonic and (m,k)-firm done, experimental; the rest planned |
 
 The step numbers are those the code's comments and the commit messages use.
 
@@ -159,8 +159,8 @@ step of their own since 2026-12-22, each with a little hardware:
    2027-01-01 ([docs/results.md](docs/results.md#the-deadline-monotonic-priorities));
    over Escapement's kernel, by `make -C sw/edf firm-checks` alone;
 2. the soft kernel: the unit's (m,k)-firm slots, on the board since 2027-01-01
-   ([docs/mk-firm.md](docs/mk-firm.md)), and Escapement's kernel on them, on a branch
-   not merged yet;
+   ([docs/mk-firm.md](docs/mk-firm.md)), and Escapement's kernel on them, `FIRM=1`, on its
+   main since 2027-01-02;
 3. EDF*, the speed register and the release interrupt, with OTE and DM_SLACK in
    software;
 4. DRA in hardware last, only for the tile or a chip.
@@ -186,7 +186,8 @@ too, to see drift without failing.
   waited on a masked section, in runs where few devices interrupt, so neither presses.
 - More slots, 12 rather than 8 on core 0 ([docs/ideas.md](docs/ideas.md), "More
   slots").
-- The early release in Escapement's kernel, as an option
+- The checks of this repository over the early release of Escapement's kernel, its option
+  `LEAD=1` since 2026-12-27
   ([escapement#285](https://github.com/beber007/escapement/issues/285)).
 - escapement-forth itself on Escapement v0.2: its Pico and web builds still pin
   v0.1.0-17 ([docs/ideas.md](docs/ideas.md), "The three projects together").

@@ -2,8 +2,10 @@
 
 A small kernel for the core's scheduler, and the images that measure and check it. To
 write an application, take Escapement's own kernel on this core, still experimental,
-which has the hard kernel's API under EDF ([below](#escapements-own-port)). This one
-stays, with what that kernel does not take: the early release, strict ties and
+which has the hard kernel's API, or the soft one's with `FIRM=1`, under EDF or
+deadline-monotonic priorities ([below](#escapements-own-port);
+[docs/edf.md](../../docs/edf.md#the-kernel) says which options exclude others). This one
+stays, to test the unit, and with what that kernel does not take: strict ties and
 event-driven tasks in U-mode.
 [docs/edf.md](../../docs/edf.md) explains the design and
 [docs/xh3edf.md](../../docs/xh3edf.md) the registers; this page is how to build it and
@@ -25,7 +27,7 @@ use it.
 | `edf.c` | the kernel: creating tasks, starting the time, the overrun and budget handler |
 | `edf_a.S` | an image's entry, the vector table, the handler of the scheduler's interrupt, the U-mode entry and system calls |
 | `edf.ld` | the linker script: an image in SRAM at 0x20000000 |
-| `target.h` | what `CheckEDF.c` and `CheckOverrun.c` need to run over Escapement's kernel (`make checks`) |
+| `target.h` | what `CheckEDF.c` and `CheckOverrun.c` need to run over Escapement's kernel (`make checks`, `make firm-checks`) |
 | `uart.h`, `watchdog.h` | the SoC's UART and watchdog, for the images that use them |
 | `Check*.c`, `Latency*.c`, `Soak*.c`, `*.S` | the images, below |
 
@@ -43,14 +45,10 @@ make -C sw/edf fpga                # for the SoC, into build-fpga/
 make -C sw/edf port                # Escapement's own port for the SoC, into build-port/
 make -C sw/edf target              # its target for this core, into build-port-xh3edf/
 make -C sw/edf checks              # the checks below over that target, into build-checks/
-make -C sw/edf firm-checks         # CheckMK over that target, for tb-edfw
+make -C sw/edf firm-checks         # CheckMK over its FIRM=1, for tb-edfw and the SoC
 make -C sw/edf ESCAPEMENT=<dir>    # another checkout than ~/projects/escapement
 make -C sw/edf STRICT=1            # stop if the checkout is not at the pinned commit
 ```
-
-`firm-checks` needs an Escapement whose kernel for Xh3edf takes `FIRM=1`, its branch
-`xh3edf-mk` on 2027-01-01. The commit of `../deps.mk` does not: the build then fails in
-`CheckEDF.c`.
 
 Without `STRICT=1` a checkout at another commit, or with changes, gives a warning
 and the build goes on.
@@ -190,11 +188,16 @@ lines that target is written for are not this core's.
 into `build-checks/`: `CheckEDF`, `CheckTBS`, `CheckTies`, `CheckOverrun` and
 `CheckOverrunStop`, from the same sources (`target.h`), read by the same checkers. A
 name ending in `W` has the windows. An event-driven task is released through its event
-there, and the first instances arrive at tick 0. `CheckBudget` and `CheckUser` have their
-counterparts in Escapement's examples, `BudgetPico2` and `UserPico2`. What that kernel
-does not take, the early release (`EDF_LEAD`) and strict ties, is checked over this one
-alone, and so is `EDF_DEVICES`: that kernel serves a device's line in its own way, by
-`OSSetISRDescriptor`.
+there, and the first instances arrive at tick 0. `CheckBudget` and `CheckUser` have
+their counterparts in Escapement's examples, `BudgetPico2` and `UserPico2`. Strict ties,
+which that kernel does not take, and the early release (`EDF_LEAD`; `LEAD=1` there) are
+checked over this one alone, and so is `EDF_DEVICES`: that kernel serves a device's line
+in its own way, by `OSSetISRDescriptor`.
+
+`make -C sw/edf firm-checks` builds the images whose names begin with `CheckMK`, but
+`CheckMKQuiet`, over that kernel with `FIRM=1`, into `build-checks/` too. They run as
+those of this kernel do, with `--symbol LateReleases` besides
+([docs/verification.md](../../docs/verification.md#the-schedule-against-edf)).
 
 An application for that kernel is built as Escapement's examples are, with the linker
 script this Makefile writes; Escapement's `docs/api.md`, "On escapement-core's Hazard3",

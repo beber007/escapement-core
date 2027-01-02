@@ -129,8 +129,7 @@ absolute deadline itself, and its registers are not built.
 
 The kernel of `sw/edf` sets the mode when built with `EDF_DM`, as it creates an
 event-driven task already, which may be released before the start. Escapement's kernel on
-Xh3edf takes it since 2026-12-31; the commit `sw/deps.mk` pins, older, refuses a build
-for anything but EDF.
+Xh3edf takes it since 2026-12-31.
 
 ### The registers
 
@@ -263,9 +262,11 @@ second core, and the FIFO queues and buffers. A device's line needs `EDF_DEVICES
 kernel hands out slots with a counter and frees none.
 
 An application takes Escapement's own kernel on this core, still experimental, which
-has the hard kernel's API under EDF: its events, live tasks, queues and buffers
-([architecture.md](architecture.md#three-ways-to-run-escapement)). This one stays for
-what that one does not take: the early release, strict ties and event-driven tasks in
+has the hard kernel's API, its events, queues and buffers, or the soft one's with
+`FIRM=1`, under EDF or deadline-monotonic priorities. Its live tasks are for EDF alone,
+and `FIRM=1` refuses them, the budgets, the early release and U-mode
+([architecture.md](architecture.md#three-ways-to-run-escapement)). This one stays to test
+the unit, and for what that one does not take: strict ties and event-driven tasks in
 U-mode.
 [sw/edf/README.md](../sw/edf/README.md) lists the API, the build options and the images.
 
