@@ -309,7 +309,7 @@ The unit alone under yosys, `synth_ecp5` (2026-12-16):
 
 A slot costs about 710 LUT4 and 237 flip-flops.
 
-The same with the deadline-monotonic priorities (`EDF_DM`), as on the SoC, on 2027-01-01,
+The same with the deadline-monotonic priorities (`EDF_DM`), on 2027-01-01,
 by the command below with `-set EDF_SLOTS`:
 
 | Slots | LUT4 | FF |
@@ -378,12 +378,10 @@ seed.
 | two fixes, the arbiter and the QMI (verification.md) | 47,738 (57 %) | 10,553 | 137 | 22.86, 21.74, 21.92 | 2026-12-17 |
 | the console shared with the ESP32 | 48,623 (58 %) | 10,564 | 137 | 20.96, 21.79, 22.06 | 2026-12-30 |
 | the deadline-monotonic priorities | 50,459 (60 %) | 11,084 | 137 | 21.01, 19.91, 21.28, 19.94 (seeds 1, 2, 4, 5) | 2026-12-31 |
-| the (m,k)-firm slots, which the SoC leaves out | 51,609 (61 %) | 11,496 | 137 | 20.36, 20.82, 21.56, 21.21 (seeds 1, 2, 4, 5) | 2027-01-01 |
+| the (m,k)-firm slots | 51,609 (61 %) | 11,496 | 137 | 20.36, 20.82, 21.56, 21.21 (seeds 1, 2, 4, 5) | 2027-01-01 |
 
 Notes on the rows:
 
-- **The (m,k)-firm slots.** Built with `-DESCAPEMENT_MK` added to the `DEFINES` of
-  `fpga/Makefile`.
 - **One core.** The first SoC fitted an LFE5U-25F only with 48 KiB of SRAM and 90 % of
   its logic, before its I2C controllers and watchdog; with them it took 26,250 cells,
   more than the 25F's 24,288. With one core its SRAM took 64 of the 208 block RAMs,
@@ -398,9 +396,9 @@ Notes on the rows:
   register files 4.
 - **U-mode** came with cuts: the scheduler's prescaler on 16 bits, two breakpoints a
   core, the PMP's regions 8 to 10 off. That row is at commit 24967e4.
-- **The margin.** At 18.75 MHz the worst seed of the SoC as it is, 19.91 MHz, leaves 6 %
-  of margin; it was 12 % before the deadline-monotonic priorities. The board's chip is
-  marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
+- **The margin.** At 18.75 MHz the worst seed of the SoC as it is, 20.36 MHz, leaves 8.6 %
+  of margin; it was 12 % before the deadline-monotonic priorities, and 6 % with them
+  alone. The board's chip is marked for speed grade 7, faster than the grade 6 the SoC is placed for, so the
   frequencies are on the safe side.
 - **The flash, the SDRAM and the pins** cost no path of their own: the critical paths
   stay in the cores, from a register file or the multiplier. The frequency moves with

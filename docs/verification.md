@@ -141,10 +141,10 @@ built with `ESCAPEMENT_DM` from the RTL of 6cfb149: 885 starts each, the longest
 `tools/sim_check.sh soc` runs it, 3 million cycles: 206 starts, the longest 52.
 Both pass on the board too ([results.md](results.md#the-deadline-monotonic-priorities)).
 
-The images whose names begin with `CheckMK` run on `tb-edfmk`, with `--dump CheckFirm 24`,
-`--dump LeastCycles 8` and `--symbol CheckShare` besides. They are not in
-`tools/sim_check.sh`. `check_edf.py` checks each optional instance that starts by a sum of
-its own, and that one with room to spare starts when the processor stays idle. A mandatory
+The images whose names begin with `CheckMK` run on `tb-edfw`, with `--dump CheckFirm 24`,
+`--dump LeastCycles 8` and `--symbol CheckShare` besides. `tools/sim_check.sh` runs them,
+and `CheckMKW` on the simulated SoC too. `check_edf.py` checks each optional instance
+that starts by a sum of its own, and that one with room to spare starts when the processor stays idle. A mandatory
 instance comes during a test if it starts while an optional one waits, the processor idle
 before it, and the optional one starts later. `CheckMKFull` is refused without any. Until
 2027-01-02 the checker told it from the dates alone: a handler that dropped the instance
@@ -153,7 +153,8 @@ the one it admitted, and one that tested the first slot rather than the earliest
 `CheckMKOrder` refuses one that goes by the absolute deadline under `EDF_DM`, which the
 other images let pass.
 
-On 2027-01-02, built from the commit that adds them:
+On 2027-01-02, built from the commit that adds them, on a bench of its own then, named
+`tb-edfmk`, the core of `tb-edfw` now:
 
 | Image | Cycles | Mandatory | Admitted | Not run | Come during a test | Longest start after due |
 |---|---:|---:|---:|---:|---:|---:|
@@ -191,13 +192,12 @@ late 4 times. And it chose among the waiting slots with interrupts off: in `Chec
 mandatory instance started 104 cycles after due, and 52 once corrected, with the deadlines
 the image had then.
 
-`CheckMargin` (`tools/check_margin.py`), not in `tools/sim_check.sh` either, sweeps the
-execution a task declares, with a tick of 10 cycles, under another that preempts it. The
-first margin was two ticks whatever the tick: there, 2 of the 44 instances admitted ended
-past their deadline (`tb-edfmk`, 2027-01-02). With the margin in cycles, 30 are admitted
-and none is late. With the preempting task's execution declared without the kernel's way
-in and out, 6 of 48 are late: `kernel.h` asks for it. The images at 150 cycles a tick are
-the same with both.
+`CheckMargin` (`tools/check_margin.py`) sweeps the execution a task declares, with a tick
+of 10 cycles, under another that preempts it. The first margin was two ticks whatever the
+tick: there, 2 of the 44 instances admitted ended past their deadline (`tb-edfmk`,
+2027-01-02). With the margin in cycles, 30 are admitted and none is late. With the
+preempting task's execution declared without the kernel's way in and out, 6 of 48 are
+late: `kernel.h` asks for it. The images at 150 cycles a tick are the same with both.
 
 Three figures of the kernel come from programs not kept, on `tb-edfmk` on 2027-01-01. The
 way in and out, 61 cycles, 22 with windows: `mcycle` over a task preempted once, less
@@ -205,8 +205,8 @@ way in and out, 61 cycles, 22 with windows: `mcycle` over a task preempted once,
 time to the task's first instruction.
 
 `make -C sw/edf firm-checks` builds them over Escapement's own kernel, its `FIRM=1`. On
-`tb-edfmk` on 2027-01-02, from Escapement's branch `xh3edf-mk`, not merged yet, no missed
-deadline:
+`tb-edfmk`, the core of `tb-edfw` now, on 2027-01-02, from Escapement's branch `xh3edf-mk`,
+not merged yet, no missed deadline:
 
 | Image | Cycles | Mandatory | Admitted | Not run | Come during a test | Longest start after due |
 |---|---:|---:|---:|---:|---:|---:|

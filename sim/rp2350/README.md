@@ -26,7 +26,6 @@ compiler.
 ```sh
 make -C sim/rp2350            # tb, tb-edf and tb-edfw
 make -C sim/rp2350 tb-edfw    # one of them
-make -C sim/rp2350 tb-edfmk   # a fourth, for the (m,k)-firm tasks
 ```
 
 Each bench is one large C++ file that Yosys generates from the Verilog; compiling it
@@ -41,8 +40,7 @@ The same sources, `tb.v` and `tb.cpp`, built with different defines of
 |---|---|---|
 | `tb` | Hazard3 as on the RP2350 | |
 | `tb-edf` | with Xh3edf, 8 slots, and its deadline-monotonic priorities | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM` |
-| `tb-edfw` | the same with 16 register windows, as the SoC's cores | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM`, `ESCAPEMENT_WINDOWS` |
-| `tb-edfmk` | the same with the (m,k)-firm slots ([docs/mk-firm.md](../../docs/mk-firm.md)), built on request alone | those of `tb-edfw` and `ESCAPEMENT_MK` |
+| `tb-edfw` | the same with the (m,k)-firm slots ([docs/mk-firm.md](../../docs/mk-firm.md)) and 16 register windows, as the SoC's cores | `ESCAPEMENT_EDF`, `ESCAPEMENT_DM`, `ESCAPEMENT_MK`, `ESCAPEMENT_WINDOWS` |
 
 `config_rp2350.vh` holds the values of the RP2350 datasheet, table 387. Two values
 are the bench's, not the chip's: the reset vector, 0x20000000, since the bench starts
@@ -62,9 +60,9 @@ sim/rp2350/tb LatencyPico2.elf --instances 30
 ```
 
 The images of `sw/edf/build/` ([sw/edf/README.md](../../sw/edf/README.md)) run on
-`tb-edf`, or on `tb-edfw` for those built with windows, whose names end in `W`, `WL`
-or are `UmodeCheck` and `CheckUser`. `CheckMargin` and those whose names begin with
-`CheckMK` run on `tb-edfmk` alone:
+`tb-edf`, or on `tb-edfw` for those built with windows, `UmodeCheck`, `CheckUser` and those
+whose names end in `W` or `WL`, and for those with (m,k)-firm tasks, `CheckMargin` and
+those whose names begin with `CheckMK`:
 
 ```sh
 sim/rp2350/tb-edfw sw/edf/build/LatencyEDFW.elf --instances 30

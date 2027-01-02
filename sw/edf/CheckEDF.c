@@ -15,7 +15,7 @@
 ** runs on fpga/build-sim/soc_sim with --no-stop and --symbol LateReleases besides.
 **
 ** Built with CHECK_MK and EDF_MK, some instances are optional. It runs on
-** tb-edfmk; --dump CheckFirm 24, --dump LeastCycles 8 and --symbol CheckShare give the
+** tb-edfw; --dump CheckFirm 24, --dump LeastCycles 8 and --symbol CheckShare give the
 ** checker what it needs of them.
 **
 ** Built with CHECK_DM and EDF_DM, another set runs under deadline-monotonic priorities.
