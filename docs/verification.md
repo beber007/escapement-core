@@ -219,7 +219,8 @@ not merged yet, no missed deadline:
 | `CheckMKDMOrder` | 1.5 million | 107 | 48 | 6 | 0 | 142 |
 
 The longest starts follow the end of an event-driven task, which that kernel queues on
-its event first, or of a periodic one, whose instance it counts.
+its event first, or of a periodic one, whose instance it counts. These seven pass on the
+board too, and so do the test kernel's seven ([results.md](results.md#the-mk-firm-slots)).
 
 **Results** on 2026-12-14, on the code as committed, ties preempting except in
 `CheckTiesStrict`:

@@ -2,12 +2,12 @@
 
 **A design, of 2026-12-31, whose three steps are built: the unit's part, behind the
 parameter `EDF_MK`, the admission handler of the test kernel, `sw/edf` built with
-`EDF_MK`, and Escapement's kernel, on a branch not merged yet, built with `FIRM=1`. All
-run in simulation, and ran on the ULX3S on 2027-01-01 and 2027-01-02 with a bitstream that
-turns the unit's part on, as the SoC does not yet.** It is the second item of step 11 of
-[ROADMAP.md](../ROADMAP.md), Escapement's soft kernel on the unit. [ideas.md](ideas.md)
-holds the first sketch, which this page replaces where they differ.
-[xh3edf.md](xh3edf.md) describes the unit as it is.
+`EDF_MK`, and Escapement's kernel, on a branch not merged yet, built with `FIRM=1`. The
+SoC has the unit's part, and the board ran both kernels on 2027-01-02
+([results.md](results.md#the-mk-firm-slots)).** It is the
+second item of step 11 of [ROADMAP.md](../ROADMAP.md), Escapement's soft kernel on the
+unit. [ideas.md](ideas.md) holds the first sketch, which this page replaces where they
+differ. [xh3edf.md](xh3edf.md) describes the unit as it is.
 
 ## What the soft kernel does
 
@@ -113,8 +113,8 @@ The devices' handlers are in no sum either: what they can take before an instanc
 deadline goes in its own.
 
 **Reading the slots.** `EDFSEL` is shared, so each slot is read with interrupts off, for a
-few cycles. `EDFARR` and `acc` change together at an arrival: the handler reads `EDFARR`,
-`EDFMK`, then `EDFARR` again, and starts over if it changed.
+few cycles, in the choice of step 1 too. `EDFARR` and `acc` change together at an arrival:
+the handler reads `EDFARR`, `EDFMK`, then `EDFARR` again, and starts over if it changed.
 
 **The mandatory work.** Of the next *n* arrivals of a slot, `floor((acc + n·m) / k)` are
 mandatory, or all *n* when *k* is 0. This replaces the soft kernel's
@@ -215,13 +215,13 @@ Not known:
 
 1. The unit's pattern and `waiting`, with tests 1 and 2; its size and frequency measured.
    Done, 2027-01-01.
-2. The admission handler in `sw/edf`, with test 3. Done in simulation, 2027-01-01
-   ([verification.md](verification.md#the-schedule-against-edf), `CheckMKFull`), but for the
-   event-driven task during the test, which no run has shown yet.
-3. Escapement's soft kernel over the unit. Test 4 was done on the host, over Escapement's
-   model of the unit and without event-driven tasks (its `test/host/README.md`, branch
-   `xh3edf-mk`). Done in simulation, 2027-01-01,
+2. The admission handler in `sw/edf`, with test 3. Done in simulation and on the board,
+   2027-01-02 ([verification.md](verification.md#the-schedule-against-edf), `CheckMKFull`),
+   but for the event-driven task during the test, which no run has shown yet.
+3. Escapement's soft kernel over the unit. Done in simulation and on the board, 2027-01-02,
    but for the pool, the budgets, the early release and user mode, refused with it
-   ([verification.md](verification.md#the-schedule-against-edf)).
+   ([verification.md](verification.md#the-schedule-against-edf)). Test 4 was done on the
+   host alone, over Escapement's model of the unit and without event-driven tasks (its
+   `test/host/README.md`, branch `xh3edf-mk`).
 
 Each step stops the work if the SoC no longer holds its 18.75 MHz.
