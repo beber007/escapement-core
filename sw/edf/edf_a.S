@@ -16,6 +16,9 @@
 ** device's handler releases an event-driven task (OSReleaseTask), which the claim runs
 ** under the scheduler as any other.
 **
+** With EDF_MK the scheduler's last line, below all the others, calls _EDFAdmit, with
+** interrupts on: any task preempts it (docs/mk-firm.md).
+**
 ** With EDF_UMODE (docs/umode.md), which needs EDF_WINDOWS, a task whose entry has bit 0
 ** set runs in U-mode, in the window and at the level of the handler that claimed it:
 ** the handler pushes its trap's CSRs and mscratch on its own stack, enters the task by
@@ -132,6 +135,10 @@ entered:
 next:
     csrrsi a0, MEINEXT, 1           /* the line, meicontext's level set to it */
     bltz a0, done
+#ifdef EDF_MK
+    li   t0, EDF_ADMIT_LINE << 2
+    beq  a0, t0, admit
+#endif
 #ifdef EDF_DEVICES
     srli t0, a0, 2
     li   t1, EDF_IRQ_BASE
@@ -167,6 +174,15 @@ claim:
     csrci mstatus, 8
     csrw EDFDONE, zero
     j    claim
+#ifdef EDF_MK
+admit:                              /* an optional instance waits: edf.c, _EDFAdmit */
+    li   t0, EDFOPT_ENTER
+    csrw EDFOPT, t0
+    csrsi mstatus, 8
+    call _EDFAdmit                  /* returns with interrupts off */
+    li   t0, EDFOPT_LEAVE
+    csrw EDFOPT, t0                 /* and no claim: the task admitted takes its own trap */
+#endif
 done:
 #ifdef EDF_WINDOWS
     csrw mepc, s0

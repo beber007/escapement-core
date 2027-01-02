@@ -40,12 +40,21 @@ $(HERE)/build-edfw/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/lis
 $(HERE)/tb-edfw: $(HERE)/build-edfw/dut.cpp $(HERE)/tb.cpp
 	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edfw $(HERE)/tb.cpp -o $@
 
+# With its (m,k)-firm tasks besides (docs/mk-firm.md), not built by default.
+$(HERE)/build-edfmk/dut.cpp: $(SOURCES) $(HEADERS) $(HERE)/tb.f $(ROOT)/tools/listfiles
+	mkdir -p $(HERE)/build-edfmk
+	yosys -q -l $(HERE)/build-edfmk/yosys.log -p 'read_verilog -DESCAPEMENT_EDF -DESCAPEMENT_DM -DESCAPEMENT_MK -DESCAPEMENT_WINDOWS -I $(HERE) -I $(HDL) $(SOURCES); hierarchy -top tb; write_cxxrtl $@'
+
+$(HERE)/tb-edfmk: $(HERE)/build-edfmk/dut.cpp $(HERE)/tb.cpp
+	$(CXX) -O3 -std=c++17 -w -I $(CXXRTL) -I $(HERE)/build-edfmk $(HERE)/tb.cpp -o $@
+
 tb: $(HERE)/tb
 tb-edf: $(HERE)/tb-edf
 tb-edfw: $(HERE)/tb-edfw
+tb-edfmk: $(HERE)/tb-edfmk
 
 clean:
 	rm -rf $(HERE)/build $(HERE)/tb $(HERE)/build-edf $(HERE)/tb-edf $(HERE)/build-edfw \
-		$(HERE)/tb-edfw
+		$(HERE)/tb-edfw $(HERE)/build-edfmk $(HERE)/tb-edfmk
 
-.PHONY: all tb tb-edf tb-edfw clean
+.PHONY: all tb tb-edf tb-edfw tb-edfmk clean

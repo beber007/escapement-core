@@ -34,6 +34,15 @@
 #define EDFUSED 0xbd5
 #define EDFMAX  0xbd6
 #define EDFRUN  0xbd7
+#define EDFMK   0xbd8
+#define EDFOPT  0xbd9
+#define EDFSRV  0xbda
+#define EDFOPT_TRY   0x10      /* or'ed with the slot */
+#define EDFOPT_ADMIT 0x20
+#define EDFOPT_DROP  0x30
+#define EDFOPT_ENTER 0x40
+#define EDFOPT_LEAVE 0x80
+#define EDF_ADMIT_LINE (EDF_IRQ_BASE + 15)
 #define MEINEXT    0xbe4
 #define MEICONTEXT 0xbe5
 

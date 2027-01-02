@@ -15,6 +15,7 @@ produces their input is at the top of the image's source in `sw/edf/`.
 | Tool | Checks | Input from |
 |---|---|---|
 | `check_edf.py` | a schedule against EDF, replayed to the cycle: every start, end, release and deadline ([docs/verification.md](../docs/verification.md#the-schedule-against-edf)) | `CheckEDF`, `CheckTies`, `CheckTBS` and their variants |
+| `check_margin.py` | no (m,k)-firm instance admitted ends past its deadline, with a tick of 10 cycles | `CheckMargin` |
 | `check_overrun.py` | overruns as Escapement's hard kernel handles them | `CheckOverrun` and its variants |
 | `check_budget.py` | the cycles counted per task, and the budget hook | `CheckBudget` and its variants; Escapement's `BudgetPico2`, with `--chained 16` when built without `WINDOWS=1` |
 | `check_umode.py` | a U-mode test's `Results`: its marker, then no error | `UmodeCheck`, `CheckUser`, `UpmpCheck` |
@@ -47,7 +48,7 @@ sim/rp2350/tb-edf sw/edf/build/CheckEDF.elf --cycles 13000000 --dump CheckTasks 
 | `sim_check.sh [PART...] [--mutants]` | runs the checks that need no board, but those [docs/verification.md](../docs/verification.md#the-layers) says are run by hand, against the pinned versions, and stops at the first that fails. Some 50 minutes on the Mac. `PART`, one of `bench`, `soc`, `memory` and `forth`, runs that part alone. |
 | `xh3edf_replay.sh [DIR] [SETTLE]` | replays Escapement's scripts of its model of the unit on `hazard3_edf.v`, built without its deadline-monotonic priorities and with them, some 30 seconds for eleven scripts ([docs/verification.md](../docs/verification.md#escapements-model-of-the-unit)) |
 | `edf_mutants.sh [NAME...]` | injects faults into the unit and the windows, one at a time, and reports each as caught or missed ([docs/verification.md](../docs/verification.md#mutants)). All of them by default; some ten minutes each. |
-| `fmax.sh [SEED...]` | places and routes the core alone on an ECP5, without Xh3edf, with it, with windows, and with deadline-monotonic priorities besides (`VARIANTS=` names some of `base edf edfw edfwdm`), and prints cells and maximum frequency ([docs/results.md](../docs/results.md#cost)). Needs `OSS_CAD`, the path of YosysHQ's OSS CAD Suite. |
+| `fmax.sh [SEED...]` | places and routes the core alone on an ECP5, without Xh3edf, with it, with windows, and with deadline-monotonic priorities besides (`VARIANTS=` names some of `base edf edfw edfwdm`, or `edfwmk`, with the (m,k)-firm slots too), and prints cells and maximum frequency ([docs/results.md](../docs/results.md#cost)). Needs `OSS_CAD`, the path of YosysHQ's OSS CAD Suite. |
 | `profile.py ELF` | sums up by function a window that `sim/rp2350/tb --profile` printed ([sim/rp2350/README.md](../sim/rp2350/README.md#profiling)) |
 
 ## Helpers

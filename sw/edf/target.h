@@ -22,13 +22,28 @@
 #define EDF_READ(csr)    _OSXh3edfRead(csr)
 #define EDF_WRITE(csr,v) _OSXh3edfWrite(csr,(UINT32)(v))
 
+#ifdef ESCAPEMENT_FIRM
+extern const UINT32 CheckFirm[8][3];
+#endif
 static void *Events[XH3EDF_SLOTS] __attribute__((unused));
 
 /* CreateEventTask: The event-driven task of a slot, the next one free. */
 static inline BOOL CreateEventTask(void task(void *), INT32 workLoad, UINT32 slot)
 {
   Events[slot] = OSCreateEventDescriptor();
+#ifdef ESCAPEMENT_FIRM
+  return OSCreateSynchronousTask(task,(INT32)CheckFirm[slot][2],workLoad,0,Events[slot],
+                                 (void *)slot);
+#else
   return OSCreateSynchronousTask(task,workLoad,Events[slot],(void *)slot);
+#endif
 }
+
+#ifdef ESCAPEMENT_FIRM
+#define OSCreateFirmTask(task,wcet,cycles,period,deadline,m,k,argument) \
+           OSCreateTask(task,(INT32)(wcet),cycles,(INT32)(period),(INT32)(deadline), \
+                        (UINT8)(m),(UINT8)(k),0,argument)
+#define OSGetCycles()    EDF_READ(0xbd7)   /* EDFRUN */
+#endif
 
 #endif

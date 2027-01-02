@@ -139,7 +139,8 @@ The kernel's round is the largest stretch, 56 % of the path.
     runs out: `ChargeRunning` and `EndRunning` in hardware, and the WCET measured for
     free.
 33. **The PMP reloaded at each context switch** from the TCB: a stack guard per task.
-34. **The (m,k)-firm counters of the soft kernel** in hardware.
+34. **The (m,k)-firm counters of the soft kernel** in hardware. Built on 2027-01-01
+    ([mk-firm.md](mk-firm.md)).
 
 ### Further out
 
@@ -236,8 +237,9 @@ the time, plus the workload. What differs is small:
   together; here, with ties on, to the highest slot;
 - `OSEndTask` must not return into the task, as Escapement's does not.
 
-**The soft kernel cannot run as it is.** Each instance is mandatory or optional by a
-fixed pattern, the first always mandatory. Optional ones wait behind the idle task,
+**The soft kernel cannot run as it is.** What follows is the first sketch:
+[mk-firm.md](mk-firm.md) says what was built instead, on 2027-01-01. Each instance is
+mandatory or optional by a fixed pattern, the first always mandatory. Optional ones wait behind the idle task,
 and run only when no mandatory or event-driven instance is ready. Each is tested as
 it would start: admitted, it takes its deadline and runs; refused, it is dropped. One
 never started is replaced silently by the next. A skip bit per slot would let no
@@ -258,7 +260,7 @@ the handler runs the test with interrupts on, and writes `EDFDONE` to drop it. A
 |---|---|---|
 | Hard, EDF | none; a CSR for the server's deadline | events, live tasks, FIFOs |
 | Hard, DMS | built on 2026-12-31, `EDFCTRL` bit 3 ([edf.md](edf.md#deadline-monotonic-priorities)) | none more |
-| Soft, EDF and DMS | the level bit and the (m,k) accumulator | the admission test |
+| Soft, EDF and DMS | built on 2027-01-01, `EDF_MK` ([mk-firm.md](mk-firm.md)) | the admission test |
 | Power-aware, EDF* | ties broken by a fixed total order, about 5 LUT | none more |
 | Static speeds | a speed register per slot, the top slot's sent out | none more |
 | OTE, DM_SLACK | budgets as work left; a release interrupt | the speed chosen |

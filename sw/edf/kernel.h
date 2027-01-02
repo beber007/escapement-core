@@ -40,6 +40,34 @@ typedef UINT8    BOOL;
 BOOL OSCreateTask(void task(void *), UINT16 periodCycles, INT32 periodOffset,
                   INT32 deadline, void *argument);
 
+#ifdef EDF_MK
+/* OSCreateFirmTask: An (m,k)-firm periodic task, as Escapement's soft kernel takes it
+** (docs/mk-firm.md): of any k consecutive instances m are mandatory, the first among
+** them. The others run only if they can end by their deadline, tested when no other task
+** is ready, or are dropped. wcet is the task's longest execution, in ticks, with the
+** kernel's way in and out of an instance that preempts another, which OSGetMaxCycles leaves
+** out: some 61 cycles, 22 with register windows (2027-01-01, tb-edfmk). With m equal
+** to k every instance is mandatory; a task of OSCreateTask is so too, but the test
+** does not know its execution: give it by OSSetExecution. For a core with EDF_MK: on
+** another the write of EDFMK traps, before the start to address 0, and the image does
+** not go on. OSCreateTask writes it too in such an image. */
+BOOL OSCreateFirmTask(void task(void *), INT32 wcet, UINT16 periodCycles,
+                      INT32 periodOffset, INT32 deadline, UINT8 m, UINT8 k,
+                      void *argument);
+
+/* OSSetExecution: The longest execution of the slot's task, in ticks, for that test, with
+** the kernel's way in and out as for OSCreateFirmTask. Event-driven tasks count by it
+** under EDF_DM alone: one without it is left out of the test, and an admission can then
+** make it or a mandatory task miss its deadline. FALSE for a slot not created. */
+BOOL OSSetExecution(INT32 slot, INT32 wcet);
+
+/* OSSetAperiodicUtilization: Under EDF, the share of the processor, in 1/256, that the
+** test leaves to the event-driven tasks: the sum of each one's execution, the kernel's way
+** in and out with it as above, over its workLoad. 0 until called: nothing is then kept for
+** them, and they can make an admitted instance miss its deadline. */
+void OSSetAperiodicUtilization(UINT8 share);
+#endif
+
 /* OSCreateEventTask: A task that runs when OSReleaseTask releases it; it is Escapement's
 ** event-driven task without its event descriptor. As in Escapement, a total bandwidth
 ** server gives its deadlines: the later of the release and the last deadline the
@@ -92,7 +120,7 @@ void OSSetOverrunHook(UINT8 (*hook)(void *argument));
 
 /* OSSetDeviceHandler: With EDF_DEVICES, the function the kernel calls on the interrupt
 ** of a device's line, below the scheduler's (the RP2350's: IO_IRQ_BANK0 is 21), and the
-** line enabled at the highest priority, 15: it preempts any task but one of line 15.
+** line enabled at the highest priority, 15: it preempts any task but one of line 15, or 14 with EDF_MK.
 ** The handler runs in M-mode with interrupts off: it must be short, clear its device's
 ** interrupt, and leave the work to an event-driven task it releases (OSReleaseTask).
 ** Returns FALSE for a line of the scheduler's or without EDF_DEVICES. Call it before

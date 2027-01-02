@@ -27,10 +27,11 @@ on the board are in [results.md](results.md#on-the-board);
 | The same over Escapement's kernel | the schedule, the server, the ties and the overruns, that kernel in place of `sw/edf`'s, on the simulated SoC | `make -C sw/edf checks`, [sw/edf/README.md](../sw/edf/README.md#escapements-own-port) |
 | Overruns, budgets | the unit's and the kernel's handling, as Escapement's | `CheckOverrun.c`, `CheckBudget.c`, their checkers |
 | U-mode | the core's side, the kernel's side, the PMP on the SoC | `UmodeCheck.S`, `CheckUser.c`, `UpmpCheck.S`, `tools/check_umode.py` |
-| The checks themselves | 41 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
+| The checks themselves | 62 injected faults, each of which a check must catch | `tools/edf_mutants.sh` |
 | The unit under a halt | the time and the counts stop with the core | `sim/unit/tb_edf_halt.v` |
 | A slot's releases cleared | `EDFCFG` bit 5 leaves no release to a deleted slot | `sim/unit/tb_edf_clear.v`, `sim/unit/xh3edf/clear.txt` |
 | Deadline-monotonic priorities | the order, the equals, the deadlines without a server; EDF kept without `EDF_DM` | `sim/unit/tb_edf_dm.v`, `CheckDM` and its variants |
+| (m,k)-firm slots | the pattern, the waiting instances, an arrival around each order of `EDFOPT`, the charge over the handler | `sim/unit/tb_edf_mk.v` |
 | Escapement's model of the unit | its scripts of CSR accesses give on the unit what they give on the host | `sim/unit/tb_edf_script.v`, `tools/xh3edf_replay.sh` |
 | The SoC's shared blocks | random traffic from both cores against a model | `make -C fpga test` |
 | The SoC whole, simulated | the Forth's console, the UART, the GPIO, the two cores' memory, the watchdog | `tools/check_forth.py`, `check_uart.py`, `check_gpio.py`, `check_litmus.py`, `check_soak.py` |
@@ -50,8 +51,8 @@ runner, on 2026-12-18, 2 h 38 for the checks, then in one job, and 1 h 29 for th
 bitstream, its routing 81 minutes, where the Mac's takes 23, at 22.28 MHz for 18.75. The
 CI runs the mutants each Monday, in seven jobs of four side by side: 4 h 23 in all on
 2026-12-18, the longest job 66 minutes, every mutant caught. An
-eighth takes those of `EDFCFG`'s clear and of the deadline-monotonic priorities, on their
-unit benches. It compiles with xPack's GCC 15.2, as xPack has no GCC 16; the figures
+eighth takes those of `EDFCFG`'s clear and of the deadline-monotonic priorities, a ninth
+those of the (m,k)-firm slots, on their unit benches. It compiles with xPack's GCC 15.2, as xPack has no GCC 16; the figures
 published are from GCC 16.2.
 
 On a branch or a pull request, the CI does not run again a job that passed there, or on
@@ -102,7 +103,7 @@ runs. Three parts are not checked:
 The checker reads the kernel's settings (`CheckConfig`: the early release, the tie
 rule, the cycles per tick) from the image.
 
-**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` eleven ways:
+**The variants.** `sw/edf/Makefile` builds `CheckEDF.c` several ways:
 
 | Image | Built with | Checks |
 |---|---|---|
@@ -117,6 +118,13 @@ rule, the cycles per tick) from the image.
 | `CheckDML` | `CHECK_DM`, `EDF_DM`, `EDF_LEAD=1` | the same with early release |
 | `CheckDMW` | `CHECK_DM`, `EDF_DM`, windows | the same with windows |
 | `CheckDMWL` | `CHECK_DM`, `EDF_DM`, windows, `EDF_LEAD=1` | the same with both |
+| `CheckMK` | `CHECK_MK`, `EDF_MK` | (m,k)-firm tasks: optional instances admitted, and dropped |
+| `CheckMKW` | `CHECK_MK`, `EDF_MK`, windows | the same with windows |
+| `CheckMKDMW` | `CHECK_MK`, `EDF_MK`, `EDF_DM`, windows | the same under deadline-monotonic priorities |
+| `CheckMKQuiet` | `CHECK_MK`, `CHECK_QUIET`, `EDF_MK`, `EDF_DM`, windows, `EDF_TIME0` | the same from time 2^31, the event-driven task never released: the test must still count it |
+| `CheckMKFull` | `CHECK_MK`, `CHECK_FULL`, `EDF_MK`, a tick of 80 cycles | seven optional instances that wait together, and mandatory ones that come during their tests |
+| `CheckMKLater` | `CHECK_MK`, `CHECK_LATER`, `EDF_MK`, `EDF_DM` | an event-driven task of a later deadline than the optional instance, and a mandatory one of a later still |
+| `CheckMKOrder` | `CHECK_MK`, `CHECK_ORDER`, `EDF_MK`, `EDF_DM` | two optional instances that wait behind a mandatory one, the shorter relative deadline being the later absolute one |
 
 In `CheckEDF` a task releases the event-driven task twice as it ends: the second
 release finds it active and is kept, and is all that releases its next instance.
@@ -132,6 +140,86 @@ built with `ESCAPEMENT_DM` from the RTL of 6cfb149: 885 starts each, the longest
 57 cycles after due. `CheckDMW` on `soc_sim`, built likewise, the same day, as
 `tools/sim_check.sh soc` runs it, 3 million cycles: 206 starts, the longest 52.
 Both pass on the board too ([results.md](results.md#the-deadline-monotonic-priorities)).
+
+The images whose names begin with `CheckMK` run on `tb-edfmk`, with `--dump CheckFirm 24`,
+`--dump LeastCycles 8` and `--symbol CheckShare` besides. They are not in
+`tools/sim_check.sh`. `check_edf.py` checks each optional instance that starts by a sum of
+its own, and that one with room to spare starts when the processor stays idle. A mandatory
+instance comes during a test if it starts while an optional one waits, the processor idle
+before it, and the optional one starts later. `CheckMKFull` is refused without any. Until
+2027-01-02 the checker told it from the dates alone: a handler that dropped the instance
+whose test was preempted passed. So did one that dropped the instances left waiting behind
+the one it admitted, and one that tested the first slot rather than the earliest deadline.
+`CheckMKOrder` refuses one that goes by the absolute deadline under `EDF_DM`, which the
+other images let pass.
+
+On 2027-01-02, built from the commit that adds them:
+
+| Image | Cycles | Mandatory | Admitted | Not run | Come during a test | Longest start after due |
+|---|---:|---:|---:|---:|---:|---:|
+| `CheckMK` | 4 million | 72 | 29 | 16 | 0 | 80 |
+| `CheckMKW` | 15 million | 260 | 119 | 51 | 0 | 59 |
+| `CheckMKDMW` | 8 million | 141 | 61 | 29 | 0 | 58 |
+| `CheckMKQuiet` | 3 million | 54 | 21 | 12 | 0 | 51 |
+| `CheckMKFull` | 1 million | 72 | 48 | 7 | 24 | 77 |
+| `CheckMKLater` | 1.5 million | 51 | 4 | 8 | 0 | 49 |
+| `CheckMKOrder` | 1.5 million | 107 | 50 | 6 | 0 | 51 |
+
+Nine faults put by hand in the handler were each refused: every instance admitted, or
+none; the other tasks' work, the accumulator or the event-driven tasks' share left out,
+the last under both rules; the test run with interrupts off, or at the priority of a task;
+and `EDFOPT` not told of the handler's entry and exit. That last one then passed the
+image's first count of the cycles, where a count of 0 read as none yet, until 2027-01-01.
+A first version divided with
+interrupts off at the end of the test: without windows, a mandatory task started 135
+cycles after due, past the 120 allowed, which only a run of 4 million cycles showed. Over
+Escapement's kernel 150 are allowed since 2027-01-02, as an instance that comes while a
+test ends waits for it: 131 at most in the traces of the ULX3S; and 200 for one overtaken
+while it was being started, 175 measured. Some 16,500 starts at
+random phases there, on each of eight builds, put the latest first instruction 113 cycles
+after the arrival on this kernel, 123 on Escapement's (a program not kept).
+
+The first version also read an event-driven task's last deadline under
+deadline-monotonic priorities. Once 2^31 ticks old, 36 minutes at 1 µs a tick, it passed
+for one to come, and the task was not counted. No image ran that long; a review found it.
+`CheckMKQuiet` starts there, and refused that version.
+
+Reviews found two more faults in it, which the images did not show. Under
+deadline-monotonic priorities, the test left out the event-driven tasks of a later deadline
+([mk-firm.md](mk-firm.md#in-the-kernel)): `CheckMKLater` then ends a mandatory instance
+late 4 times. And it chose among the waiting slots with interrupts off: in `CheckMKFull` a
+mandatory instance started 104 cycles after due, and 52 once corrected, with the deadlines
+the image had then.
+
+`CheckMargin` (`tools/check_margin.py`), not in `tools/sim_check.sh` either, sweeps the
+execution a task declares, with a tick of 10 cycles, under another that preempts it. The
+first margin was two ticks whatever the tick: there, 2 of the 44 instances admitted ended
+past their deadline (`tb-edfmk`, 2027-01-02). With the margin in cycles, 30 are admitted
+and none is late. With the preempting task's execution declared without the kernel's way
+in and out, 6 of 48 are late: `kernel.h` asks for it. The images at 150 cycles a tick are
+the same with both.
+
+Three figures of the kernel come from programs not kept, on `tb-edfmk` on 2027-01-01. The
+way in and out, 61 cycles, 22 with windows: `mcycle` over a task preempted once, less
+`EDFRUN` of both tasks. The 105 cycles of `ADMIT_CYCLES`: from the test's last read of the
+time to the task's first instruction.
+
+`make -C sw/edf firm-checks` builds them over Escapement's own kernel, its `FIRM=1`. On
+`tb-edfmk` on 2027-01-02, from Escapement's branch `xh3edf-mk`, not merged yet, no missed
+deadline:
+
+| Image | Cycles | Mandatory | Admitted | Not run | Come during a test | Longest start after due |
+|---|---:|---:|---:|---:|---:|---:|
+| `CheckMK` | 4 million | 72 | 30 | 15 | 0 | 262 |
+| `CheckMKW` | 4 million | 72 | 30 | 15 | 0 | 263 |
+| `CheckMKDM` | 4 million | 72 | 29 | 16 | 0 | 140 |
+| `CheckMKDMW` | 4 million | 72 | 29 | 16 | 0 | 144 |
+| `CheckMKFull` | 1 million | 40 | 24 | 4 | 18 | 133 |
+| `CheckMKDMLater` | 1.5 million | 51 | 4 | 8 | 0 | 263 |
+| `CheckMKDMOrder` | 1.5 million | 107 | 48 | 6 | 0 | 142 |
+
+The longest starts follow the end of an event-driven task, which that kernel queues on
+its event first, or of a periodic one, whose instance it counts.
 
 **Results** on 2026-12-14, on the code as committed, ties preempting except in
 `CheckTiesStrict`:
@@ -351,6 +439,26 @@ of 2026-12-24, on cc3d384 (merged as 8c20cae, the same `hazard3/`), caught 31 of
 
 The bench's first version let `dm_server` pass: it wrote `EDFTIME` between its two
 releases, which sets the server's last deadline too.
+
+**(m,k)-firm slots.** Twenty-one mutants, which `sim/unit/tb_edf_mk.v` catches
+(2027-01-01):
+
+| Mutant | Fault |
+|---|---|
+| `mk_pattern`, `mk_mod`, `mk_overrun` | the accumulator compared strictly, set to 0 at a mandatory arrival, or not moved by an overrun |
+| `mk_ready`, `mk_active`, `mk_replaced` | an arrival does not undo an admission of its cycle, or a mandatory one leaves the slot waiting |
+| `mk_trial`, `mk_trial_next` | an arrival does not end the trial, or not one opened in its cycle |
+| `mk_untried`, `mk_slot`, `mk_over_ready` | an admission without a trial, by another slot's, or while a slot is ready |
+| `mk_line_ready`, `mk_line_depth` | the line raised over a slot ready, or over a task |
+| `mk_delete`, `mk_cfg_trial` | `EDFCFG` leaves the slot waiting, or its trial open |
+| `mk_server` | `EDFSRV` reads the time |
+| `mk_range` | `EDFOPT` takes a slot past the last |
+| `mk_raw` | `EDFOPT` takes what `csrrs` merges, not its operand |
+| `mk_enter`, `mk_leave` | `EDFOPT`'s bit 6 or 7 without effect |
+| `mk_off` | the slots there without `EDF_MK` |
+
+`mk_trial_next` was the unit's first version: the bench found it. The bench's own first
+version let `mk_slot` pass, having only one slot waiting.
 
 **One fault is left out** of the script because it changes nothing: forwarding a
 result to an instruction of another window. A bubble always separates the last
