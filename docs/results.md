@@ -754,6 +754,44 @@ than the commit `sw/deps.mk` pins.
 
 `CheckOverrunW`, the hour of `SoakEDF` and the other steps were not run on this bitstream.
 
+### The (m,k)-firm slots
+
+On 2027-01-02, the same board at 18.75 MHz, its bitstream that of the commit "Give the
+SoC's cores (m,k)-firm slots", placed and routed at 20.82 MHz (seed 2): the unit has not
+changed since. Seven images on the test kernel of `sw/edf`, then seven on Escapement's with
+`FIRM=1`, its branch `xh3edf-mk`, not merged yet, at "Count every event-driven task in the
+admission test under DM". Those of `sw/edf` are of the commit that
+[verification.md](verification.md#the-schedule-against-edf) names. All pass.
+
+| Image | Mandatory | Admitted | Not run | Come during a test | Longest start after due, cycles |
+|---|---:|---:|---:|---:|---:|
+| `CheckMK` | 628 | 332 | 85 | 1 | 77 |
+| `CheckMKW` | 628 | 332 | 85 | 1 | 64 |
+| `CheckMKDMW` | 631 | 328 | 90 | 1 | 57 |
+| `CheckMKQuiet` | 657 | 347 | 89 | 1 | 51 |
+| `CheckMKFull` | 820 | 546 | 91 | 84 | 86 |
+| `CheckMKLater` | 808 | 66 | 135 | 0 | 49 |
+| `CheckMKOrder` | 939 | 427 | 69 | 5 | 51 |
+| `CheckMK` on Escapement's kernel | 628 | 332 | 85 | 1 | 261 |
+| `CheckMKW` on Escapement's kernel | 628 | 332 | 85 | 1 | 263 |
+| `CheckMKDM` on Escapement's kernel | 631 | 328 | 91 | 1 | 139 |
+| `CheckMKDMW` on Escapement's kernel | 632 | 327 | 92 | 1 | 141 |
+| `CheckMKFull` on Escapement's kernel | 820 | 546 | 91 | 63 | 131 |
+| `CheckMKDMLater` on Escapement's kernel | 810 | 64 | 138 | 0 | 261 |
+| `CheckMKDMOrder` on Escapement's kernel | 939 | 427 | 69 | 7 | 175 |
+
+On 2027-01-01 `CheckEDFW`, `CheckTBSWL`, `CheckDMW` and `CheckDMWL` still passed, and
+`LatencyEDFW` took 23.0 cycles at every instance. Each run of the table covers some 0.6 to
+2 s of the tasks, 2.4 times what the bench ran at the least.
+
+The runs of 2027-01-01 found a fault of Escapement's kernel, which the bench had not: in
+`CheckMK` a mandatory task started 203 cycles after due, for 120 allowed, no deadline
+missed. The kernel chose the instance to test and counted it with the interrupts off. It
+now masks them for one slot at a time, and the rows above are of the kernel corrected.
+
+`CheckBudgetW` passed that day, task 0 taking 45,040 to 45,046 cycles a run as before, and
+so did `CheckOverrunW`. `SoakEDF` was not run on this bitstream.
+
 ### Not run on the board
 
 - Step 7, the I2C, at 12.5 MHz: no sensor was on J1 yet. It ran at 18.75 MHz on
