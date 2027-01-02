@@ -10,7 +10,7 @@
 ** with the kernel's way in and out, as kernel.h asks. Every one admitted must end before
 ** its deadline; the longest must be dropped, and the shortest admitted.
 **
-**   sim/rp2350/tb-edfmk build/CheckMargin.elf --cycles 900000 --symbol Optional \
+**   sim/rp2350/tb-edfw build/CheckMargin.elf --cycles 900000 --symbol Optional \
 **     --symbol Admitted --symbol Late --symbol Longest | tools/check_margin.py
 */
 #include "kernel.h"

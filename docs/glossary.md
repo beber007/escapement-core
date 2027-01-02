@@ -133,8 +133,8 @@ its design was frozen. The RP2350 carries two over Hazard3 v1.0-rc1.
 ## The platforms
 
 **The bench.** `sim/rp2350`: one core on a model of the RP2350's bus, simulated with
-CXXRTL. Its builds are `tb` (the RP2350's core), `tb-edf` (with Xh3edf), `tb-edfw` (with
-Xh3edf and register windows) and `tb-edfmk` (with the (m,k)-firm slots besides).
+CXXRTL. Its builds are `tb` (the RP2350's core), `tb-edf` (with Xh3edf) and
+`tb-edfw` (with Xh3edf, its (m,k)-firm slots and register windows).
 
 **The SoC.** `fpga/`: the two-core system built around the core for a board.
 

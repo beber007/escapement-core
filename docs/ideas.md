@@ -302,7 +302,9 @@ The soft kernel is the software reference: Escapement's port builds it for RISC-
 The unit takes 1 to 16 slots: `EDF_SLOTS` is one parameter, 8 in the SoC, and its
 CSRs already have room for 16 (16 interrupt lines, `EDFOVR`'s overruns in 15:0 and
 budgets in 31:16). A slot costs about 770 LUT4 and 270 FF
-([results.md](results.md#the-unit-alone-by-number-of-slots)).
+([results.md](results.md#the-unit-alone-by-number-of-slots)). The sizes of this section
+are of units without the (m,k)-firm slots, which the SoC's have: 7,425 LUT4 each, for
+6,988 here.
 
 The parameter is set per core (`hazard3_config_inst.vh`), and core 1's unit serves
 nothing today: `sw/edf` runs on core 0 alone, the Forth leaves core 1 in reset, and
@@ -315,17 +317,18 @@ What it needs, and risks:
 - `fpga/Makefile` lets core 1's configuration differ from core 0's by one line only;
   that check must allow `EDF_SLOTS` too.
 - The frequency: the selection compares every slot in one cycle. 4 slots instead of
-  8 changed nothing, but 16 was never built, and the worst of four seeds has 6 %
-  to spare above 18.75 MHz (2026-12-31).
-- With register windows, 13 tasks at most can preempt each other, so with more than
-  13 slots the kernel must refuse a set that could nest deeper.
+  8 changed nothing, but 16 was never built, and the worst of four seeds has 8.6 %
+  to spare above 18.75 MHz (2027-01-01).
+- With register windows and the (m,k)-firm slots, the core refuses more than 12 slots
+  ([mk-firm.md](mk-firm.md)). Without the latter, 13 tasks at most can preempt each other,
+  so with more than 13 slots the kernel must refuse a set that could nest deeper.
 - Escapement's target for this core takes the unit at 8 slots: it refuses to build
   above, its start refuses a unit of another size, and it gives the devices the
   priorities from 8 to 15, so it must change with the unit.
 
-The choice: 12 on core 0, 1 or 2 on core 1; then build it, and 16 too, on three
-seeds each, about an hour a build. The 8 slots are meant to be shared as 4 for the
-Forth's periods, 3 for events and 1 for a live task.
+The choice: 12 on core 0, 1 or 2 on core 1; then build it, and 16 too, without the
+(m,k)-firm slots, on three seeds each, about an hour a build. The 8 slots are meant to be
+shared as 4 for the Forth's periods, 3 for events and 1 for a live task.
 
 ## The Forth's budget by EDFRUN
 

@@ -19,9 +19,11 @@ all: $(BUILD)/LatencyEDF.elf $(BUILD)/CheckEDF.elf $(BUILD)/LatencyEDFW.elf $(BU
      $(BUILD)/LatencyTick.elf $(BUILD)/LatencyTickW.elf $(BUILD)/LatencyTickWL.elf $(BUILD)/CheckEDFWL.elf \
      $(BUILD)/CheckTies.elf $(BUILD)/CheckTiesStrict.elf $(BUILD)/CheckTBS.elf $(BUILD)/CheckTBSWL.elf \
      $(BUILD)/CheckDM.elf $(BUILD)/CheckDML.elf $(BUILD)/CheckDMW.elf $(BUILD)/CheckDMWL.elf \
+     $(BUILD)/CheckMK.elf $(BUILD)/CheckMKW.elf $(BUILD)/CheckMKDMW.elf $(BUILD)/CheckMKQuiet.elf \
+     $(BUILD)/CheckMKFull.elf $(BUILD)/CheckMKLater.elf $(BUILD)/CheckMKOrder.elf \
      $(BUILD)/CheckOverrun.elf $(BUILD)/CheckOverrunW.elf $(BUILD)/CheckOverrunStop.elf \
      $(BUILD)/CheckBudget.elf $(BUILD)/CheckBudgetW.elf $(BUILD)/CheckBudgetWL.elf \
-     $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf firm
+     $(BUILD)/UmodeCheck.elf $(BUILD)/CheckUser.elf $(BUILD)/CheckMargin.elf
 
 # Escapement's LatencyPico2.c, unchanged, over this kernel: the Escapement.h it includes.
 $(BUILD)/Escapement.h: Makefile
@@ -99,14 +101,10 @@ $(BUILD)/CheckDMWL.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_DM -DEDF_DM -DEDF_WINDOWS -DEDF_LEAD=1 -T edf.ld $(KERNEL) $< -o $@
 
-# (m,k)-firm tasks (CheckEDF.c, CHECK_MK), for a core with EDF_MK, which neither the
-# bench nor the SoC is by default (sim/rp2350/Makefile, edfmk): under EDF, without windows
-# and with, and under deadline-monotonic priorities; CheckMKQuiet, late in a run, with an
-# event-driven task never released; the others, for the
-# cases CheckEDF.c gives.
-firm: $(BUILD)/CheckMK.elf $(BUILD)/CheckMKW.elf $(BUILD)/CheckMKDMW.elf \
-      $(BUILD)/CheckMKQuiet.elf $(BUILD)/CheckMKFull.elf $(BUILD)/CheckMKLater.elf \
-      $(BUILD)/CheckMKOrder.elf $(BUILD)/CheckMargin.elf
+# (m,k)-firm tasks (CheckEDF.c, CHECK_MK), for a core with EDF_MK, as tb-edfw's and the
+# SoC's: under EDF, without windows and with, and under deadline-monotonic priorities;
+# CheckMKQuiet, late in a run, with an event-driven task never released; the others, for
+# the cases CheckEDF.c gives.
 $(BUILD)/CheckMK.elf: CheckEDF.c $(DEPS)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DCHECK_MK -DEDF_MK -T edf.ld $(KERNEL) $< -o $@
@@ -331,10 +329,10 @@ checks: build-port/soc.ld
 	done
 
 # CheckMK over that kernel with its (m,k)-firm tasks, FIRM=1 of an Escapement that has
-# it, for tb-edfmk, into build-checks/: under EDF, then under deadline-monotonic
+# it, for tb-edfw and the SoC, into build-checks/: under EDF, then under deadline-monotonic
 # priorities, each without the windows and with them. Then CheckMKFull, CheckMKLater
 # and CheckMKOrder.
-firm-checks:
+firm-checks: build-port/soc.ld
 	for n in MK MKW MKDM MKDMW MKFull MKDMLater MKDMOrder; do \
 	  f=; m=; \
 	  case $$n in *Full) f="-DCHECK_FULL";; *Later) f="-DCHECK_LATER";; \
@@ -346,13 +344,13 @@ firm-checks:
 	  $(MAKE) -B -C $(PICO2) ARCH=riscv RISCV_CROSS_COMPILE=$(RV) KERNEL=XH3EDF FIRM=1 \
 	    $$m B=$$o $(addprefix $$o/,$(PORT_OBJS)) || exit 1; \
 	  $(CC) $(TFLAGS) -DESCAPEMENT_FIRM -DCHECK_MK $$f -Wl,--gc-sections \
-	    -T $(E)/RISC-V/RP2350/RP2350_SRAM.ld CheckEDF.c \
+	    -T build-port/soc.ld CheckEDF.c \
 	    $(addprefix $$o/,$(PORT_OBJS)) -lgcc -o build-checks/Check$$n.elf || exit 1; \
 	done
 
 clean:
 	rm -rf build build-fpga build-port build-port-soft build-port-xh3edf build-checks
 
-.PHONY: all firm fpga port target checks firm-checks clean
+.PHONY: all fpga port target checks firm-checks clean
 
 FORCE:

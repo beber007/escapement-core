@@ -126,7 +126,7 @@ echo "$MUTANTS" | while IFS='#' read -r name file expr variant image; do
 		continue
 	fi
 	defs="-DESCAPEMENT_EDF -DESCAPEMENT_DM"; elf=$SW/build/$image.elf
-	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_WINDOWS"
+	[ "$variant" = edfw ] && defs="$defs -DESCAPEMENT_MK -DESCAPEMENT_WINDOWS"
 	sources=$(cd "$SIM" && HDL=$dir/hdl "$ROOT/tools/listfiles" tb.f | tr "\n" " ")
 	yosys -q -l "$dir/yosys.log" -p "read_verilog $defs -I $SIM -I $dir/hdl $sources; \
 		hierarchy -top tb; write_cxxrtl $dir/dut.cpp" >/dev/null 2>&1 &&

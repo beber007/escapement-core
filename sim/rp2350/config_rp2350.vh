@@ -80,7 +80,7 @@ localparam EDF_DM              = 1;
 localparam EDF_DM              = 0;
 `endif
 `ifdef ESCAPEMENT_MK
-// Its (m,k)-firm tasks (docs/mk-firm.md).
+// Its (m,k)-firm slots, which software turns on (EDFMK, docs/mk-firm.md).
 localparam EDF_MK              = 1;
 `else
 localparam EDF_MK              = 0;

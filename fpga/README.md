@@ -250,8 +250,8 @@ SoC takes about half a second.
   150 MHz;
 - the kernel's `EDF_TICK_CYCLES` and the Forth's time.
 
-18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 6 % of margin on the
-worst of four placements (2026-12-31).
+18.75 MHz is 25 MHz times 3/4; it divides 150 MHz, and leaves 8.6 % of margin on the
+worst of four placements (2027-01-01).
 
 To build for another clock, set both on make's command line, the same for each:
 
@@ -618,12 +618,12 @@ differences, and the target fails on one.
 
 ## Size and frequency
 
-Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 50,459 logic
-cells, 60 % of the FPGA, 11,084 flip-flops and 137 of the 208 block RAMs, and reaches
-19.91 to 21.28 MHz on four seeds when built for 18.75 MHz, 6 % of margin at worst
-(2026-12-31); not every seed routes. The SRAM's 16 copies take 128 block RAMs, the register files 4, the
-SDRAM's cache 5. The board's chip is of speed grade 7: placed for it, the SoC with
-the flash and the SDRAM reached 23.77 to 24.46 MHz.
+Placed and routed for the LFE5U-85F at speed grade 6, the SoC takes 51,609 logic
+cells, 61 % of the FPGA, 11,496 flip-flops and 137 of the 208 block RAMs, and reaches
+20.36 to 21.56 MHz on four seeds when built for 18.75 MHz, 8.6 % of margin at worst
+(2027-01-01); not every seed routes. The SRAM's 16 copies take 128 block RAMs, the
+register files 4, the SDRAM's cache 5. The board's chip is of speed grade 7:
+placed for it, the SoC with the flash and the SDRAM reached 23.77 to 24.46 MHz.
 [docs/results.md](../docs/results.md#the-soc) follows the SoC's size and frequency
 block by block, with the changes that took it from 14.5 MHz to there.
 
