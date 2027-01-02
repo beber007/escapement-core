@@ -205,8 +205,9 @@ way in and out, 61 cycles, 22 with windows: `mcycle` over a task preempted once,
 time to the task's first instruction.
 
 `make -C sw/edf firm-checks` builds them over Escapement's own kernel, its `FIRM=1`. On
-`tb-edfmk`, the core of `tb-edfw` now, on 2027-01-02, from Escapement's branch `xh3edf-mk`,
-not merged yet, no missed deadline:
+`tb-edfmk`, the core of `tb-edfw` now, on 2027-01-02, with the images that Escapement
+c75fe12e gives, no missed deadline. No job of the CI builds them: they are run by hand,
+with the options of the others and `--symbol LateReleases`:
 
 | Image | Cycles | Mandatory | Admitted | Not run | Come during a test | Longest start after due |
 |---|---:|---:|---:|---:|---:|---:|
@@ -354,10 +355,10 @@ which it ran on the bench of `sim/rp2350`, some 10 minutes each, the scripts cau
 They missed the budgets' 7, which the model leaves out, and `evstart`, an event-driven
 task's `EDFSTART` taken as its deadline less its relative one: the two differ when the
 task is released while the server's last deadline is still to come, and no script reads
-`EDFSTART` then. The ten scripts of the Escapement that `sw/deps.mk` pins since
-2026-12-22 pass, 363 steps, and `tools/sim_check.sh` replays them. On 2026-12-31, on an
-M1, they passed on both builds of the unit, and `dm.txt` of Escapement's coming scripts
-on the second, 30 seconds in all.
+`EDFSTART` then. The ten scripts of the Escapement that `sw/deps.mk` pinned from
+2026-12-22 passed, 363 steps. Eleven since 2027-01-02, with `dm.txt`, they passed that
+day, 430 steps, and `tools/sim_check.sh` replays them. Both builds took some 30 seconds on
+an M1 on 2026-12-31.
 
 ## Mutants
 

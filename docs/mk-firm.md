@@ -2,10 +2,9 @@
 
 **A design, of 2026-12-31, whose three steps are built: the unit's part, behind the
 parameter `EDF_MK`, the admission handler of the test kernel, `sw/edf` built with
-`EDF_MK`, and Escapement's kernel, on a branch not merged yet, built with `FIRM=1`. The
-SoC has the unit's part, and the board ran both kernels on 2027-01-02
-([results.md](results.md#the-mk-firm-slots)).** It is the
-second item of step 11 of [ROADMAP.md](../ROADMAP.md), Escapement's soft kernel on the
+`EDF_MK`, and Escapement's kernel, built with `FIRM=1`. The SoC has the unit's part, and
+the board ran both kernels on 2027-01-02 ([results.md](results.md#the-mk-firm-slots)).**
+It is the second item of step 11 of [ROADMAP.md](../ROADMAP.md), Escapement's soft kernel on the
 unit. [ideas.md](ideas.md) holds the first sketch, which this page replaces where they
 differ. [xh3edf.md](xh3edf.md) describes the unit as it is.
 
@@ -136,8 +135,8 @@ cost is in the time read at step 4. The argument has two conditions:
   server: such a task is counted from step 3 on, and again by the time if it ran since.
 
 **Under deadline-monotonic priorities, every event-driven task counts**, whatever its
-deadline. The first version left out, as the soft kernel does, those that the optional
-instance goes before. Put off by it, such a task then put off a mandatory one of a longer
+deadline. The first version left out, as the soft kernel did until 2027-01-02, those that
+the optional instance goes before. Put off by it, such a task then put off a mandatory one of a longer
 deadline still, which missed its own: `CheckMKLater` shows it. With all of them counted,
 the work released before the instance's deadline ends before it. The processor is then
 idle, or begins work released since, as it would without the admission: nothing is put off
@@ -172,6 +171,10 @@ until `OSSetAperiodicUtilization` gives it.
 - **The count of the mandatory work** is exact here. The soft kernel's rounds up: with
   (2,3), it can count two mandatory instances where one arrives. The unit's test admits
   instances that the soft kernel drops, and test 4 must allow it.
+- **The event-driven tasks under deadline-monotonic priorities** count whole instances
+  here, from the time of the test. The soft kernel cuts the last one at the deadline, and
+  starts from the task's last deadline if it is still ahead: it can admit an instance
+  that is dropped here.
 
 `startInstance` is no difference: it only puts off the first arrival, a value of `EDFARR`.
 `OSGetTaskInstance` needs a count of its own, which `acc` does not give.
@@ -222,6 +225,6 @@ Not known:
    but for the pool, the budgets, the early release and user mode, refused with it
    ([verification.md](verification.md#the-schedule-against-edf)). Test 4 was done on the
    host alone, over Escapement's model of the unit and without event-driven tasks (its
-   `test/host/README.md`, branch `xh3edf-mk`).
+   `test/host/README.md`).
 
 Each step stops the work if the SoC no longer holds its 18.75 MHz.

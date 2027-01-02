@@ -328,10 +328,9 @@ checks: build-port/soc.ld
 	  done; \
 	done
 
-# CheckMK over that kernel with its (m,k)-firm tasks, FIRM=1 of an Escapement that has
-# it, for tb-edfw and the SoC, into build-checks/: under EDF, then under deadline-monotonic
-# priorities, each without the windows and with them. Then CheckMKFull, CheckMKLater
-# and CheckMKOrder.
+# CheckMK over that kernel with its (m,k)-firm tasks, its FIRM=1, for tb-edfw
+# and the SoC, into build-checks/: under EDF, then under deadline-monotonic priorities,
+# each without the windows and with them. Then CheckMKFull, CheckMKLater and CheckMKOrder.
 firm-checks: build-port/soc.ld
 	for n in MK MKW MKDM MKDMW MKFull MKDMLater MKDMOrder; do \
 	  f=; m=; \

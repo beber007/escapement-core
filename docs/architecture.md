@@ -180,13 +180,13 @@ The SoC runs Escapement three ways, which the results always tell apart:
 - **`make -C sw/edf target`: Escapement's target for this core**, its
   `KERNEL=XH3EDF`. It gives only the scheduling to Xh3edf and keeps the rest of the hard
   kernel's API: 68 cycles, 39 with the windows, on the board since the
-  night of 2026-12-24.
+  night of 2026-12-24. It takes deadline-monotonic priorities too, and the soft kernel's
+  API with `FIRM=1`, as `make -C sw/edf firm-checks` builds it.
 
 The second is the reference: it shows the SoC is a faithful RP2350 for the kernel's
 purposes, and gives the software figure on the same hardware. The third is the one to
 write an application on, though still experimental. The first stays to test the unit,
-with what the third does not take: the early release, strict ties and event-driven
-tasks in U-mode.
+with what the third does not take: strict ties and event-driven tasks in U-mode.
 
 ## The three projects
 
@@ -194,7 +194,7 @@ escapement-core depends on two other repositories at build time:
 
 | Project | Used for | Found in |
 |---|---|---|
-| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port`, `make target` and `make checks`, and under `sw/forth` | `ESCAPEMENT`, by default `~/projects/escapement` |
+| [Escapement](https://github.com/beber007/escapement) | `LatencyPico2.c`, built against `sw/edf`; its whole port, for `make port`, `make target`, `make checks` and `make firm-checks`, and under `sw/forth` | `ESCAPEMENT`, by default `~/projects/escapement` |
 | [escapement-forth](https://github.com/beber007/escapement-forth) | the Forth's sources, for `sw/forth` | `FORTH`, by default `~/projects/escapement-forth` |
 
 `sw/deps.mk` pins the commit of each, on its main. The Makefiles check that the

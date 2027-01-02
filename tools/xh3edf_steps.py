@@ -19,7 +19,7 @@ import os
 import re
 import sys
 
-# The registers the host's model holds, and so the only ones a script may name.
+# The only registers a script may name. The host's model holds the (m,k)-firm slots' too.
 NAMES = ["EDFCTRL", "EDFTIME", "EDFSEL", "EDFARR", "EDFPER", "EDFDL", "EDFABS", "EDFCFG",
          "EDFOVR", "EDFNEXT", "EDFDONE", "EDFREL", "EDFLEAD", "EDFSTART"]
 

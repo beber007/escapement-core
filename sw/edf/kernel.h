@@ -2,8 +2,8 @@
 **
 ** The test kernel of escapement-core's scheduler, Xh3edf (docs/edf.md). It checks the
 ** unit and measures it; the kernel to write an application on is Escapement's own, whose
-** target for this core, still experimental, has its hard kernel's API under EDF
-** (README.md, "Escapement's own port"). The core
+** target for this core, still experimental, has its hard kernel's API, or its soft
+** kernel's with FIRM=1 (README.md, "Escapement's own port"). The core
 ** releases the tasks, orders them by deadline and preempts; this kernel only fills the
 ** slots, starts the time base, and runs each task in the handler of the interrupt the
 ** scheduler raises.

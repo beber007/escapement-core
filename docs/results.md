@@ -77,8 +77,13 @@ Escapement's was its tag v0.2.0 until 2026-12-22, then a commit of its main, 933
 which has its target for this core. The figures of v0.2.0 hold for it: on
 2026-12-22 the images of `sw/edf`, and those of Escapement's port that v0.2.0 builds
 too, on the hard and the soft kernels, were the same from both, byte for byte
-(`objcopy -O binary`). Since 2026-12-24 it is 47c28b0, whose images of `sw/edf` and of
-the port, the target's among them, are 933e71e's, compared the same way.
+(`objcopy -O binary`). From 2026-12-24 it was 47c28b0, whose images of `sw/edf` and of
+the port, the target's among them, are 933e71e's, compared the same way. Since 2027-01-02
+it is c75fe12e, whose images are 47c28b0's, compared the same way, where 47c28b0 builds
+them too (the target's `LatencyTickPico2`, and the port's `BusyPico2` and `IdlePico2`, are
+new): those of `sw/forth`, of `make -C sw/edf all fpga port target checks`, of the port's
+soft kernel, and of the target with `WINDOWS=1`, with `BUDGET=1`, and with
+`BUDGET=1 UMODE=1`, without the windows and with them.
 `tools/fpga_run.py` prints the
 three projects' commits beside a board run. Earlier figures, on Escapement v0.2.0-rc1
 (e94b33b), say so.
@@ -662,8 +667,8 @@ models of the simulation shared ([verification.md](verification.md#the-soc)).
 
 On 2026-12-25, the same board at 18.75 MHz. The bitstream is d71cc6f's, placed and
 routed at 22.30 MHz; the images are those of 26b0644, built against Escapement 47c28b0
-and escapement-forth 584c500. `sw/deps.mk` pins the first, and escapement-forth's v0.3,
-which differs from 584c500 by its README alone.
+and escapement-forth 584c500. `sw/deps.mk` pinned the first then, and escapement-forth's
+v0.3, which differs from 584c500 by its README alone.
 
 All of it had run in the night before, the images of Escapement's target for this core
 for the first time on the board, on a bitstream of 2026-12-22 from a branch that did not
@@ -749,8 +754,7 @@ test kernel of `sw/edf`, but for the last two rows.
 should.
 
 The last two images are not of this repository yet: `CheckEDF.c` changed to run its
-deadline-monotonic set on Escapement's kernel, built against Escapement 524de89, later
-than the commit `sw/deps.mk` pins.
+deadline-monotonic set on Escapement's kernel, built against Escapement 524de89.
 
 `CheckOverrunW`, the hour of `SoakEDF` and the other steps were not run on this bitstream.
 
@@ -759,9 +763,10 @@ than the commit `sw/deps.mk` pins.
 On 2027-01-02, the same board at 18.75 MHz, its bitstream that of the commit "Give the
 SoC's cores (m,k)-firm slots", placed and routed at 20.82 MHz (seed 2): the unit has not
 changed since. Seven images on the test kernel of `sw/edf`, then seven on Escapement's with
-`FIRM=1`, its branch `xh3edf-mk`, not merged yet, at "Count every event-driven task in the
-admission test under DM". Those of `sw/edf` are of the commit that
-[verification.md](verification.md#the-schedule-against-edf) names. All pass.
+`FIRM=1`, built from its branch `xh3edf-mk`, now merged: c75fe12e, which `sw/deps.mk`
+pins, gives the same images, byte for byte. Those of `sw/edf` are of
+the commit that [verification.md](verification.md#the-schedule-against-edf) names. All
+pass.
 
 | Image | Mandatory | Admitted | Not run | Come during a test | Longest start after due, cycles |
 |---|---:|---:|---:|---:|---:|
