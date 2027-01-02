@@ -36,6 +36,7 @@ through the project.
 |---|---|
 | [xh3edf.md](xh3edf.md) | the scheduler unit's CSRs, `MWINDOWS`, the interrupts |
 | [fpga/README.md](../fpga/README.md#memory-map) | the SoC's memory map and interrupt lines |
+| [mk-firm.md](mk-firm.md) | the design of the (m,k)-firm tasks on the unit, and how each step was built |
 | [glossary.md](glossary.md) | the terms |
 | [sim/README.md](../sim/README.md) | the simulation directories |
 
