@@ -158,8 +158,9 @@ step of their own since 2026-12-22, each with a little hardware:
    ([docs/edf.md](docs/edf.md#deadline-monotonic-priorities)), and on the board since
    2027-01-01 ([docs/results.md](docs/results.md#the-deadline-monotonic-priorities));
    over Escapement's kernel, by `make -C sw/edf firm-checks` alone;
-2. the soft kernel, its (m,k)-firm slots in the unit since 2027-01-01
-   ([docs/mk-firm.md](docs/mk-firm.md));
+2. the soft kernel: the unit's (m,k)-firm slots, on the board since 2027-01-01
+   ([docs/mk-firm.md](docs/mk-firm.md)), and Escapement's kernel on them, on a branch
+   not merged yet;
 3. EDF*, the speed register and the release interrupt, with OTE and DM_SLACK in
    software;
 4. DRA in hardware last, only for the tile or a chip.
